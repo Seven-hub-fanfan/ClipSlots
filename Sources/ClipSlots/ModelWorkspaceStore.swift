@@ -11,15 +11,18 @@ final class ModelWorkspaceStore: ObservableObject {
     @Published var message: String?
     @Published var drafts: [ModelQuestion] = []
     @Published var generatingQuestions = false
-    @Published var refreshingNews = false
     @Published var selectedRunID: String?
     @Published var cliCapabilities: [GenerationCapability] = []
     @Published var discoveringCLI = false
     @Published var catalog: TapNowModelCatalog?
     @Published var discoveredModels: [String: [DiscoveredModel]] = [:]
     @Published var discoveringServiceID: String?
+    @Published var savingConfiguration = false
+    @Published var usageRecords: [ModelUsageRecord] = []
+    @Published var usageError: String?
     private let repository: ModelWorkspaceRepository
     private let service: ModelEvaluationService
+    private let runHistoricalEvaluations: Bool
     private var expectedRevision: String?
     private var writeTask: Task<Void, Never>?
     private var tasks: [String: Task<Void, Never>] = [:]
@@ -27,15 +30,21 @@ final class ModelWorkspaceStore: ObservableObject {
     private var writable = true
     private var loading = false
     init(repository: ModelWorkspaceRepository = ModelWorkspaceRepository(),
-         service: ModelEvaluationService = ModelEvaluationService()) {
+         service: ModelEvaluationService = ModelEvaluationService(),
+         runHistoricalEvaluations: Bool = false) {
         self.repository = repository; self.service = service
+        self.runHistoricalEvaluations = runHistoricalEvaluations
     }
     var profiles: [ModelProfile] {
-        document.profiles.filter(\.enabled).compactMap { try? ModelHubResolver.resolve($0, services: document.services ?? []) }
+        document.profiles.filter { $0.enabled && $0.managedRuntime == nil }.compactMap { try? ModelHubResolver.resolve($0, services: document.services ?? []) }
     }
-    var canWrite: Bool { writable && loaded }
+    var canWrite: Bool { writable && loaded && !savingConfiguration }
+    private var currentDefaults: [String: String] { document.defaults.filter { $0.key != ModelPurpose.questions.rawValue } }
+    private func isRunnable(_ run: ModelEvaluationRun) -> Bool {
+        runHistoricalEvaluations || run.models.contains { $0.usageScope != nil && $0.usageScope != .evaluation }
+    }
     func supports(_ profile: ModelProfile, purpose: ModelPurpose) -> Bool {
-        guard profile.kind == purpose.kind, !profile.isCLI else { return false }
+        guard profile.kind == purpose.kind, !profile.isCLI, profile.managedRuntime == nil else { return false }
         if purpose.kind == .llm { return profile.contract.isText }
         let audioType = catalog?.entries.first(where: { $0.id == profile.catalogID })?.audioType
         switch purpose {
@@ -46,17 +55,32 @@ final class ModelWorkspaceStore: ObservableObject {
         }
     }
     func canvasProfile(for node: CanvasNode) -> ModelProfile? {
-        guard let id = node.modelProfileID else { return nil }
+        guard !node.kind.isRetired, let id = node.modelProfileID else { return nil }
         let purpose = Self.purpose(for: node)
-        let profile = id == "__default__" ? defaultProfile(purpose) : profiles.first { $0.id == id }
+        let profile = id == "__default__" ? defaultProfile(purpose) : profiles.first { $0.id == id }.flatMap {
+            try? ModelManagedResolver.resolve($0, document: document, scope: .init(purpose: purpose))
+        }
         return profile.flatMap { supports($0, purpose: purpose) ? $0 : nil }
+    }
+    func canvasTextProfile(for node: CanvasNode) -> ModelProfile? {
+        var textNode = node
+        if node.kind == .slot {
+            textNode.kind = .text
+            textNode.modelProfileID = node.slotTextModelProfileID
+        }
+        return textNode.modelProfileID == nil ? defaultProfile(.canvasText) : canvasProfile(for: textNode)
     }
     static func purpose(for node: CanvasNode) -> ModelPurpose {
         switch node.kind {
         case .text: return .canvasText
         case .video: return .canvasVideo
         case .audio:
-            switch node.tools?.audio.scene ?? .music { case .speech: return .canvasSpeech; case .music: return .canvasMusic; case .sound: return .canvasSound }
+            switch node.tools?.audio.scene ?? .music {
+            case .speech: return .canvasSpeech
+            case .music: return .canvasMusic
+            case .sound: return .canvasSound
+            case .voiceDesign: return .canvasAudio
+            }
         default: return .canvasImage
         }
     }
@@ -83,7 +107,9 @@ final class ModelWorkspaceStore: ObservableObject {
     func defaultProfile(_ purpose: ModelPurpose) -> ModelProfile? {
         let id = document.defaults[purpose.rawValue] ?? (purpose.kind == .audio ? document.defaults[ModelPurpose.canvasAudio.rawValue] : nil)
         guard let id else { return nil }
-        return profiles.first { $0.id == id && supports($0, purpose: purpose) }
+        return profiles.first { $0.id == id && supports($0, purpose: purpose) }.flatMap {
+            try? ModelManagedResolver.resolve($0, document: document, scope: .init(purpose: purpose))
+        }
     }
     func load() async {
         guard !loaded, !loading else { return }
@@ -114,8 +140,38 @@ final class ModelWorkspaceStore: ObservableObject {
                 }
                 document.legacyImported = true
             }
+            if document.credentialBindings == nil {
+                // Import only metadata. Keychain access is deferred until use.
+                for scope in ["sidebar", "workspace"] {
+                    if var legacy = AgentConnectionPreferences.profile(scope: scope) {
+                        legacy.id += "-" + scope
+                        if !document.profiles.contains(where: { $0.id == legacy.id }) { document.profiles.append(legacy) }
+                        let purpose: ModelPurpose = scope == "sidebar" ? .canvasAgent : .agent
+                        document.defaults[purpose.rawValue] = legacy.id
+                    }
+                }
+                if document.defaults[ModelPurpose.agent.rawValue] == nil,
+                   document.profiles.contains(where: { $0.id == "legacy-agent-deepseek" }) {
+                    document.defaults[ModelPurpose.agent.rawValue] = "legacy-agent-deepseek"
+                }
+                for purpose in [ModelPurpose.canvasAgent, .canvasText] where document.defaults[purpose.rawValue] == nil {
+                    document.defaults[purpose.rawValue] = document.defaults[ModelPurpose.agent.rawValue]
+                }
+                if let gateway = ModelSpecialProfiles.legacyGateway() {
+                    document.profiles.append(gateway)
+                    for purpose in [ModelPurpose.agent, .canvasAgent] {
+                        document.defaults[ModelSpecialProfiles.gatewayDefault(purpose)] = gateway.id
+                    }
+                }
+                ModelManagedResolver.prepareLegacyBindings(in: &document)
+            }
+            for provider in CanvasCloudConfiguration.Provider.available {
+                let profile = ModelSpecialProfiles.cloud(provider)
+                if !document.profiles.contains(where: { $0.id == profile.id }) { document.profiles.append(profile) }
+            }
             if document != saved { await persist() }
             ModelConfigurationBridge.update(document)
+            await refreshUsage()
         } catch { writable = false; message = error.localizedDescription }
     }
     /// Serialize writes but do not replace newer UI mutations with an older snapshot.
@@ -134,37 +190,125 @@ final class ModelWorkspaceStore: ObservableObject {
         }
         writeTask = task; await task.value
     }
-    func saveProfile(_ profile: ModelProfile, key: String) async -> Bool {
-        guard canWrite else { return false }
+func refreshUsage() async {
         do {
+            usageRecords = try await ModelUsageLedger.shared.load()
+            usageError = await ModelUsageLedger.shared.lastWriteFailed ? "有调用未能写入本机用量记录，统计可能不完整。" : nil
+        }
+        catch { usageError = "用量记录暂时无法读取，请稍后重试。" }
+    }
+    /// A configuration transaction joins the same write queue as task updates.
+    /// Only configuration fields are published, preserving edits during Keychain I/O.
+    private func configure(_ operation: @escaping @MainActor () async throws -> ModelWorkspaceDocument) async -> Bool {
+        guard canWrite, !savingConfiguration else { return false }
+        savingConfiguration = true
+        defer { savingConfiguration = false }
+        let previous = writeTask
+        var succeeded = false
+        let task = Task { @MainActor in
+            await previous?.value
+            guard writable else { return }
+            do {
+                let saved = try await operation()
+                document.profiles = saved.profiles; document.services = saved.services
+                document.credentialBindings = saved.credentialBindings; document.defaults = saved.defaults
+                document.revision = saved.revision; expectedRevision = saved.revision
+                ModelConfigurationBridge.update(document)
+                succeeded = true
+            } catch { message = error.localizedDescription }
+        }
+        writeTask = task; await task.value
+        return succeeded
+    }
+    private func saveConfigurationDocument(_ configuration: ModelWorkspaceDocument) async throws -> ModelWorkspaceDocument {
+        var latest = document
+        latest.profiles = configuration.profiles; latest.services = configuration.services
+        latest.credentialBindings = configuration.credentialBindings; latest.defaults = configuration.defaults
+        return try await repository.save(latest, expectedRevision: expectedRevision)
+    }
+    func saveAPIConfigurations(_ entries: [ModelAPIBatchEntry], defaults: [ModelPurpose: String] = [:]) async -> Bool {
+        await configure { [self] in
+            for entry in entries {
+                let purposes = ModelPurpose.allCases.filter { currentDefaults[$0.rawValue] == entry.profile.id }
+                guard purposes.allSatisfy({ entry.profile.enabled && supports(entry.profile, purpose: $0) }) else {
+                    throw ModelWorkspaceError.invalid("请先调整关联用途，再停用模型或改变类型。")
+                }
+            }
+            let plan = try ModelAPIConfigurationPlan(entries: entries, document: document, defaults: defaults)
+            return try await plan.commit { [self] next in try await saveConfigurationDocument(next) }
+        }
+    }
+
+    /// Run the local Keychain step where the user configures the model. This
+    /// never tests an endpoint or reads a different model's key.
+    func authorizeCredential(profileID: String, scope: ModelCredentialScope) async -> Bool {
+        await configure { [self] in
+            guard let profile = document.profiles.first(where: { $0.id == profileID }) else {
+                throw ModelWorkspaceError.credential
+            }
+            let resolved = try ModelManagedResolver.resolve(profile, document: document, scope: scope)
+            guard let _ = try await ModelCredentialVault.read(profile: resolved, retryAfterFailure: true) else {
+                throw ModelWorkspaceError.invalid("钥匙串中没有这条密钥。请在此处输入密钥并保存。")
+            }
+            let id = ModelCredentialBinding.id(profileID: profileID, scope: scope)
+            guard document.credentialBindings?[id]?.migrationSource != nil else { return document }
+            var next = document
+            next.credentialBindings?[id]?.migrationSource = nil
+            return try await saveConfigurationDocument(next)
+        }
+    }
+    func cloudProfile(_ config: CanvasCloudConfiguration, service: CanvasCloudServiceIdentity? = nil) throws -> ModelProfile {
+        guard config.isAvailable else { throw ModelWorkspaceError.invalid("此云生成类型已停用。") }
+        let id = ModelSpecialProfiles.cloud(config.provider).id
+        guard let raw = document.profiles.first(where: { $0.id == id && $0.enabled }),
+              ModelAPIEndpoint.origin(raw.endpoint) == ModelAPIEndpoint.origin((service ?? config.serviceIdentity).baseURL) else {
+            throw ModelWorkspaceError.credential
+        }
+        var profile = try ModelManagedResolver.resolve(raw, document: document,
+            scope: ModelSpecialProfiles.cloudScope(config.provider))
+        profile.model = config.effectiveModel
+        return profile
+    }
+    func setGatewayDefault(_ purpose: ModelPurpose, id: String) async {
+        _ = await configure { [self] in
+            guard let profile = document.profiles.first(where: { $0.id == id && $0.enabled && $0.managedRuntime == .gateway }) else {
+                throw ModelWorkspaceError.invalid("请选择已启用的网关配置。")
+            }
+            _ = try ModelManagedResolver.resolve(profile, document: document, scope: .init(purpose: purpose))
+            var next = document; next.defaults[ModelSpecialProfiles.gatewayDefault(purpose)] = id
+            return try await saveConfigurationDocument(next)
+        }
+    }
+    func saveProfile(_ profile: ModelProfile, key: String) async -> Bool {
+        if !key.isEmpty {
+            return await saveAPIConfigurations([.init(profile: profile, scope: .evaluation, key: key)])
+        }
+        return await configure { [self] in
             try profile.validate()
-            let purposes = ModelPurpose.allCases.filter { document.defaults[$0.rawValue] == profile.id }
+            let purposes = ModelPurpose.allCases.filter { currentDefaults[$0.rawValue] == profile.id }
             guard purposes.allSatisfy({ profile.enabled && supports(profile, purpose: $0) }) else {
                 throw ModelWorkspaceError.invalid("此模型仍关联默认用途，请先调整默认用途再停用或改变类型。")
             }
             _ = try ModelHubResolver.resolve(profile, services: document.services ?? [])
             var value = profile; value.revision = UUID().uuidString
-            if !key.isEmpty && profile.serviceID == nil {
-                value.credentialService = "com.clipslots.models"; value.credentialAccount = UUID().uuidString
-                let store = AgentKeychain(service: value.keyService, account: value.keyAccount)
-                try await Task.detached { try store.writeAPIKey(key) }.value
-            }
-            if let index = document.profiles.firstIndex(where: { $0.id == profile.id }) { document.profiles[index] = value }
-            else { document.profiles.append(value) }
-            await persist()
-            ModelConfigurationBridge.update(document)
-            return writable
-        } catch { message = error.localizedDescription; return false }
+            var next = document
+            if let index = next.profiles.firstIndex(where: { $0.id == profile.id }) { next.profiles[index] = value }
+            else { next.profiles.append(value) }
+            return try await saveConfigurationDocument(next)
+        }
     }
     func setDefault(_ purpose: ModelPurpose, id: String) async {
         guard canWrite, id.isEmpty || profiles.contains(where: { $0.id == id && supports($0, purpose: purpose) }) else { return }
-        document.defaults[purpose.rawValue] = id.isEmpty ? nil : id
-        await persist(); ModelConfigurationBridge.update(document)
+        _ = await configure { [self] in
+            var next = document
+            next.defaults[purpose.rawValue] = id.isEmpty ? nil : id
+            return try await saveConfigurationDocument(next)
+        }
     }
     func removeProfile(_ id: String) async {
         guard canWrite else { return }
-        guard !document.defaults.values.contains(id),
-              !document.runs.contains(where: { run in run.models.contains(where: { $0.id == id }) && run.cells.contains(where: { $0.state.active || $0.state == .unknown }) }) else {
+        guard !currentDefaults.values.contains(id),
+              !document.runs.contains(where: { run in isRunnable(run) && run.models.contains(where: { $0.id == id }) && run.cells.contains(where: { $0.state.active || $0.state == .unknown }) }) else {
             message = "此模型仍被默认用途或未完成任务引用，请先调整。"; return
         }
         document.profiles.removeAll { $0.id == id }; await persist()
@@ -172,34 +316,43 @@ final class ModelWorkspaceStore: ObservableObject {
     }
     func key(for profile: ModelProfile) async throws -> String? {
         guard profile.requiresKey, !profile.isCLI else { return nil }
-        return try await AgentCredentialAccess.readAPIKey(from: AgentKeychain(service: profile.keyService, account: profile.keyAccount))
+        return try await ModelCredentialVault.read(profile: profile)
     }
     func saveService(_ service: ModelServiceConnection, key: String) async -> Bool {
-        guard canWrite else { return false }
-        do {
+        await configure { [self] in
             try service.validate()
             let ids = Set(document.profiles.filter { $0.serviceID == service.id }.map(\.id))
-            if !service.enabled, document.defaults.values.contains(where: { ids.contains($0) }) {
+            if !service.enabled, currentDefaults.values.contains(where: { ids.contains($0) }) {
                 throw ModelWorkspaceError.invalid("该连接关联默认用途，请先切换用途再停用。")
             }
             var value = service
-            // Each replacement secret has its own identity; old tasks retain old credentials.
+            var created: ModelCredentialReference?
             if !key.isEmpty {
                 value.keyAccount = UUID().uuidString
-                let secret = AgentKeychain(service: ModelServiceConnection.keyService, account: value.keyAccount)
-                try await Task.detached { try secret.writeAPIKey(key) }.value
+                let metadata = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
+                guard !ModelSecretRedaction.contains(metadata, secret: key) else { throw ModelWorkspaceError.credential }
+                created = .init(service: ModelServiceConnection.keyService, account: value.keyAccount)
+            } else if let old = document.services?.first(where: { $0.id == value.id }),
+                      ModelAPIEndpoint.origin(old.baseURL) != ModelAPIEndpoint.origin(value.baseURL) {
+                value.keyAccount = UUID().uuidString
             }
             var services = document.services ?? []
             if let index = services.firstIndex(where: { $0.id == value.id }) { services[index] = value }
             else { services.append(value) }
-            document.services = services; await persist(); ModelConfigurationBridge.update(document)
-            return writable
-        } catch { message = error.localizedDescription; return false }
+            var next = document; next.services = services
+            do {
+                if let created { try await ModelCredentialVault.write(key, to: created) }
+                return try await saveConfigurationDocument(next)
+            } catch {
+                if let created { try? await ModelCredentialVault.delete(created) }
+                throw error
+            }
+        }
     }
     func removeService(_ id: String) async {
         guard canWrite else { return }
         guard !document.profiles.contains(where: { $0.serviceID == id }),
-              !document.runs.contains(where: { $0.models.contains(where: { $0.serviceID == id }) && $0.cells.contains(where: { $0.state.active || $0.state == .unknown }) }) else {
+              !document.runs.contains(where: { run in isRunnable(run) && run.models.contains(where: { $0.serviceID == id }) && run.cells.contains(where: { $0.state.active || $0.state == .unknown }) }) else {
             message = "此连接仍被模型或未完成任务引用，请先调整。"; return
         }
         document.services?.removeAll { $0.id == id }; await persist(); ModelConfigurationBridge.update(document)
@@ -214,6 +367,28 @@ final class ModelWorkspaceStore: ObservableObject {
             message = "只读发现成功，返回 \(discoveredModels[service.id]?.count ?? 0) 个模型。"
         } catch { message = "模型发现失败，可继续手动填写上游标识。\(error.localizedDescription)" }
     }
+
+    func fetchModelList(_ lookup: ModelListLookup, profileID: String,
+                        scope: ModelCredentialScope?, draftKey: String?) async throws -> [DiscoveredModel] {
+        let key: String?
+        if !lookup.requiresKey { key = nil }
+        else if let scope {
+            if let draftKey, !draftKey.isEmpty { key = draftKey }
+            else if let binding = lookup.savedBinding(profileID: profileID, scope: scope, document: document) {
+                let stored = try await ModelCredentialVault.read(reference: binding.reference, retryAfterFailure: true)
+                // Querying never writes or migrates a Keychain item.
+                if let stored { key = stored }
+                else if let legacy = binding.migrationSource, legacy != binding.reference {
+                    key = try await ModelCredentialVault.read(reference: legacy, retryAfterFailure: true)
+                } else { key = nil }
+            } else { key = nil }
+        } else if let reference = lookup.sharedCredential {
+            key = try await ModelCredentialVault.read(reference: reference, retryAfterFailure: true)
+        } else { key = nil }
+        try Task.checkCancellation()
+        return try await service.discover(lookup, key: key)
+    }
+
     func bindBank(name: String, groupIDs: [String], kind: ModelKind) async {
         guard canWrite else { return }
         guard !groupIDs.isEmpty else { message = "请选择槽位组。"; return }
@@ -266,11 +441,11 @@ final class ModelWorkspaceStore: ObservableObject {
             document.banks[live].questions = questions; touchBank(live); await persist()
         } catch { message = error.localizedDescription }
     }
-    static func defaultDimensions(_ kind: ModelKind) -> [ModelDimension] {
+    nonisolated static func defaultDimensions(_ kind: ModelKind) -> [ModelDimension] {
         switch kind { case .llm: return [.response]; case .image: return [.response, .beauty]
         case .video: return [.response, .beauty, .motion]; case .audio: return [.response, .audio] }
     }
-    private static func references(_ content: SlotContent) -> [ModelReference] {
+    private nonisolated static func references(_ content: SlotContent) -> [ModelReference] {
         content.attachments.compactMap { attachment in
             (attachment.storageFileURL?.path ?? attachment.storagePath ?? attachment.path)
                 .map { ModelReference(path: $0, name: attachment.name) }
@@ -336,16 +511,96 @@ final class ModelWorkspaceStore: ObservableObject {
             } catch { message = error.localizedDescription; return }
         }
     }
+    #if DEBUG
     func start(bankID: String, selectedIDs: Set<String>, questionIDs: Set<String>? = nil) async {
         guard var bank = document.banks.first(where: { $0.id == bankID }) else { return }
         if let questionIDs { bank.questions.removeAll { !questionIDs.contains($0.id) } }
         _ = await enqueue(bank: bank, profiles: profiles.filter { selectedIDs.contains($0.id) }, scheduling: true)
     }
-    private func enqueue(bank: ModelQuestionBank, profiles: [ModelProfile], scheduling: Bool) async -> String? {
+
+    struct Dataset: Sendable {
+        var bank: ModelQuestionBank
+        var names: [String: String]
+        var skipped: Int = 0
+    }
+
+    func prepareForgeDataset(groupIDs: [String], kind: ModelKind, slotCount: Int) async throws -> Dataset {
+        guard (1...4).contains(groupIDs.count), Set(groupIDs).count == groupIDs.count else {
+            throw ModelWorkspaceError.invalid("请选择 1–4 个槽位组。")
+        }
+        return try await Task.detached(priority: .userInitiated) {
+            let storage = SpecialSlotStorage.shared
+            let groups = try storage.batchGenerationGroups(slotCount: slotCount, groupIDs: Set(groupIDs))
+            let byID = Dictionary(uniqueKeysWithValues: groups.map { ($0.group.id, $0) })
+            var bank = ModelQuestionBank()
+            bank.groupIDs = groupIDs
+            var names: [String: String] = [:]
+            var skipped = 0
+            for id in groupIDs {
+                guard let group = byID[id] else { throw ModelWorkspaceError.invalid("槽位组已移动或删除，请重新选择。") }
+                names[id] = group.group.name
+                let before = bank.questions.count
+                for source in group.sources {
+                    guard !source.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                        skipped += 1; continue
+                    }
+                    guard let content = storage.getOrUnknown(source.slot, in: id),
+                          BatchGenerationSource.revision(of: content) == source.revision,
+                          try storage.batchSourceIsCurrent(source) else { throw GenerationAdapterError.inputChanged }
+                    var question = ModelQuestion()
+                    question.groupID = id; question.slot = source.slot
+                    question.title = source.title
+                    question.kind = kind
+                    question.prompt = source.prompt
+                    question.syncedPrompt = source.prompt
+                    question.slotRevision = source.revision
+                    question.references = Self.references(content).filter { ref in
+                        !CrateGeneration.isGeneratedAssetName(ref.name ?? ref.path)
+                    }
+                    question.dimensions = Self.defaultDimensions(kind)
+                    bank.questions.append(question)
+                }
+                guard bank.questions.count > before else { throw ModelWorkspaceError.invalid("「\(group.group.name)」没有含文本的样本。") }
+            }
+            bank.name = groupIDs.compactMap { names[$0] }.joined(separator: " / ")
+            return Dataset(bank: bank, names: names, skipped: skipped)
+        }.value
+    }
+
+    @discardableResult
+    func startForge(_ dataset: Dataset, selectedIDs: Set<String>, baselineID: String?) async -> Bool {
+        guard dataset.bank.groupIDs.count <= 4 else { message = "一次最多评测 4 个槽位组。"; return false }
+        let selected = profiles.filter { selectedIDs.contains($0.id) }
+        guard selected.count == selectedIDs.count else { message = "模型配置已变化，请重新选择。"; return false }
+        if let baselineID {
+            guard selected.count >= 2, selectedIDs.contains(baselineID),
+                  Set(selected.map(\.kind)).count == 1,
+                  dataset.bank.questions.allSatisfy({ $0.kind == selected.first?.kind }) else {
+                message = "GSB 需要两个以上同类型模型及一个基准。"; return false
+            }
+        }
+        return await enqueue(bank: dataset.bank, profiles: selected, scheduling: true,
+                             baselineID: baselineID, datasetNames: dataset.names) != nil
+    }
+
+    func voteGSB(_ cellID: String, verdict: ModelGSBVerdict) async {
+        guard canWrite, let (r, c) = locate(cellID),
+              ModelGSB.canVote(run: document.runs[r], cell: document.runs[r].cells[c]) else { return }
+        changeCell(cellID) { $0.gsbVerdict = verdict }
+        await persist()
+    }
+    #endif
+
+    private func enqueue(bank: ModelQuestionBank, profiles: [ModelProfile], scheduling: Bool,
+                         baselineID: String? = nil, datasetNames: [String: String]? = nil) async -> String? {
         guard canWrite else { return nil }
         do {
-            let snapshots = try profiles.map { try ModelHubResolver.resolve($0, services: document.services ?? []) }
+            let snapshots = try profiles.map {
+                try ModelManagedResolver.resolve($0, document: document, scope: $0.usageScope ?? .evaluation)
+            }
             var run = try ModelEvaluationRun(bank: bank, models: snapshots)
+            run.gsbBaselineID = baselineID
+            run.datasetNames = datasetNames
             let runID = run.id
             run.bank = try await Task.detached {
                 var snapshot = bank
@@ -382,7 +637,7 @@ final class ModelWorkspaceStore: ObservableObject {
     }
     private func schedule() {
         guard writable else { return }
-        for run in document.runs where !run.cancelled {
+        for run in document.runs where !run.cancelled && isRunnable(run) {
             for cell in run.cells where cell.state == .queued && tasks[cell.id] == nil {
                 guard tasks.count < 4, let profile = run.models.first(where: { $0.id == cell.modelID }),
                       activeModels[profile.id, default: 0] < profile.concurrency,
@@ -395,10 +650,16 @@ final class ModelWorkspaceStore: ObservableObject {
                     guard active.count < limit else { continue }
                 }
                 activeModels[profile.id, default: 0] += 1
-                changeCell(cell.id) { $0.state = .running; $0.startedAt = Date(); $0.attempt += 1 }
+                changeCell(cell.id) {
+                    $0.state = .running
+                    if $0.taskID == nil && $0.cliTask == nil {
+                        $0.startedAt = Date(); $0.attempt += 1; $0.usageRecordID = UUID().uuidString
+                    }
+                }
+                let snapshot = evaluationCell(cell.id) ?? cell
                 tasks[cell.id] = Task { [weak self] in
                     guard let self else { return }
-                    await self.execute(cell: cell, profile: profile, question: question)
+                    await self.execute(cell: snapshot, profile: profile, question: question)
                     tasks[cell.id] = nil; activeModels[profile.id, default: 1] -= 1
                     schedule()
                 }
@@ -415,7 +676,8 @@ final class ModelWorkspaceStore: ObservableObject {
                 let key = try await key(for: profile)
                 if let id = cell.taskID { output = try await poll(cell: cell, profile: profile, key: key, taskID: id) }
                 else {
-                    output = try await service.submit(question: question, profile: profile, key: key) { [weak self] id in
+                    output = try await service.submit(question: question, profile: profile, key: key,
+                        usageID: cell.usageRecordID ?? cell.id) { [weak self] id in
                         try await self?.confirm(cellID: cell.id, taskID: id)
                     }
                     if output == nil, let (r, c) = locate(cell.id), let id = document.runs[r].cells[c].taskID {
@@ -457,7 +719,9 @@ final class ModelWorkspaceStore: ObservableObject {
         let deadline = Date().addingTimeInterval(profile.kind == .video ? 1800 : 600)
         while Date() < deadline {
             try Task.checkCancellation()
-            if let output = try await service.query(profile: profile, key: key, taskID: taskID) { return output }
+            if let output = try await service.query(profile: profile, key: key, taskID: taskID,
+                usageID: cell.usageRecordID ?? cell.id,
+                startedAt: cell.startedAt) { return output }
             try await Task.sleep(for: .seconds(3))
         }
         throw ModelWorkspaceError.invalid("查询超时。")
@@ -494,18 +758,6 @@ final class ModelWorkspaceStore: ObservableObject {
             message = "请为所有适用维度填写 0–100 分。"; return
         }
         changeCell(cellID) { $0.scores = scores; $0.scoredAt = Date(); $0.scoreSource = "人工" }
-        await persist()
-    }
-    func refreshNews(force: Bool = false) async {
-        guard canWrite, !refreshingNews, force || document.newsRefreshedAt.map({ !Calendar.current.isDateInToday($0) }) ?? true else { return }
-        refreshingNews = true; defer { refreshingNews = false }
-        let result = await ModelNewsService().refresh(sources: document.newsSources)
-        let retained = document.news.filter { !result.successfulSources.contains($0.sourceID) }
-        var seen = Set<String>()
-        document.news = (result.items + retained).filter { seen.insert($0.url).inserted }
-            .sorted { ($0.publishedAt ?? .distantPast) > ($1.publishedAt ?? .distantPast) }
-        document.newsErrors = result.errors
-        if !result.successfulSources.isEmpty { document.newsRefreshedAt = Date() }
         await persist()
     }
     private func provider(_ profile: ModelProfile) throws -> any GenerationProvider {

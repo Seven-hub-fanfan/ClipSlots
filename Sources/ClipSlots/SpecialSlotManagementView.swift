@@ -55,10 +55,10 @@ struct SpecialSlotManagementView: View {
                         if special.id == store.currentSpecialSlotId && special.id == store.activeHotkeySpecialSlotId {
                             Text("快捷键槽位组")
                                 .font(.caption2)
-                                .foregroundColor(.accentColor)
+                                .foregroundColor(AppTheme.minimalControlInk)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+                                .background(Capsule().fill(AppTheme.minimalControlInk.opacity(0.12)))
                         } else if special.id == store.currentSpecialSlotId {
                             Text("预览中")
                                 .font(.caption2)
@@ -153,7 +153,7 @@ struct SpecialSlotManagementView: View {
             HStack {
                 Image(systemName: "folder.fill")
                     .font(.system(size: 28))
-                    .foregroundColor(.accentColor)
+                    .foregroundColor(AppTheme.minimalControlInk)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(special.name).font(.title3).bold()
                     Text(sourceDescription(for: special.sourceType)).font(.caption).foregroundColor(.secondary)
@@ -192,7 +192,7 @@ struct SpecialSlotManagementView: View {
                     showingNewDialog = false
                     newName = ""
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(AppControlButtonStyle(role: .primary))
                 .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
@@ -215,7 +215,7 @@ struct SpecialSlotManagementView: View {
                     showingRenameDialog = false
                     renameText = ""
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(AppControlButtonStyle(role: .primary))
                 .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }

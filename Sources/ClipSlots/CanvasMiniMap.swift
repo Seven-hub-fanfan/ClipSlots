@@ -100,12 +100,12 @@ final class CanvasMiniMapView: NSView {
                               cornerWidth: radius, cornerHeight: radius, transform: nil)
             context.addPath(path)
             context.setFillColor(selected
-                ? NSColor(srgbRed: 59 / 255, green: 130 / 255, blue: 246 / 255, alpha: 0.9).cgColor
+                ? viewportInk.withAlphaComponent(0.9).cgColor
                 : nodeFill.cgColor)
             context.fillPath()
             context.addPath(path)
             context.setStrokeColor(selected
-                ? NSColor(srgbRed: 59 / 255, green: 130 / 255, blue: 246 / 255, alpha: 0.6).cgColor
+                ? viewportInk.withAlphaComponent(0.6).cgColor
                 : viewportInk.withAlphaComponent(dark ? 0.6 : 0.4).cgColor)
             context.setLineWidth(nodeProjection.scale)
             context.strokePath()

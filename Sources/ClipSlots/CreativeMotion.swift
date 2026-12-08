@@ -537,14 +537,14 @@ struct CreativeSuggestionCard: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Label(category, systemImage: symbol).font(.system(size: 12))
+                    Label(localized: category, systemImage: symbol).font(.system(size: 12))
                     Spacer(minLength: 0)
                     Image(systemName: "arrow.right").font(.system(size: 11))
                 }.foregroundColor(TapSkin.faintInk)
-                Text(title).font(.system(size: 14, weight: .medium))
+                AppLocalizedText(title).font(.system(size: 14, weight: .medium))
                     .foregroundColor(TapSkin.ink).lineLimit(2)
                     .modifier(RevealText(visible: revealed, delay: Double(index) * 0.08, reduceMotion: reduceMotion))
-                Text(detail).font(.system(size: 12)).foregroundColor(TapSkin.secondaryInk).lineLimit(2)
+                AppLocalizedText(detail).font(.system(size: 12)).foregroundColor(TapSkin.secondaryInk).lineLimit(2)
                     .modifier(RevealText(visible: revealed, delay: Double(index) * 0.08 + 0.15, reduceMotion: reduceMotion))
             }
             .multilineTextAlignment(.leading).padding(14)
@@ -560,7 +560,7 @@ struct CreativeSuggestionCard: View {
         .offset(y: hovered && !reduceMotion ? -3 : 0)
         .scaleEffect(hovered && !reduceMotion ? 1.012 : 1)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: hovered)
-        .accessibilityLabel(title).help("填入输入框，编辑后发送")
+        .localizedAccessibilityLabel(title).localizedHelp("填入输入框，编辑后发送")
         .task(id: title) {
             var transaction = Transaction(); transaction.disablesAnimations = true
             withTransaction(transaction) { revealed = false }

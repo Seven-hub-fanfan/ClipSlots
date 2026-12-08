@@ -62,23 +62,30 @@ struct SlotSearchBar: View {
     @Binding var searchText: String
     @Binding var selectedFilter: SlotFilterType
     @Binding var searchScope: SlotSearchScope
+    @Binding var focusRequested: Bool
     var onNavigate: (Int) -> Void = { _ in }
     var onOpen: () -> Void = {}
     @AppStorage(AppInterfaceLanguage.preferenceKey) private var languageRaw = AppInterfaceLanguage.chinese.rawValue
+    @State private var showingScope = false
+
     var body: some View {
         HStack(alignment: .center, spacing: 4) {
             Image(systemName: "magnifyingglass")
-                .foregroundColor(Neu.subtleInk)
-                .font(.system(size: 12, weight: .medium))
-            SearchInputField(text: $searchText, onNavigate: onNavigate, onOpen: onOpen,
+                .foregroundStyle(WorkspaceSidebarStyle.secondary)
+                .font(.system(size: 14, weight: .regular))
+                .frame(width: 18)
+                .padding(.trailing, 6)
+            SearchInputField(text: $searchText, focusRequested: $focusRequested, onNavigate: onNavigate, onOpen: onOpen,
                              onEscape: { searchText = ""; selectedFilter = .all })
-                .frame(minWidth: 50)
+                .frame(minWidth: 36)
                 .layoutPriority(1)
             if !searchText.isEmpty {
                 Button { searchText = "" } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 11))
                         .foregroundColor(Neu.subtleInk)
+                        .frame(width: 20, height: 26)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .localizedHelp("清除搜索")
@@ -88,54 +95,50 @@ struct SlotSearchBar: View {
             filterMenu
             scopeControl
         }
-        .padding(.leading, 11)
-        .padding(.trailing, 5)
-        .frame(height: 34)
-        .frame(minWidth: 232)
-        .background(TapSkin.tone(0xf6f7f9, 0x242529),
-                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous)
-            .strokeBorder(TapSkin.tone(0xd9dce2, 0x3b3e45), lineWidth: 0.7))
+        .padding(.leading, 10)
+        .padding(.trailing, 4)
+        .frame(height: WorkspaceSidebarStyle.rowHeight)
+        .background(CanvasSkin.tone(0xfafafa, 0x222222),
+                    in: RoundedRectangle(cornerRadius: WorkspaceSidebarStyle.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: WorkspaceSidebarStyle.radius, style: .continuous)
+            .strokeBorder(CanvasSkin.tone(0xe2e2e2, 0x343434), lineWidth: 1)
+            .allowsHitTesting(false))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("slot-search-well")
     }
 
     private var scopeControl: some View {
-        HStack(spacing: 0) {
-            ForEach(SlotSearchScope.allCases) { scope in
-                Button { searchScope = scope } label: {
-                    AppLocalizedText(scope.title)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(searchScope == scope ? Neu.sliderInk : Neu.subtleInk)
-                        .frame(width: 45, height: NeumorphicMetrics.segmentHeight)
-                        .background {
-                            if searchScope == scope {
-                                Capsule(style: .continuous)
-                                    .fill(Neu.selectedFill)
-                                    .padding(.vertical, NeumorphicMetrics.segmentInset)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .localizedAccessibilityLabel(scope.title)
-                .accessibilityIdentifier("slot-search-scope-\(scope.rawValue)")
-                .accessibilityValue(AppInterfaceStrings.text(searchScope == scope ? "已选择" : "未选择", language: AppInterfaceLanguage.resolve(languageRaw)))
-                .accessibilityAddTraits(searchScope == scope ? .isSelected : [])
-                .help(AppInterfaceStrings.format("搜索范围：%@", language: AppInterfaceLanguage.resolve(languageRaw), arguments: [AppInterfaceStrings.text(scope.title, language: AppInterfaceLanguage.resolve(languageRaw))]))
-            }
+        Button { showingScope.toggle() } label: {
+            Image(systemName: searchScope.systemImage)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(WorkspaceSidebarStyle.secondary)
+                .frame(width: 26, height: 24)
+                .background(WorkspaceSidebarStyle.hover, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
         }
-        .padding(.horizontal, NeumorphicMetrics.segmentInset)
-        .frame(height: NeumorphicMetrics.segmentHeight)
-        .neuWell(radius: NeumorphicMetrics.segmentHeight / 2)
-        .fixedSize()
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("slot-search-scope")
+        .localizedAccessibilityLabel("搜索范围")
+        .accessibilityValue(AppInterfaceStrings.text(searchScope.title, language: language))
+        .help(AppInterfaceStrings.format("搜索范围：%@", language: language, arguments: [AppInterfaceStrings.text(searchScope.title, language: language)]))
+        .popover(isPresented: $showingScope, arrowEdge: .bottom) {
+            VStack(spacing: WorkspaceSidebarStyle.rowGap) {
+                ForEach(SlotSearchScope.allCases) { scope in
+                    WorkspaceSidebarRow(title: scope.title, icon: scope.systemImage, selected: searchScope == scope,
+                                        trailingIcon: searchScope == scope ? "checkmark" : nil) {
+                        searchScope = scope
+                        showingScope = false
+                    }
+                    .accessibilityIdentifier("slot-search-scope-\(scope.rawValue)")
+                }
+            }
+            .padding(6).frame(width: 148)
+            .background(WorkspaceSidebarStyle.background)
+        }
     }
 
-    // 注：v2.10.93 删除了 `filterStrip`（横向筛选 chip 条）及其 `filterChip`。
-    // 原因：它只是原外层 ViewThatFits 的第一候选，而本栏被 `.frame(maxWidth: 400)` 限宽，
-    // chip 条的理想宽度（330）加上搜索框理想宽度永远超过 400 → **在任何窗口尺寸下都从未被选中**
-    // （已用进程内窗口截图在 1380pt 与 760pt 两档确认渲染的都是下面的紧凑 filterMenu）。
-    // 留着它只会让每次布局多测量一条含 ScrollView + 6 个 chip 按钮的子树。
+    private var language: AppInterfaceLanguage { AppInterfaceLanguage.resolve(languageRaw) }
+
     private var filterMenu: some View {
         Menu {
             ForEach(SlotFilterType.allCases) { filter in
@@ -167,6 +170,7 @@ struct SlotSearchBar: View {
 /// the single search field. Marked text keeps all IME candidate navigation.
 struct SearchInputField: NSViewRepresentable {
     @Binding var text: String
+    @Binding var focusRequested: Bool
     var onNavigate: (Int) -> Void
     var onOpen: () -> Void
     var onEscape: () -> Void
@@ -177,7 +181,7 @@ struct SearchInputField: NSViewRepresentable {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 13)
+        field.font = .systemFont(ofSize: WorkspaceSidebarStyle.rowTitleSize)
         field.placeholderString = AppInterfaceStrings.text("搜索槽位…", language: AppInterfaceLanguage.resolve(languageRaw))
         field.delegate = context.coordinator
         field.setAccessibilityIdentifier("slot-search-field")
@@ -186,13 +190,22 @@ struct SearchInputField: NSViewRepresentable {
         return field
     }
     func updateNSView(_ field: NSTextField, context: Context) {
-        context.coordinator.parent = self
+        let coordinator = context.coordinator
+        coordinator.parent = self
         field.placeholderString = AppInterfaceStrings.text("搜索槽位…", language: AppInterfaceLanguage.resolve(languageRaw))
         field.setAccessibilityLabel(AppInterfaceStrings.text("搜索槽位", language: AppInterfaceLanguage.resolve(languageRaw)))
         if (field.currentEditor() as? NSTextView)?.hasMarkedText() != true, field.stringValue != text {
             field.stringValue = text
         }
         field.textColor = .labelColor
+        if focusRequested {
+            DispatchQueue.main.async { [weak field, weak coordinator] in
+                guard let field, let window = field.window, let coordinator, coordinator.parent.focusRequested else { return }
+                if window.makeFirstResponder(field) {
+                    coordinator.parent.focusRequested = false
+                }
+            }
+        }
     }
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: SearchInputField

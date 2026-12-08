@@ -1,3 +1,4 @@
+import ClipSlotsKit
 import AppKit
 import SwiftUI
 
@@ -96,14 +97,14 @@ struct AgentComposerMenu: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(completion.token?.trigger == "$" ? "引用技能" : "快捷操作与技能")
+                AppLocalizedText(content: { language in completion.token?.trigger == "$" ? AppInterfaceStrings.text("引用技能", language: language) : AppInterfaceStrings.text("快捷操作与技能", language: language) })
                 Spacer()
-                Text("↑↓ 选择 · ↵ / Tab 确认 · Esc 关闭")
+                AppLocalizedText("↑↓ 选择 · ↵ / Tab 确认 · Esc 关闭")
             }
             .font(.system(size: 10)).foregroundColor(TapSkin.secondaryInk)
             .padding(.horizontal, 10).padding(.vertical, 6)
             if completion.rows.isEmpty {
-                Text(isScanning ? "正在扫描本机技能…" : "没有匹配项，继续输入或按 Esc 关闭")
+                AppLocalizedText(content: { language in isScanning ? AppInterfaceStrings.text("正在扫描本机技能…", language: language) : AppInterfaceStrings.text("没有匹配项，继续输入或按 Esc 关闭", language: language) })
                     .font(.system(size: 12)).foregroundColor(TapSkin.secondaryInk).padding(10)
             } else {
                 ScrollViewReader { proxy in

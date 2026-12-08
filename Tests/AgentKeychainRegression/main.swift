@@ -14,14 +14,18 @@ private final class SecurityFixture {
     var releaseRead: DispatchSemaphore?
     var mutationStarted: DispatchSemaphore?
     private(set) var reads = 0
+    private(set) var passiveReads = 0
     private(set) var updates = 0
     private(set) var adds = 0
     private(set) var deletes = 0
 
     var operations: AgentKeychain.Operations {
-        .init(read: { _ in
+        .init(read: { query in
             self.lock.lock()
             self.reads += 1
+            if (query as NSDictionary)[kSecUseAuthenticationUI] as? String == kSecUseAuthenticationUIFail as String {
+                self.passiveReads += 1
+            }
             let result = (self.readStatus, self.value)
             let started = self.readStarted
             let release = self.releaseRead
@@ -133,6 +137,17 @@ private enum KeychainRegression {
             check(deniedStore.keyState(retryAfterFailure: true).hasKey, "explicit retry must recover")
             check(denied.reads == 2 && deniedStore.keyState().error == nil, "successful retry must clear failure")
         }
+
+        let locked = SecurityFixture()
+        locked.readStatus = errSecInteractionNotAllowed
+        let existing = locked.store()
+        check(existing.keyState().error == .osStatus(errSecInteractionNotAllowed)
+              && locked.passiveReads == 1, "opening a panel must read without authorization UI")
+        try existing.writeAPIKey("synthetic-forge-saved")
+        let saved = try existing.readAPIKeyResult()
+        check(saved == "synthetic-forge-saved" && locked.reads == 1,
+              "saving in configuration clears a prior passive failure, without another system read")
+        check(existing.keyState().hasKey && locked.reads == 1, "reopening uses the same saved credential")
 
         let invalid = SecurityFixture()
         invalid.value = Data([0xFF])

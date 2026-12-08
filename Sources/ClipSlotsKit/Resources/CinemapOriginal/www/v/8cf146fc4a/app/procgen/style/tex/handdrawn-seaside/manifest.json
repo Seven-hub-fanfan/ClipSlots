@@ -1,0 +1,151 @@
+{
+ "size": 1024,
+ "layers": [
+  {
+   "name": "plaster",
+   "tile": 2,
+   "lo": 0.6068,
+   "hi": 1.2075,
+   "nrm": 1,
+   "rough": 0.94,
+   "src": "plaster-162559-0.png",
+   "periods": {}
+  },
+  {
+   "name": "wood",
+   "tile": 1.6,
+   "lo": 0.115,
+   "hi": 2.2139,
+   "nrm": 1,
+   "rough": 0.85,
+   "src": "wood-162551-0.png",
+   "periods": {
+    "x": {
+     "p": 254,
+     "strength": 0.224,
+     "n": 4,
+     "used": true
+    }
+   }
+  },
+  {
+   "name": "roof",
+   "tile": 2,
+   "lo": 0.0004,
+   "hi": 2.2003,
+   "nrm": 1,
+   "rough": 0.75,
+   "src": "roof-162554-0.png",
+   "periods": {
+    "x": {
+     "p": 128,
+     "strength": 0.756,
+     "n": 8,
+     "used": true
+    },
+    "y": {
+     "p": 149,
+     "strength": 0.476,
+     "n": 6,
+     "used": true
+    }
+   }
+  },
+  {
+   "name": "stonewall",
+   "tile": 2.5,
+   "lo": 0.1527,
+   "hi": 2.1498,
+   "nrm": 1,
+   "rough": 0.92,
+   "src": "stonewall-162657-0.png",
+   "periods": {}
+  },
+  {
+   "name": "rock",
+   "tile": 4,
+   "lo": 0.0894,
+   "hi": 2.6212,
+   "nrm": 1,
+   "rough": 0.92,
+   "src": "rock-162706-0.png",
+   "periods": {}
+  },
+  {
+   "name": "paving",
+   "tile": 4,
+   "lo": 0.4407,
+   "hi": 1.4784,
+   "nrm": 1,
+   "rough": 0.95,
+   "src": "paving-162707-0.png",
+   "periods": {}
+  },
+  {
+   "name": "earth",
+   "tile": 3,
+   "lo": 0.4746,
+   "hi": 1.4084,
+   "nrm": 1,
+   "rough": 0.97,
+   "src": "earth-162809-0.png",
+   "periods": {}
+  },
+  {
+   "name": "grass",
+   "tile": 3,
+   "lo": 0.1216,
+   "hi": 2.6768,
+   "nrm": 1,
+   "rough": 0.95,
+   "src": "grass-162818-0.png",
+   "periods": {}
+  },
+  {
+   "name": "sand",
+   "tile": 3,
+   "lo": 0.4143,
+   "hi": 1.4238,
+   "nrm": 1,
+   "rough": 0.95,
+   "src": "sand-165526-0.png",
+   "periods": {}
+  },
+  {
+   "name": "foliage",
+   "tile": 3,
+   "lo": 0.0016,
+   "hi": 3.8799,
+   "nrm": 1,
+   "rough": 0.9,
+   "src": "foliage-163238-0.png",
+   "periods": {}
+  },
+  {
+   "name": "bark",
+   "tile": 1,
+   "lo": 0.1743,
+   "hi": 2.794,
+   "nrm": 1,
+   "rough": 0.9,
+   "src": "bark-165525-0.png",
+   "periods": {}
+  },
+  {
+   "name": "painted",
+   "tile": 1.5,
+   "lo": 0.7205,
+   "hi": 1.1916,
+   "nrm": 1,
+   "rough": 0.9,
+   "src": "painted-163344-0.png",
+   "periods": {}
+  }
+ ],
+ "encoded": {
+  "colour": 72,
+  "normal": 72,
+  "by": "scripts/style-pack-assets.mjs"
+ },
+ "firstLook": 256
+}

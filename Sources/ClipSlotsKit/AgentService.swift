@@ -404,7 +404,7 @@ public struct URLSessionAgentTransport: AgentTransport {
         // 思考型模型首个 token 可能几十秒才来，资源超时必须放宽，
         // 否则会在"模型正在想"的时候被自己掐断。
         cfg.timeoutIntervalForResource = timeout * 4
-        session = URLSession(configuration: cfg)
+        session = URLSession(configuration: cfg, delegate: ModelNoRedirect(), delegateQueue: nil)
     }
 
     public func stream(request: URLRequest) async throws -> AgentHTTPStream {
@@ -697,7 +697,30 @@ public final class AgentService: @unchecked Sendable {
                             specs: [AgentToolSpec],
                             apiKey: String,
                             onEvent: @escaping @Sendable (AgentRunEvent) async -> Void) async throws -> AgentStreamAccumulator {
-        let body = Self.requestBody(history: history, config: config, tools: specs, stream: true)
+        let started = Date()
+        let profile = (transport as? AgentProviderTransport)?.profile
+        do {
+            let result = try await streamRequest(history: history, config: config, specs: specs, apiKey: apiKey, onEvent: onEvent)
+            if let profile {
+                let usage = ModelTokenUsage(input: result.usage.flatMap { $0.hasPromptTokens ? $0.promptTokens : nil },
+                    output: result.usage.flatMap { $0.hasCompletionTokens ? $0.completionTokens : nil })
+                await ModelUsageLedger.shared.recordSafely(.init(profile: profile, startedAt: started, outcome: .succeeded, usage: usage))
+            }
+            return result
+        } catch {
+            if let profile {
+                await ModelUsageLedger.shared.recordSafely(.init(profile: profile, startedAt: started,
+                    outcome: error is CancellationError || error as? AgentError == .cancelled ? .cancelled : .failed))
+            }
+            throw error
+        }
+    }
+    private func streamRequest(history: [AgentMessage],
+                            config: AgentConfig,
+                            specs: [AgentToolSpec],
+                            apiKey: String,
+                            onEvent: @escaping @Sendable (AgentRunEvent) async -> Void) async throws -> AgentStreamAccumulator {
+        let body = ModelSecretRedaction.json(Self.requestBody(history: history, config: config, tools: specs, stream: true), secret: apiKey)
         var request = URLRequest(url: config.endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -735,9 +758,10 @@ public final class AgentService: @unchecked Sendable {
 
         var decoder = AgentSSEDecoder()
         var accumulator = AgentStreamAccumulator()
+        var protection = ModelStreamSecretFilter(secret: apiKey)
 
-        func dispatch(_ events: [AgentStreamEvent]) async {
-            for event in events {
+        func dispatch(_ events: [AgentStreamEvent], filtered: Bool = false) async {
+            for event in filtered ? events : events.flatMap({ protection.feed($0) }) {
                 accumulator.ingest(event)
                 switch event {
                 case .reasoning(let text): await onEvent(.reasoningDelta(text))
@@ -754,6 +778,7 @@ public final class AgentService: @unchecked Sendable {
                 await dispatch(decoder.feed(chunk))
             }
             await dispatch(decoder.finish())
+            await dispatch(protection.finish(), filtered: true)
         } catch is CancellationError {
             throw AgentError.cancelled
         } catch let error as AgentError {

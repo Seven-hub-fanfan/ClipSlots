@@ -146,6 +146,9 @@ struct AgentToolActivity: Identifiable, Equatable {
 
 @MainActor
 final class AgentChatModel: ObservableObject {
+    /// Opening the handoff picker is independent of the sidebar. Only a real
+    /// external tool approval requests its presentation in the active project.
+    static let externalApprovalNotification = Notification.Name("clipslots.external-agent-approval-pending")
     var applicationStore: AgentMarketSyncStore = .shared
     enum RunPhase: String, Codable, Sendable {
         case idle, starting, streaming, waiting, applied, failed, cancelled, unknown
@@ -422,7 +425,8 @@ final class AgentChatModel: ObservableObject {
             selection = AgentBackendCoordinator.injected(
                 service, scope: backendScope, kind: .deepseek)
         } else {
-            selection = AgentBackendCoordinator.selection(for: backendScope)
+            selection = AgentBackendCoordinator.selection(for: backendScope,
+                purpose: backendScope.modelPurpose)
         }
         self.backendSelection = selection
         self.backendKind = selection.kind
@@ -692,6 +696,7 @@ final class AgentChatModel: ObservableObject {
     }
 
     var requiresAPIKey: Bool { backendSelection.requiresAPIKey }
+    var modelPurpose: ModelPurpose { backendScope.modelPurpose }
     var supportsCanvasReadTools: Bool { backendSelection.supportsCanvasReadTools }
 
     var isEmpty: Bool { messages.isEmpty }
@@ -993,7 +998,7 @@ final class AgentChatModel: ObservableObject {
                     gateway.appReplyBackend(journalRoot: runtimeRoot), scope: backendScope, kind: .gateway))
             } else {
                 applyBackendSelection(AgentBackendCoordinator.selection(for: backendScope,
-                    binding: gatewayBinding, journalRoot: runtimeRoot))
+                    binding: gatewayBinding, journalRoot: runtimeRoot, purpose: modelPurpose))
             }
         }
         let selection = backendSelection
@@ -1031,7 +1036,7 @@ final class AgentChatModel: ObservableObject {
             config.canvasPreviewOnly = false
             config.maxToolRounds = 20
             config.systemPrompt = """
-            你是 ClipSlots 创作助手，编辑页和画布页共享当前项目会话。canvas_* 操作真实画布，槽位工具操作槽位库。
+            你是 ClipSlots 创作助手，编辑页和画布页共享当前项目会话。canvas_* 操作真实画布，槽位工具操作资产库。
             用户明确点名槽位时使用槽位工具；画布节点的修改用canvas_*，以保留画布撤销和版本校验。槽位与节点不是同一个操作对象。
             用户要求新建、修改、连接、移动或编组时，调用本轮声明的工具执行，等待结果后报告完成。
             当前权限：\(mode.title)。只读模式禁止修改；本轮操作确认：\(automaticApproval ? "自动生成，直接执行已授权的安全操作；删除仍由用户确认" : "手动确认，由用户逐次确认后执行")。
@@ -1969,7 +1974,7 @@ final class AgentChatModel: ObservableObject {
             let originalURL = appReplyID != nil || [.starting, .streaming, .waiting, .unknown].contains(runPhase)
                 ? lastGatewayEndpoint : nil
             applyBackendSelection(AgentBackendCoordinator.selection(for: backendScope,
-                binding: gatewayBinding, journalRoot: gatewayJournalRoot, gatewayURL: originalURL))
+                binding: gatewayBinding, journalRoot: gatewayJournalRoot, gatewayURL: originalURL, purpose: modelPurpose))
         }
         selectedArtifact = nil
         artifacts = []
@@ -2463,8 +2468,10 @@ final class AgentChatModel: ObservableObject {
            backend.artifactEndpoint == origin.endpoint {
             client = try backend.appReplyClient(directory: appReplyDirectory)
         } else {
+            let purpose = modelPurpose
             client = try .init(directory: appReplyDirectory, credential: { url in
-                AgentGatewayPreferences.keychain(url: url).readAPIKey()
+                guard let profile = ModelConfigurationBridge.gatewayProfile(purpose, pinnedURL: url) else { return nil }
+                return ModelManagedSecretStore(profile: profile).readAPIKey()
             })
         }
         appReplyClients[address] = client
@@ -2660,7 +2667,7 @@ final class AgentChatModel: ObservableObject {
             backend = current.appReplyBackend(journalRoot: root)
         } else {
             guard let pinned = AgentBackendCoordinator.selection(for: backendScope, binding: gatewayBinding,
-                journalRoot: root, gatewayURL: origin.endpoint).backend as? AgentGatewayBackend else {
+                journalRoot: root, gatewayURL: origin.endpoint, purpose: modelPurpose).backend as? AgentGatewayBackend else {
                 throw AgentAppReplyError.preflight
             }
             backend = pinned
@@ -2708,7 +2715,7 @@ final class AgentChatModel: ObservableObject {
         let turn = try context.captureTurn(supportsTools: true)
         let text = try JSONEncoder().encode(turn.directory)
         guard text.count <= 60 * 1024 else { throw AgentExternalHandoffError.promptTooLarge }
-        let mcp = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/clipslots-mcp")
+        let mcp = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/clipflow-mcp")
         externalMCPHost?.cancel()
         pendingInteractions.removeAll { externalInteractionIDs.contains($0.id) }
         externalInteractionIDs = []
@@ -2733,6 +2740,7 @@ final class AgentChatModel: ObservableObject {
         externalInteractionIDs = externalInteractionIDs.intersection(Set(pendingInteractions.map(\.id)))
         externalInteractionIDs.insert(request.id)
         pendingInteractions.append(request)
+        NotificationCenter.default.post(name: Self.externalApprovalNotification, object: self)
         let id = request.id
         Task { [weak self, weak request] in
             while request?.isPending == true {
@@ -2760,7 +2768,7 @@ final class AgentChatModel: ObservableObject {
     func reloadBackendSelection() {
         backendIsInjected = false
         applyBackendSelection(AgentBackendCoordinator.selection(for: backendScope,
-            binding: gatewayBinding, journalRoot: runtimeRoot))
+            binding: gatewayBinding, journalRoot: runtimeRoot, purpose: modelPurpose))
         refreshConversationServices()
     }
 
@@ -2922,7 +2930,7 @@ final class AgentSessionStore: ObservableObject {
     func session(for mode: WorkspaceMode) -> AgentChatModel {
         switch mode {
         case .edit: return edit
-        case .canvas: return canvas
+        case .canvas, .cinemap: return canvas
         case .agent: return agent
         }
     }

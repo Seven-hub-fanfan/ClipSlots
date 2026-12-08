@@ -20,7 +20,7 @@ struct AgentWorkingDirectoryPicker: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: compact ? "shield" : (current == nil ? "folder.badge.plus" : "folder"))
-                if !compact { Text(title).lineLimit(1).truncationMode(.middle) }
+                if !compact { Group { if let current { Text(verbatim: current.name) } else { AppLocalizedText(title) } }.lineLimit(1).truncationMode(.middle) }
                 if !compact && !directories.directories.isEmpty {
                     Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
                 }
@@ -35,8 +35,8 @@ struct AgentWorkingDirectoryPicker: View {
         .frame(width: compact ? 30 : nil, alignment: .leading)
         .frame(maxWidth: compact ? 30 : 170, alignment: .leading)
         .disabled(model.isRunning || model.canResumeGateway || model.isControllingRun || directories.isChoosing)
-        .help(model.accessMode.title + " · " + model.accessMode.detail)
-        .accessibilityLabel("添加本地目录或切换工作目录")
+        .localizedHelp("%@ · %@", localizedArguments: { language in [AppInterfaceStrings.text(model.accessMode.title, language: language), AppInterfaceStrings.text(model.accessMode.detail, language: language)] })
+        .localizedAccessibilityLabel("添加本地目录或切换工作目录")
         .accessibilityIdentifier("agent-working-directory")
         .onChange(of: model.selectedConversationID) { _ in showing = false; managing = false }
         .onChange(of: model.backendKind) { _ in showing = false; managing = false }
@@ -45,15 +45,15 @@ struct AgentWorkingDirectoryPicker: View {
                 compactAccessMenu
             } else {
             VStack(alignment: .leading, spacing: 12) {
-                Text("访问权限").font(.system(size: 14, weight: .semibold))
+                AppLocalizedText("访问权限").font(.system(size: 14, weight: .semibold))
                 ForEach(AgentAccessMode.allCases, id: \.rawValue) { mode in
                     Button { model.selectAccessMode(mode) } label: {
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: model.accessMode == mode ? "checkmark.circle.fill" : "circle")
                                 .foregroundColor(model.accessMode == mode ? TapSkin.accent : TapSkin.secondaryInk)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(mode.title).font(.system(size: 12, weight: .medium))
-                                Text(mode.detail).font(.system(size: 10)).foregroundColor(TapSkin.secondaryInk)
+                                AppLocalizedText(mode.title).font(.system(size: 12, weight: .medium))
+                                AppLocalizedText(mode.detail).font(.system(size: 10)).foregroundColor(TapSkin.secondaryInk)
                             }
                             Spacer(minLength: 0)
                         }.contentShape(Rectangle())
@@ -61,20 +61,20 @@ struct AgentWorkingDirectoryPicker: View {
                         .accessibilityIdentifier("agent-access-\(mode.rawValue)")
                 }
                 if model.canvasProjectID != nil {
-                    Text(model.accessMode == .fullAccess ? "可创建、编辑、连线和生成画布节点，支持撤销；执行由审批模式决定。"
-                         : model.accessMode == .allDirectoriesReadOnly ? "可以读取画布；修改和生成已关闭。"
-                         : "可以操作当前画布，执行由审批模式决定。")
+                    AppLocalizedText(content: { language in model.accessMode == .fullAccess ? AppInterfaceStrings.text("可创建、编辑、连线和生成画布节点，支持撤销；执行由审批模式决定。", language: language)
+                         : model.accessMode == .allDirectoriesReadOnly ? AppInterfaceStrings.text("可以读取画布；修改和生成已关闭。", language: language)
+                         : AppInterfaceStrings.text("可以操作当前画布，执行由审批模式决定。", language: language) })
                         .font(.system(size: 10)).foregroundColor(TapSkin.secondaryInk)
                 }
                 Divider()
                 HStack {
-                    Text("本地工作目录").font(.system(size: 14, weight: .semibold))
+                    AppLocalizedText("本地工作目录").font(.system(size: 14, weight: .semibold))
                     Spacer()
-                    Button { showing = false; choose() } label: { Label("添加", systemImage: "plus") }
+                    Button { showing = false; choose() } label: { Label(localized: "添加", systemImage: "plus") }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("agent-directory-add")
                 }
-                Text(model.automaticApproval ? "安全读写自动执行；删除仍需确认。" : "本地文件/目录操作每次确认。")
+                AppLocalizedText(content: { language in model.automaticApproval ? AppInterfaceStrings.text("安全读写自动执行；删除仍需确认。", language: language) : AppInterfaceStrings.text("本地文件/目录操作每次确认。", language: language) })
                     .font(.system(size: 11)).foregroundColor(TapSkin.secondaryInk)
                 ScrollView {
                     VStack(spacing: 4) {
@@ -98,17 +98,17 @@ struct AgentWorkingDirectoryPicker: View {
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("agent-directory-select-\(entry.id)")
                                 Menu {
-                                    Button("在访达中显示") {
+                                    Button(localized: "在访达中显示") {
                                         do {
                                             let access = try directories.access(entry.id)
                                             NSWorkspace.shared.activateFileViewerSelecting([access.url])
                                         } catch { directories.error = error.localizedDescription }
                                     }
-                                    Button("重新定位与授权…") {
+                                    Button(localized: "重新定位与授权…") {
                                         showing = false
                                         directories.choose(replacing: entry.id) { model.selectWorkingDirectory($0) }
                                     }
-                                    Button("从列表移除") {
+                                    Button(localized: "从列表移除") {
                                         do {
                                             try directories.remove(entry.id)
                                             if model.workingDirectoryID == entry.id { model.selectWorkingDirectory(nil) }
@@ -116,7 +116,7 @@ struct AgentWorkingDirectoryPicker: View {
                                     }
                                 } label: { Image(systemName: "ellipsis").frame(width: 24, height: 26) }
                                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                                .help("管理目录；移除只影响列表，不删除文件")
+                                .localizedHelp("管理目录；移除只影响列表，不删除文件")
                             }
                             .padding(8)
                             .background(model.workingDirectoryID == entry.id ? TapSkin.accent.opacity(0.08) : .clear,
@@ -124,7 +124,7 @@ struct AgentWorkingDirectoryPicker: View {
                         }
                     }
                 }.frame(maxHeight: 260)
-                Button("不使用本地目录") {
+                Button(localized: "不使用本地目录") {
                     model.selectWorkingDirectory(nil)
                     showing = false
                 }.buttonStyle(.plain).font(.system(size: 11))
@@ -137,7 +137,7 @@ struct AgentWorkingDirectoryPicker: View {
         }
         .alert("工作目录不可用", isPresented: Binding(get: { directories.error != nil },
             set: { if !$0 { directories.error = nil } })) {
-                Button("好") { directories.error = nil }
+                Button(localized: "好") { directories.error = nil }
             } message: { Text(directories.error ?? "") }
     }
     private var compactAccessMenu: some View {
@@ -151,7 +151,7 @@ struct AgentWorkingDirectoryPicker: View {
             Divider().padding(.vertical, 4)
             Button { managing = true } label: {
                 HStack {
-                    Text("管理本地目录")
+                    AppLocalizedText("管理本地目录")
                     Spacer()
                     Image(systemName: "chevron.right")
                 }.font(.system(size: 11)).foregroundColor(TapSkin.secondaryInk)
@@ -174,9 +174,9 @@ private struct AgentDirectoryModeRow: View {
         Button(action: action) {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(mode.title).font(.system(size: 12, weight: .semibold))
+                    AppLocalizedText(mode.title).font(.system(size: 12, weight: .semibold))
                         .foregroundColor(mode == .fullAccess ? .orange : TapSkin.ink)
-                    Text(mode.detail).font(.system(size: 11)).foregroundColor(TapSkin.secondaryInk)
+                    AppLocalizedText(mode.detail).font(.system(size: 11)).foregroundColor(TapSkin.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)

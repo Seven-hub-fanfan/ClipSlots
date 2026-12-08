@@ -4,29 +4,41 @@ import ImageIO
 import AVFoundation
 
 extension CanvasWorkspaceView {
-    func prepareByteArtistBatch(_ node: CanvasNode, plan: CanvasWorkflowResolver.Plan,
-                                upstreamResults: [String: String]) -> Task<Void, Never>? {
+    func prepareByteArtistBatch(_ node: CanvasNode, upstreamResults: [String: String],
+                                singleAttempt: Bool) -> Task<Void, Never>? {
         let batch = UUID()
         canvas.adjacentGenerationIDs[node.id] = batch
-        canvas.updateNode(id: node.id) { $0.generationDiagnostic = .init(stage: "preparing") }
+        canvas.preparingByteArtistNodes.insert(node.id)
         let project = canvas.activeProjectId
         let task = Task { @MainActor in
             defer {
                 if canvas.adjacentGenerationIDs[node.id] == batch {
                     canvas.adjacentGenerationIDs[node.id] = nil
                     canvas.adjacentGenerationTasks[node.id] = nil
+                    canvas.preparingByteArtistNodes.remove(node.id)
                 }
             }
             do {
+                // Let the next display frame show "检查输入" before the
+                // journal, text flush, and upstream plan are read.
+                try await Task.sleep(for: .milliseconds(17))
+                guard canvas.activeProjectId == project, store.flushCanvasTextDocuments() else { return }
+                guard GenerationRunStore.shared.latest(project: project, node: node)?
+                    .requiresSubmissionReconciliation != true else {
+                    throw GenerationAdapterError.invalidInput("上次提交结果未知，请先核对任务后再重新生成。")
+                }
+                let plan = CanvasWorkflowCapture.plan(node: node, canvas: canvas, store: store,
+                                                     upstreamResults: upstreamResults)
+                if let reason = plan.blockingReasons.first { throw GenerationAdapterError.invalidInput(reason) }
                 let capability = try validateByteArtist(node, plan: plan)
-                let runtime = try ByteArtistCatalogStore.shared.runtime()
+                let runtime = try ByteArtistCatalogStore.shared.runtime(for: capability.byteArtistEdition)
                 try await runtime.adapter.preflight()
                 let prepared = try await runtime.prepare(configuration: node.byteArtist, capability: capability,
                     prompt: plan.prompt, images: plan.providerImages,
                     firstFrame: plan.edgeInputs.firstFramePath, lastFrame: plan.edgeInputs.lastFramePath)
                 try Task.checkCancellation()
                 let livePlan = canvas.node(id: node.id).map {
-                    CanvasWorkflowCapture.plan(node: $0, canvas: canvas, store: store)
+                    CanvasWorkflowCapture.plan(node: $0, canvas: canvas, store: store, upstreamResults: upstreamResults)
                 }
                 guard canvas.activeProjectId == project, let live = canvas.node(id: node.id),
                       live.createdAt == node.createdAt, live.byteArtist == node.byteArtist,
@@ -39,10 +51,16 @@ extension CanvasWorkspaceView {
                 }
                 canvas.adjacentGenerationIDs[node.id] = nil
                 canvas.adjacentGenerationTasks[node.id] = nil
-                await generateAdjacentResults(live, upstreamResults: upstreamResults, preparedByteArtist: prepared)?.value
+                canvas.preparingByteArtistNodes.remove(node.id)
+                await generateAdjacentResults(live, upstreamResults: upstreamResults, preparedByteArtist: prepared,
+                                              singleAttempt: singleAttempt)?.value
+            } catch is CancellationError {
+                return
             } catch {
                 guard canvas.activeProjectId == project else { return }
-                canvas.updateNode(id: node.id) { $0.generationDiagnostic = .init(stage: "preparing", message: error.localizedDescription) }
+                if node.generationTask == nil {
+                    canvas.updateNode(id: node.id) { $0.generationDiagnostic = .init(stage: "preparing", message: error.localizedDescription) }
+                }
                 store.transientUI.showToast(error.localizedDescription, duration: 5)
             }
         }
@@ -51,11 +69,11 @@ extension CanvasWorkspaceView {
     }
 
     func validateByteArtist(_ node: CanvasNode, plan: CanvasWorkflowResolver.Plan) throws -> GenerationCapability {
-        guard let capability = ByteArtistCatalogStore.shared.capability(id: node.byteArtist.workflowID) else {
-            throw GenerationAdapterError.invalidInput("请点击 BA 旁的「选择工作流」，添加或重新加载能力。")
+        guard let capability = ByteArtistCatalogStore.shared.capability(id: node.byteArtist.workflowID, edition: node.byteArtist.edition) else {
+            throw GenerationAdapterError.invalidInput("请在节点中选择或重新加载 BA 模型或工作流。")
         }
         guard capability.kind == (node.kind == .video ? .video : .image) else {
-            throw GenerationAdapterError.invalidInput("BA 工作流输出类型与当前节点不匹配。")
+            throw GenerationAdapterError.invalidInput("BA 输出类型与当前节点不匹配。")
         }
         _ = try node.byteArtist.input(capability: capability, prompt: plan.prompt,
             images: plan.providerImages, firstFrame: plan.edgeInputs.firstFramePath, lastFrame: plan.edgeInputs.lastFramePath)
@@ -63,10 +81,11 @@ extension CanvasWorkspaceView {
     }
 
     func startByteArtistGeneration(_ node: CanvasNode, plan: CanvasWorkflowResolver.Plan,
-                                   restarting: Bool, prepared: PreparedGenerationRequest? = nil) -> Task<Void, Never>? {
+                                   restarting: Bool, prepared: PreparedGenerationRequest? = nil,
+                                   history: (CanvasWorkflowSnapshot, [String: String])? = nil) -> Task<Void, Never>? {
         do {
-            let capability = try validateByteArtist(node, plan: plan)
-            let (snapshot, paths) = CanvasWorkflowCapture.snapshot(canvas: canvas, store: store)
+            let capability = try prepared?.capability ?? validateByteArtist(node, plan: plan)
+            let (snapshot, paths) = history ?? CanvasWorkflowCapture.snapshot(canvas: canvas, store: store)
             let context = GenerationRunContext(snapshot: snapshot, node: node, resourceIDs: paths)
             return executeByteArtistGeneration(node, restarting: restarting,
                 preparation: (plan, capability, context), prepared: prepared)
@@ -86,10 +105,14 @@ extension CanvasWorkspaceView {
         }
         let task = Task { @MainActor in
             defer { canvas.endGeneration(ticket.token) }
-            do {
+            let selectedID = recovering?.capabilityID ?? preparation?.1.id ?? ""
+            let isDirect = ByteArtistModelSelection(id: selectedID) != nil
+            @MainActor func process() async throws {
+                guard canvas.shouldTrackGeneration(ticket.token) else { return }
                 canvas.updateGeneration(ticket.token) { $0.generationDiagnostic = .init(stage: "preparing") }
-                let runtime = try ByteArtistCatalogStore.shared.runtime()
-                try await runtime.adapter.preflight()
+                let runtime = try ByteArtistCatalogStore.shared.runtime(for:
+                    recovering.map { $0.byteArtistEdition ?? .legacy } ?? preparation?.1.byteArtistEdition)
+                if prepared == nil { try await runtime.adapter.preflight() }
                 guard canvas.shouldTrackGeneration(ticket.token) else { return }
                 let handle: GenerationTaskHandle
                 if let recovering { handle = recovering }
@@ -103,7 +126,9 @@ extension CanvasWorkspaceView {
                     }
                     guard canvas.shouldTrackGeneration(ticket.token) else { return }
                     canvas.updateGeneration(ticket.token) { $0.generationDiagnostic = .init(stage: "submitting") }
-                    let submitted = try await runtime.submit(request, recording: context)
+                    let submitted = try await runtime.submit(request, recording: context) {
+                        await MainActor.run { canvas.shouldTrackGeneration(ticket.token) }
+                    }
                     handle = submitted.task
                 } else { throw GenerationAdapterError.invalidConfiguration("缺少 BA 生成请求。") }
                 // Save accepted ownership even if stop/project-switch happened during submit.
@@ -114,10 +139,15 @@ extension CanvasWorkspaceView {
                 }
                 canvas.flushSave()
                 guard canvas.shouldTrackGeneration(ticket.token) else { return }
-                let result = try await runtime.wait(handle,
-                    timeout: node.kind == .video ? CrateGeneration.videoPollTimeout : CrateGeneration.pollTimeout) { observation in
+                let timeout = isDirect ? ByteArtistRuntime.modelPollTimeout(kind: handle.kind)
+                    : (node.kind == .video ? CrateGeneration.videoPollTimeout : CrateGeneration.pollTimeout)
+                let result = try await runtime.wait(handle, timeout: timeout) { observation in
                     await MainActor.run {
                         guard canvas.shouldTrackGeneration(ticket.token) else { return }
+                        let previous = canvas.generationNode(ticket.token)?.generationDiagnostic
+                        guard previous?.stage != observation.diagnostic?.stage ||
+                            previous?.rawStatus != observation.diagnostic?.rawStatus ||
+                            previous?.message != observation.diagnostic?.message else { return }
                         canvas.updateGeneration(ticket.token) {
                             $0.generationDiagnostic = observation.diagnostic
                             switch observation.status {
@@ -145,7 +175,7 @@ extension CanvasWorkspaceView {
                     canvas.flushSave()
                     return
                 case .failed:
-                    throw GenerationAdapterError.invalidResponseForCanvas("BA 工作流执行失败，可在工作流面板查看任务 ID。")
+                    throw GenerationAdapterError.invalidResponseForCanvas(result.detail ?? "BA 执行失败，可在任务面板查看任务 ID。")
                 default:
                     throw GenerationAdapterError.invalidResponseForCanvas("BA 任务状态暂无法识别；已保留任务 ID，可继续查询。")
                 }
@@ -183,6 +213,12 @@ extension CanvasWorkspaceView {
                 try? GenerationRunStore.shared.updateTask(project: ticket.projectId, taskID: handle.taskID,
                     outcome: "succeeded", provider: handle.context, diagnostic: canvas.generationNode(ticket.token)?.generationDiagnostic)
                 canvas.flushSave()
+            }
+            do {
+                if isDirect && recovering == nil {
+                    canvas.updateGeneration(ticket.token) { $0.generationDiagnostic = .init(stage: "local-queued") }
+                    try await ByteArtistRuntime.modelQueue.withPermit { try await process() }
+                } else { try await process() }
             } catch {
                 guard canvas.shouldTrackGeneration(ticket.token) else { return }
                 let reason = (error as? CrateGenerationService.ServiceError)?.userMessage ?? error.localizedDescription

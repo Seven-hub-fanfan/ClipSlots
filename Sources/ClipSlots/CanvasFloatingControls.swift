@@ -53,7 +53,7 @@ struct CanvasGenerateButton: View {
             HStack(spacing: 5) {
                 Image(systemName: "sparkles")
                     .font(.system(size: 11, weight: .semibold))
-                Text("生成")
+                AppLocalizedText("生成")
                     .font(.system(size: 11, weight: .semibold))
             }
             .foregroundColor(AppTheme.chromeAccentInk)
@@ -74,7 +74,7 @@ struct CanvasGenerateButton: View {
         .onHover { hovering in
             withAnimation(Anim.interactive) { isHovering = hovering }
         }
-        .help("生成选中的图像 / 视频节点（也可以直接用节点上的「生成」）")
+        .localizedHelp("生成选中的图像 / 视频节点（也可以直接用节点上的「生成」）")
     }
 }
 
@@ -122,9 +122,9 @@ struct CanvasFloatingToolbar: View, Equatable {
                     .frame(width: 34)
             }
             .buttonStyle(CompactActionStyle(selected: isHistoryOpen, iconOnly: true))
-            .accessibilityLabel("操作历史")
+            .localizedAccessibilityLabel("操作历史")
             .accessibilityIdentifier("canvas-tool-history")
-            .help("操作历史（⌘Z 撤销 / ⇧⌘Z 重做）")
+            .localizedHelp("操作历史（⌘Z 撤销 / ⇧⌘Z 重做）")
             .popover(isPresented: $isHistoryOpen, arrowEdge: .top) {
                 CanvasHistoryPanel(canvas: canvas)
             }
@@ -146,7 +146,7 @@ struct CanvasFloatingToolbar: View, Equatable {
                 .frame(width: 34)
         }
         .buttonStyle(CompactActionStyle(selected: isActive, iconOnly: true))
-        .accessibilityLabel(tool.title)
+        .localizedAccessibilityLabel(tool.title)
         .accessibilityIdentifier("canvas-tool-\(tool.rawValue)")
         .accessibilityAddTraits(isActive ? [.isSelected] : [])
         .help(tool.hint.map { "\(tool.title)（\(tool.shortcut)）· \($0)" } ?? "\(tool.title)（\(tool.shortcut)）")
@@ -176,7 +176,7 @@ struct CanvasHistoryPanel: View {
                     Image(systemName: "clock")
                         .font(.system(size: 18, weight: .light))
                         .foregroundColor(AppTheme.canvasChromeTertiaryInk)
-                    Text("还没有任何操作")
+                    AppLocalizedText("还没有任何操作")
                         .font(.system(size: 11))
                         .foregroundColor(AppTheme.canvasChromeSecondaryInk)
                 }
@@ -199,7 +199,7 @@ struct CanvasHistoryPanel: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            Text("操作历史")
+            AppLocalizedText("操作历史")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(AppTheme.canvasChromeInk)
             Spacer(minLength: 0)
@@ -227,7 +227,7 @@ struct CanvasHistoryPanel: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-        .help(help)
+        .localizedHelp(help)
     }
 
     private func row(_ entry: CanvasHistoryEntry, applied: Bool, cursorAfter: Int) -> some View {
@@ -241,7 +241,7 @@ struct CanvasHistoryPanel: View {
                     .frame(width: 14)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.kind.title)
+                    AppLocalizedText(entry.kind.title)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(applied ? AppTheme.canvasChromeInk : AppTheme.canvasChromeTertiaryInk.opacity(0.7))
                     if !entry.detail.isEmpty {
@@ -255,7 +255,14 @@ struct CanvasHistoryPanel: View {
 
                 Spacer(minLength: 0)
 
-                Text(entry.stamp())
+                AppLocalizedText(content: { language in
+                    let seconds = Date().timeIntervalSince(entry.at)
+                    if seconds < 60 { return AppInterfaceStrings.text("刚刚", language: language) }
+                    if seconds < 3600 {
+                        return AppInterfaceStrings.format("%ld 分钟前", language: language, arguments: [Int(seconds / 60)])
+                    }
+                    return entry.stamp()
+                })
                     .font(.system(size: 9))
                     .foregroundColor(applied ? AppTheme.canvasChromeTertiaryInk
                                              : AppTheme.canvasChromeTertiaryInk.opacity(0.55))
@@ -266,7 +273,7 @@ struct CanvasHistoryPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(applied ? "点击退回到这一步之后" : "点击重做到这一步")
+        .localizedHelp(applied ? "点击退回到这一步之后" : "点击重做到这一步")
     }
 }
 
@@ -298,7 +305,7 @@ struct CanvasZoomControl: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("重置为 100%")
+            .localizedHelp("重置为 100%")
 
             iconButton("plus", help: "放大", disabled: zoom >= CanvasGeometry.zoomMax - 0.001, action: onZoomIn)
 
@@ -331,7 +338,7 @@ struct CanvasZoomControl: View {
         }
         .buttonStyle(.plain)
         .disabled(disabled)
-        .help(help)
+        .localizedHelp(help)
     }
 }
 
@@ -359,32 +366,6 @@ struct CanvasDragGhost: View {
         .background(Capsule(style: .continuous).fill(AppTheme.elevatedBackground))
         .overlay(Capsule(style: .continuous).stroke(AppTheme.chromeAccentInk.opacity(0.5), lineWidth: 1))
         .shadow(color: AppTheme.cardShadow(isEmpty: false), radius: 6, x: 0, y: 2)
-        .allowsHitTesting(false)
-    }
-}
-
-// MARK: - 空画布引导
-
-/// 画布上一个节点都没有时的引导。
-///
-/// 不放 `nodeLayer` 里——它不该跟着缩放平移跑掉；空画布下用户还没有任何空间感，
-/// 一个会飘走的提示只会加深迷惑。
-struct CanvasEmptyHint: View {
-    private typealias AppTheme = CanvasTheme
-    var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "square.on.square.dashed")
-                .font(.system(size: 26, weight: .light))
-                .foregroundColor(AppTheme.canvasChromeTertiaryInk.opacity(0.7))
-            Text("画布节点就是槽位：从左侧槽位库拖入，或按 Cmd+1~0 放入对应槽位")
-                .font(.system(size: 11))
-                .foregroundColor(AppTheme.canvasChromeSecondaryInk)
-            // ★ v2.11.7 hotfix17: 手势不是自解释的，必须写出来。
-            // 中键平移这类约定，用户不被告知就永远发现不了（他会一直用抓手工具，或者以为画布不能动）。
-            Text("滚轮上下翻 · 按住中键拖动平移 · Cmd + 滚轮缩放")
-                .font(.system(size: 10))
-                .foregroundColor(AppTheme.canvasChromeTertiaryInk)
-        }
         .allowsHitTesting(false)
     }
 }

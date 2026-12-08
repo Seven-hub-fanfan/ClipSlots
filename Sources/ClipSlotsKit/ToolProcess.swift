@@ -54,7 +54,8 @@ public enum ToolProcess {
                            environment: [String: String]? = nil, directory: URL? = nil,
                            timeout: TimeInterval = 30, outputLimit: Int = 1_048_576,
                            captureStoppedOutput: Bool = false,
-                           onStandardOutputLine: (@Sendable (String) -> Void)? = nil) async throws -> Output {
+                           onStandardOutputLine: (@Sendable (String) -> Void)? = nil,
+                           onStandardErrorLine: (@Sendable (String) -> Void)? = nil) async throws -> Output {
         let cancellation = Cancellation()
         return try await withTaskCancellationHandler(operation: {
             try Task.checkCancellation()
@@ -81,10 +82,11 @@ public enum ToolProcess {
                     try? err.fileHandleForReading.close()
                 }
                 var stdout = Data(), stderr = Data()
-                var pendingLine = Data()
+                var pendingOut = Data(), pendingErr = Data()
                 var truncated = false
                 var buffer = [UInt8](repeating: 0, count: 16384)
-                func drain(_ fd: Int32, into data: inout Data) {
+                func drain(_ fd: Int32, into data: inout Data, pending: inout Data,
+                           onLine: (@Sendable (String) -> Void)?) {
                     // Bound each turn too: a noisy child must not prevent timeout/cancellation.
                     for _ in 0..<64 {
                         let count = Darwin.read(fd, &buffer, buffer.count)
@@ -93,13 +95,13 @@ public enum ToolProcess {
                         if data.count < outputLimit {
                             data.append(contentsOf: buffer.prefix(min(count, outputLimit - data.count)))
                         }
-                        if fd == outFD, let onStandardOutputLine {
-                            pendingLine.append(contentsOf: buffer.prefix(count))
-                            while let end = pendingLine.firstIndex(of: 10) {
-                                onStandardOutputLine(String(decoding: pendingLine[..<end], as: UTF8.self))
-                                pendingLine.removeSubrange(...end)
+                        if let onLine {
+                            pending.append(contentsOf: buffer.prefix(count))
+                            while let end = pending.firstIndex(of: 10) {
+                                onLine(String(decoding: pending[..<end], as: UTF8.self))
+                                pending.removeSubrange(...end)
                             }
-                            if pendingLine.count > outputLimit { pendingLine.removeAll(); truncated = true }
+                            if pending.count > outputLimit { pending.removeAll(); truncated = true }
                         }
                     }
                 }
@@ -107,7 +109,8 @@ public enum ToolProcess {
                 var stoppedAt: TimeInterval?
                 var timedOut = false
                 while true {
-                    drain(outFD, into: &stdout); drain(errFD, into: &stderr)
+                    drain(outFD, into: &stdout, pending: &pendingOut, onLine: onStandardOutputLine)
+                    drain(errFD, into: &stderr, pending: &pendingErr, onLine: onStandardErrorLine)
                     guard process.isRunning else { break }
                     let now = ProcessInfo.processInfo.systemUptime
                     if stoppedAt == nil, cancellation.isCancelled || now >= deadline {
@@ -125,7 +128,8 @@ public enum ToolProcess {
                     usleep(20_000)
                 }
                 process.waitUntilExit()
-                drain(outFD, into: &stdout); drain(errFD, into: &stderr)
+                drain(outFD, into: &stdout, pending: &pendingOut, onLine: onStandardOutputLine)
+                drain(errFD, into: &stderr, pending: &pendingErr, onLine: onStandardErrorLine)
                 if !captureStoppedOutput {
                     if cancellation.isCancelled { throw CancellationError() }
                     if timedOut { throw Failure.timeout }

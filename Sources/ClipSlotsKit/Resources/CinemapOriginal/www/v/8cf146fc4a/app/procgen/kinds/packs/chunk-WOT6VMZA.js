@@ -1,0 +1,1 @@
+var c=Object[x(0)],o=(r,n)=>{for(var e in n)c(r,e,{get:n[e],enumerable:!0})};function x(r,n){r=r-0;var e=t(),u=e[r];return u}function t(){var r=["defineProperty"];return t=function(){return r},t()}export{o as a};

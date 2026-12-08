@@ -246,7 +246,8 @@ public enum CanvasEdgeGraph {
 
     public static func capabilities(of node: CanvasNode) -> Set<CanvasEdgeCapability> {
         var capabilities = Set<CanvasEdgeCapability>()
-        if node.kind == .text || node.canGenerate { capabilities.insert(.generationInput) }
+        if node.kind == .text || node.canGenerate ||
+            (node.hasToolComposer && node.hasCanvasInputPort) { capabilities.insert(.generationInput) }
         if node.kind == .video {
             if node.canGenerate, node.draftReference != nil { capabilities.insert(.draftReferenceInput) }
             if node.draftReference == nil,
@@ -284,7 +285,17 @@ public enum CanvasEdgeGraph {
             if edges.contains(where: { $0.toNodeId == to && $0.purpose == .draftReference }) { return .duplicate }
             return nil
         }
-        guard capabilities(of: target).contains(.generationInput) else { return .unsupportedCapability }
+        let textToMedia = acceptsTextPrompt(from: source, to: target, role: role)
+        guard textToMedia || capabilities(of: target).contains(.generationInput) else { return .unsupportedCapability }
+        guard source.hasCanvasOutputPort, target.hasCanvasInputPort || textToMedia else { return .unsupportedCapability }
+        if target.kind == .audio {
+            if role == .prompt { return source.kind == .text ? nil : .incompatibleType }
+            guard role == .auto || role == .reference else { return .incompatibleType }
+            let allowed: Set<CanvasNodeKind> = target.modelProfileID == nil
+                ? [.text] : [.text, .audio, .image, .video, .slot]
+            return allowed.contains(source.kind) ? nil : .incompatibleType
+        }
+        if source.kind == .audio, target.kind == .video, role == .auto || role == .reference { return nil }
         if role == .prompt { return nil }
         if target.kind == .text {
             return role == .firstFrame || role == .lastFrame ? .incompatibleType : nil
@@ -307,6 +318,39 @@ public enum CanvasEdgeGraph {
 
     public static func defaultPurpose(for target: CanvasNode) -> CanvasEdgePurpose {
         target.kind == .video && target.draftReference != nil ? .draftReference : .generationInput
+    }
+
+    public static func acceptsTextPrompt(from source: CanvasNode, to target: CanvasNode, role: CanvasEdgeRole = .auto) -> Bool {
+        source.kind == .text && (target.kind.isMediaNode || target.kind == .audio) &&
+            target.draftReference == nil && (role == .auto || role == .prompt)
+    }
+
+    /// Both the live transaction and document decoding adopt legacy saved wires.
+    /// Keep the node ID, all attachments and all generation settings.
+    public static func enablingTextMediaGenerators(nodes: [CanvasNode], edges: [CanvasEdge]) -> [CanvasNode] {
+        let byID = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let targets = Set(edges.compactMap { edge -> String? in
+            guard edge.purpose == .generationInput, let from = byID[edge.fromNodeId], let to = byID[edge.toNodeId],
+                  acceptsTextPrompt(from: from, to: to, role: edge.role) else { return nil }
+            return to.id
+        })
+        guard !targets.isEmpty else { return nodes }
+        return nodes.map { node in
+            guard targets.contains(node.id), node.isMediaSource || node.isUploadedAudio else { return node }
+            var promoted = node
+            promoted.mediaRole = .generation
+            if node.isMediaSource { promoted.retainsImportedMediaPreview = true }
+            if node.kind == .audio {
+                var tools = promoted.tools ?? .init()
+                tools.audioSource = false
+                if tools.audio.scene == .music && tools.cloudGeneration == nil && tools.audio.text.isEmpty {
+                    tools.audio.scene = .speech
+                }
+                if tools.audio.scene == .speech && tools.audio.sampleRate == nil { tools.audio.sampleRate = 24_000 }
+                promoted.tools = tools
+            }
+            return promoted
+        }
     }
 
     /// Nodes (including target params) and edges are one value change for the
@@ -332,7 +376,7 @@ public enum CanvasEdgeGraph {
             next[index].generateAudio = source.generateAudio
             next[index].updatedAt = date
         }
-        return .success(Edit(nodes: next, edges: edges + [edge]))
+        return .success(Edit(nodes: enablingTextMediaGenerators(nodes: next, edges: [edge]), edges: edges + [edge]))
     }
 
     public static func disconnecting(edgeID: String, nodes: [CanvasNode], edges: [CanvasEdge],

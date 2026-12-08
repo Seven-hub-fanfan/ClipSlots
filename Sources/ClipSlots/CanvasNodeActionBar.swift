@@ -86,10 +86,7 @@ struct CanvasNodeActionBar: View {
     private typealias TapSkin = CanvasSkin
     private typealias AppTheme = CanvasTheme
     @AppStorage(AgentPreferences.modelKey) private var textModel = AgentConfig.defaultModel
-    @State private var showingAspectPicker = false
-    @State private var showingModels = false
     @State private var showingCount = false
-    @State private var hoveringAspect = false
     let node: CanvasNode
     @ObservedObject var canvas: CanvasStore
     @ObservedObject var catalog: CrateModelCatalogStore
@@ -114,10 +111,8 @@ struct CanvasNodeActionBar: View {
     var body: some View {
         HStack(spacing: 8) {
             if node.canGenerate {
-                CanvasGenerationSourceControls(node: node, canvas: canvas)
-                if node.generationProvider == .crate {
-                    modelChip
-                    if splitImageSize || (currentModel?.supportsRatio ?? true) { ratioChip }
+                CanvasGenerationSourceControls(node: node, canvas: canvas, crateCatalog: catalog)
+                if node.generationSourceLane == .crate {
                     if !splitImageSize, currentModel?.supportsResolution == true { resolutionChip }
                     if isVideo {
                         if currentModel?.supportsDuration ?? false { durationChip }
@@ -137,8 +132,8 @@ struct CanvasNodeActionBar: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("提示词优化模型")
-                Text("生图 Prompt")
+                .localizedHelp("提示词优化模型")
+                AppLocalizedText("生图 Prompt")
                     .font(.system(size: 11))
                     .foregroundColor(TapSkin.chromeInkDim)
             }
@@ -168,19 +163,19 @@ struct CanvasNodeActionBar: View {
     /// 就是"它到底在跑吗、跑了多久"（节点状态里存的 `startedAt` 正是为此）。
     @ViewBuilder
     private var runControl: some View {
-        if canvas.adjacentGenerationIDs[node.id] != nil, node.generationTask == nil,
-           node.generationDiagnostic?.stage == "preparing" {
+        if canvas.preparingByteArtistNodes.contains(node.id) {
             HStack(spacing: 5) {
                 CreativeLoadingMark().frame(width: 22, height: 22)
-                Text("检查输入").font(.system(size: 11, weight: .medium))
+                AppLocalizedText("检查输入").font(.system(size: 11, weight: .medium))
                 Button {
                     canvas.adjacentGenerationTasks[node.id]?.cancel()
                 } label: { Image(systemName: "stop.fill").frame(width: 24, height: 28) }
-                .buttonStyle(.plain).help("取消提交前检查")
+                .buttonStyle(.plain).localizedHelp("取消提交前检查")
             }.foregroundColor(TapSkin.chromeInkDim)
+                .accessibilityIdentifier("canvas-ba-preparing")
         } else if node.kind == .slot {
             // 文本节点没有"跑"这件事。给一句说明而不是留空：空白会让人以为按钮没加载出来。
-            Label("文本节点", systemImage: "text.alignleft")
+            Label(localized: "文本节点", systemImage: "text.alignleft")
                 .labelStyle(.titleAndIcon)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundColor(AppTheme.canvasCardMetaInk)
@@ -189,7 +184,7 @@ struct CanvasNodeActionBar: View {
             case .queued, .running:
                 HStack(spacing: 4) {
                     CreativeLoadingMark().frame(width: 22, height: 22)
-                    Text(canvas.isStoppingGeneration(node) ? "正在停止跟踪" : runningLabel)
+                    AppLocalizedText(content: { language in canvas.isStoppingGeneration(node) ? AppInterfaceStrings.text("正在停止跟踪", language: language) : runningLabel })
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(AppTheme.chromeAccentInk)
                     if node.canGenerate {
@@ -198,7 +193,9 @@ struct CanvasNodeActionBar: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(canvas.isStoppingGeneration(node))
-                        .help("停止本地跟踪，远端任务仍可能继续；稍后可继续查询")
+                        .localizedHelp((node.generationTask?.context.provider ?? node.generationProvider) == .byteartist
+                            ? "停止等待；已提交的 BA 任务会继续，可稍后取回结果"
+                            : "停止本地跟踪，远端任务仍可能继续；稍后可继续查询")
                     }
                 }
                 .padding(.horizontal, 4)
@@ -216,8 +213,8 @@ struct CanvasNodeActionBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("canvas-generate")
-                .help(node.needsGenerationRecovery ? "继续查询已提交任务，不重新提交" :
-                        (node.kind == .text ? "优化为生图提示词" : (isRerun ? "用当前参数重新生成" : "生成")))
+                .localizedHelp(content: { language in node.needsGenerationRecovery ? AppInterfaceStrings.text("继续查询已提交任务，不重新提交", language: language) :
+                        (node.kind == .text ? AppInterfaceStrings.text("优化为生图提示词", language: language) : (isRerun ? AppInterfaceStrings.text("用当前参数重新生成", language: language) : AppInterfaceStrings.text("生成", language: language))) })
                 .canvasControlRegion("composer-run")
             }
         }
@@ -244,76 +241,12 @@ struct CanvasNodeActionBar: View {
 
     // MARK: 参数 chip
 
-    private var modelChip: some View {
-        Button {
-            showingAspectPicker = false
-            showingCount = false
-            showingModels.toggle()
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: isVideo ? "film" : "waveform").font(.system(size: 12))
-                Text(currentModel?.displayName ?? node.model)
-                    .font(.system(size: 12, weight: .medium)).lineLimit(1)
-            }
-            .foregroundColor(TapSkin.chromeInk)
-            .frame(height: 28).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .layoutPriority(1)
-        .help("模型")
-        .accessibilityIdentifier("canvas-model-picker")
-        .canvasControlRegion("composer-model")
-        .popover(isPresented: $showingModels, arrowEdge: .bottom) {
-            CreativeModelPicker(options: models.map(CreativeModelOption.init),
-                                selected: node.model, loading: catalog.isLoading) { id in
-                CanvasGenerationParamEdits.applyModel(id, node: node, canvas: canvas, catalog: catalog)
-                showingModels = false
-            }
-        }
-    }
-
-    private var ratioChip: some View {
-        Button {
-            showingModels = false
-            showingCount = false
-            showingAspectPicker.toggle()
-        } label: {
-            HStack(spacing: 4) {
-                CanvasAspectGlyph(ratio: node.ratio)
-                Text(splitImageSize ? "\(imageSelection.ratio) · \(imageSelection.quality)"
-                     : (node.ratio.isEmpty ? "比例" : node.ratio)).font(.system(size: 12, weight: .medium))
-            }
-            .foregroundColor(TapSkin.chromeInk)
-            .padding(.horizontal, 4).frame(height: 28)
-            .background(hoveringAspect || showingAspectPicker ? TapSkin.subtleFill : .clear,
-                        in: RoundedRectangle(cornerRadius: 10))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .fixedSize()
-        .onHover { hoveringAspect = $0 }
-        .help(splitImageSize ? "画面比例 \(imageSelection.ratio)，画质 \(imageSelection.quality)" : "调整画面比例和节点尺寸")
-        .accessibilityLabel("画面比例选择器")
-        .canvasControlRegion("composer-aspect")
-        .canvasParameterPopover(isPresented: $showingAspectPicker) {
-            if splitImageSize {
-                CanvasImageSizePicker(selection: imageSelection, model: currentModel) { ratio, quality in
-                    CanvasGenerationParamEdits.applyImageSize(ratio: ratio, quality: quality, node: node, canvas: canvas)
-                }
-            } else {
-                CanvasAspectPicker(options: ratioOptions, selected: node.ratio) { value in
-                    canvas.updateNodeGeneration(id: node.id, ratio: value)
-                }
-            }
-        }
-    }
-
     private var resolutionChip: some View {
         Menu {
             Button {
                 canvas.updateNodeGeneration(id: node.id, resolution: "")
             } label: {
-                Label("模型默认", systemImage: node.resolution.isEmpty ? "checkmark" : "sparkles")
+                Label(localized: "模型默认", systemImage: node.resolution.isEmpty ? "checkmark" : "sparkles")
             }
             ForEach(currentModel?.resolutionOptions ?? [], id: \.value) { option in
                 Button {
@@ -328,13 +261,13 @@ struct CanvasNodeActionBar: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("分辨率")
+        .localizedHelp("分辨率")
         .accessibilityIdentifier("canvas-video-resolution")
     }
 
     private var countChip: some View {
         Button {
-            showingAspectPicker = false; showingModels = false; showingCount.toggle()
+            showingCount.toggle()
         } label: {
             Text("\(min(4, max(1, node.count)))×")
                 .font(.system(size: 14, weight: .medium))
@@ -342,8 +275,8 @@ struct CanvasNodeActionBar: View {
                 .frame(width: 30, height: 28).contentShape(Rectangle())
         }
         .buttonStyle(.plain).fixedSize()
-        .help("生成次数")
-        .accessibilityLabel("生成次数")
+        .localizedHelp("生成次数")
+        .localizedAccessibilityLabel("生成次数")
         .accessibilityIdentifier("canvas-generation-count")
         .canvasControlRegion("composer-count")
         .popover(isPresented: $showingCount, arrowEdge: .bottom) {
@@ -359,13 +292,13 @@ struct CanvasNodeActionBar: View {
             Button {
                 canvas.updateNodeGeneration(id: node.id, duration: 0)
             } label: {
-                Label("模型默认", systemImage: (node.duration ?? 0) == 0 ? "checkmark" : "sparkles")
+                Label(localized: "模型默认", systemImage: (node.duration ?? 0) == 0 ? "checkmark" : "sparkles")
             }
             ForEach(durationOptions, id: \.self) { secs in
                 Button {
                     canvas.updateNodeGeneration(id: node.id, duration: secs)
                 } label: {
-                    Label("\(secs) 秒", systemImage: node.duration == secs ? "checkmark" : "timer")
+                    Label(localized: "%@ 秒", localizedArguments: { language in [String(describing: (secs))] }, systemImage: node.duration == secs ? "checkmark" : "timer")
                 }
             }
         } label: {
@@ -374,7 +307,7 @@ struct CanvasNodeActionBar: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("时长")
+        .localizedHelp("时长")
         .accessibilityIdentifier("canvas-video-duration")
     }
 
@@ -387,7 +320,7 @@ struct CanvasNodeActionBar: View {
                       emphasized: audioOn)
         }
         .buttonStyle(.plain)
-        .help("是否生成配音")
+        .localizedHelp("是否生成配音")
         .accessibilityIdentifier("canvas-video-audio")
     }
 
@@ -401,7 +334,7 @@ struct CanvasNodeActionBar: View {
                 .frame(width: 20, height: 20)
         }
         .buttonStyle(.plain)
-        .help("以它为输入新建下游节点")
+        .localizedHelp("以它为输入新建下游节点")
     }
 
     /// 入库。
@@ -416,7 +349,7 @@ struct CanvasNodeActionBar: View {
                 .frame(width: 20, height: 20)
         }
         .buttonStyle(.plain)
-        .help("入库：把内容存进当前槽位组的空槽")
+        .localizedHelp("入库：把内容存进当前槽位组的空槽")
     }
 
     private func copyTextButton(_ action: @escaping () -> Void) -> some View {
@@ -427,7 +360,7 @@ struct CanvasNodeActionBar: View {
                 .frame(width: 20, height: 20)
         }
         .buttonStyle(.plain)
-        .help("复制全文")
+        .localizedHelp("复制全文")
     }
 
     private func fullscreenButton(_ action: @escaping () -> Void) -> some View {
@@ -438,7 +371,7 @@ struct CanvasNodeActionBar: View {
                 .frame(width: 20, height: 20)
         }
         .buttonStyle(.plain)
-        .help("全屏查看")
+        .localizedHelp("全屏查看")
     }
 
     private func revealButton(_ path: String) -> some View {
@@ -451,7 +384,7 @@ struct CanvasNodeActionBar: View {
                 .frame(width: 20, height: 20)
         }
         .buttonStyle(.plain)
-        .help("在访达中显示产物")
+        .localizedHelp("在访达中显示产物")
     }
 
     private var upstreamBadge: some View {
@@ -465,7 +398,7 @@ struct CanvasNodeActionBar: View {
         .padding(.horizontal, 5)
         .padding(.vertical, 2)
         .background(Capsule(style: .continuous).fill(AppTheme.chromeAccentSoftFill))
-        .help("有 \(upstreamCount) 条上游连线参与这次生成")
+        .localizedHelp("有 %@ 条上游连线参与这次生成", localizedArguments: { language in [String(describing: (upstreamCount))] })
     }
 
     // MARK: 零件
@@ -491,20 +424,8 @@ struct CanvasNodeActionBar: View {
 
     private var isVideo: Bool { node.kind == .video }
     private var splitImageSize: Bool { !isVideo && CanvasImageConfiguration.supportsSplit(currentModel) }
-    private var imageSelection: CanvasImageConfiguration.Selection {
-        CanvasImageConfiguration.selection(ratio: node.ratio, resolution: node.resolution)
-    }
-
-    private var models: [CrateModelCatalog.ModelInfo] {
-        CanvasGenerationParamEdits.models(for: node.kind, catalog: catalog)
-    }
-
     private var currentModel: CrateModelCatalog.ModelInfo? {
         catalog.model(id: node.model)
-    }
-
-    private var ratioOptions: [CrateModelCatalog.RatioOption] {
-        currentModel?.ratioOptions ?? []
     }
 
     /// 时长档位。区间型模型按 step 列档（实测上限 15 秒，列表不会长到离谱）；枚举型直接列。

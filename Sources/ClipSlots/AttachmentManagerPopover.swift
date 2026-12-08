@@ -35,15 +35,9 @@ extension SlotContent.AttachmentType {
         }
     }
 
-    /// Reuses the canvas connection palette so attachment colors are same-source.
+    /// Attachment controls use the shared neutral palette in both appearances.
     var accentColor: Color {
-        switch self {
-        case .image:     return SlotConnectionColor.cyan.swiftUIColor
-        case .file:      return SlotConnectionColor.blue.swiftUIColor
-        case .text:      return SlotConnectionColor.green.swiftUIColor
-        case .url:       return SlotConnectionColor.purple.swiftUIColor
-        case .reference: return SlotConnectionColor.orange.swiftUIColor
-        }
+        AppTheme.minimalControlInk
     }
 }
 
@@ -235,7 +229,7 @@ struct AttachmentManagerPopover: View {
             onDelete: { remove(att) },
             onOpen: { openInDefaultApp(att) },
             moveSource: { store.fileMoveSource(groupID: groupId ?? store.currentSpecialSlotId,
-                                              slot: slot, attachment: att) },
+                slot: slot, attachment: att, rendered: SlotContent(attachments: storedAttachments)) },
             onDragChanged: { translation in handleDragChanged(att.id, translation) },
             onDragEnded: { handleDragEnded() }
         )
@@ -341,7 +335,7 @@ struct AttachmentManagerPopover: View {
                 Button(localized: "取消") { cancelInline() }
                     .buttonStyle(.borderless)
                 Button(localized: "添加") { commitInline(kind) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(AppControlButtonStyle(role: .primary))
                     .tint(accent)
                     .disabled(draftValue.trimmingCharacters(in: .whitespaces).isEmpty)
             }
@@ -1124,7 +1118,7 @@ private struct AttachmentPreviewContent: View {
         VStack(spacing: 10) {
             Image(systemName: icon)
                 .font(.system(size: 40, weight: .semibold))
-                .foregroundColor(.accentColor)
+                .foregroundColor(AppTheme.minimalControlInk)
             AppLocalizedText(title)
                 .font(.system(size: 13, weight: .semibold))
             Text(attachment.path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? attachment.name)
@@ -1231,6 +1225,7 @@ final class ClickHandleNSView: NSView, NSDraggingSource {
     var onDragEnded: (() -> Void)?
     private var startPoint: NSPoint?
     private var didDrag = false
+    private var nativeMoveToken: UUID?
 
     override func mouseDown(with event: NSEvent) {
         startPoint = convert(event.locationInWindow, from: nil)
@@ -1241,25 +1236,32 @@ final class ClickHandleNSView: NSView, NSDraggingSource {
         guard !didDrag, let startPoint,
               hypot(event.locationInWindow.x - convert(startPoint, to: nil).x,
                     event.locationInWindow.y - convert(startPoint, to: nil).y) >= 4,
-              let source = moveSource?(), let bytes = try? JSONEncoder().encode(source) else { return }
+              let source = moveSource?() else { return }
         didDrag = true
-        onDragStarted?()
-        let item = NSPasteboardItem()
-        item.setData(bytes, forType: NSPasteboard.PasteboardType(AttachmentTransfer.type(for: source).identifier))
-        let dragging = NSDraggingItem(pasteboardWriter: item)
+        let token = AttachmentTransfer.retainNativeMove(source)
+        nativeMoveToken = token
         let point = convert(event.locationInWindow, from: nil)
-        dragging.setDraggingFrame(NSRect(x: point.x + 8, y: point.y - CompactFileDrag.size.height - 8,
-            width: CompactFileDrag.size.width, height: CompactFileDrag.size.height),
-            contents: dragImage?() ?? CompactFileDrag.image(thumbnail: nil))
-        beginDraggingSession(with: [dragging], event: event, source: self)
+        let frame = NSRect(x: point.x + 8, y: point.y - CompactFileDrag.size.height - 8,
+                           width: CompactFileDrag.size.width, height: CompactFileDrag.size.height)
+        let items = AttachmentTransfer.draggingWriters(move: source, token: token).enumerated().map { index, writer in
+            let dragging = NSDraggingItem(pasteboardWriter: writer)
+            dragging.setDraggingFrame(frame, contents: index == 0
+                ? dragImage?() ?? CompactFileDrag.image(thumbnail: nil) : nil)
+            return dragging
+        }
+        let session = beginDraggingSession(with: items, event: event, source: self)
+        session.draggingFormation = .none
+        onDragStarted?()
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        context == .withinApplication ? .move : []
+        context == .withinApplication ? .move : .copy
     }
     func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         startPoint = nil
+        if let token = nativeMoveToken { AttachmentTransfer.finishNativeMove(token) }
+        nativeMoveToken = nil
         onDragEnded?()
     }
 

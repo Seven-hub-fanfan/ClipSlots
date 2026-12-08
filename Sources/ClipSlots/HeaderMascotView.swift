@@ -118,13 +118,34 @@ final class HeaderMascotNativeView: NSView, HeaderMascotRenderOwner {
         setAccessibilityHelp("点击开关项目 Agent；悬停、拖动与右键可互动")
         let center=NotificationCenter.default
         for name in [NSApplication.didBecomeActiveNotification,NSApplication.didResignActiveNotification,
-                     NSWindow.didMiniaturizeNotification,NSWindow.didDeminiaturizeNotification,
-                     NSWindow.didChangeOcclusionStateNotification,NSApplication.didHideNotification,
-                     NSApplication.didUnhideNotification,NSWindow.didBecomeKeyNotification,
-                     NSWindow.didResignKeyNotification,NSWindow.didChangeBackingPropertiesNotification,
+                     NSApplication.didHideNotification,NSApplication.didUnhideNotification,
                      ProcessInfo.thermalStateDidChangeNotification] {
             notifications.append(center.addObserver(forName:name,object:nil,queue:.main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.refreshVisibility() }
+            })
+        }
+        for name in [NSWindow.didChangeOcclusionStateNotification,NSWindow.didBecomeKeyNotification,
+                     NSWindow.didResignKeyNotification,NSWindow.didChangeBackingPropertiesNotification] {
+            notifications.append(center.addObserver(forName:name,object:nil,queue:.main) { [weak self] note in
+                MainActor.assumeIsolated {
+                    guard let self, let window = note.object as? NSWindow,
+                          window === self.window || window === self.dragPanel else { return }
+                    self.refreshVisibility()
+                }
+            })
+        }
+        for name in [NSWindow.willMiniaturizeNotification, NSWindow.didMiniaturizeNotification,
+                     NSWindow.didDeminiaturizeNotification, NSWindow.willCloseNotification] {
+            notifications.append(center.addObserver(forName:name,object:nil,queue:.main) { [weak self] note in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window, note.object as? NSWindow === window else { return }
+                    if name != NSWindow.didDeminiaturizeNotification {
+                        self.dockMascot()
+                    }
+                    if name == NSWindow.didMiniaturizeNotification || name == NSWindow.didDeminiaturizeNotification {
+                        self.refreshVisibility()
+                    }
+                }
             })
         }
         notifications.append(center.addObserver(forName:AgentVoiceInput.activityChangedNotification,
@@ -235,7 +256,10 @@ final class HeaderMascotNativeView: NSView, HeaderMascotRenderOwner {
             motion.legPixels=renderer.legPixels
             motion.computerGaze=renderer.computerGaze
             motion.pointerProjection={ [weak self] x,y in self?.renderer.pointer(x:x,y:y) ?? (0,0) }
-        } else { service?.detach(self) }
+        } else {
+            dockMascot()
+            service?.detach(self)
+        }
         refreshVisibility()
         #if DEBUG
         HeaderMascotOptimizationProbe.start(self)
@@ -243,11 +267,14 @@ final class HeaderMascotNativeView: NSView, HeaderMascotRenderOwner {
     }
     override func viewDidHide() { super.viewDidHide(); refreshVisibility() }
     override func viewDidUnhide() { super.viewDidUnhide(); refreshVisibility() }
+    private var canShowMascot: Bool {
+        guard !disposed, !isHiddenOrHasHiddenAncestor, !NSApp.isHidden, let window else { return false }
+        return window.isVisible && !window.isMiniaturized
+    }
     private var visible:Bool {
-        !disposed && !isHiddenOrHasHiddenAncestor && !NSApp.isHidden &&
-        window != nil && ((window!.isVisible && !window!.isMiniaturized &&
-        window!.occlusionState.contains(.visible)) ||
-        (dragPanel?.isVisible == true && dragPanel?.occlusionState.contains(.visible) == true))
+        guard canShowMascot, let window else { return false }
+        return window.occlusionState.contains(.visible)
+            || (dragPanel?.isVisible == true && dragPanel?.occlusionState.contains(.visible) == true)
     }
     private var screenCenter:NSPoint {
         guard let window else { return .zero }
@@ -257,6 +284,7 @@ final class HeaderMascotNativeView: NSView, HeaderMascotRenderOwner {
         dragPanel.map { NSPoint(x:$0.frame.midX,y:$0.frame.midY) } ?? screenCenter
     }
     private func refreshVisibility() {
+        if !canShowMascot { dockMascot() }
         if visible {
             motion.setAgentWorking(running || waiting || canvasRunning || canvasWaiting,at:now)
             refreshPromptFocus()
@@ -296,7 +324,7 @@ final class HeaderMascotNativeView: NSView, HeaderMascotRenderOwner {
             stopTimer()
             invalidateDisplay();removePointerMonitors();lastCursor=nil
             pendingCursor=nil;pointerNearby=false
-            dragPanel?.orderOut(nil);pressedAt=nil;dormant=true
+            pressedAt=nil;moved=false;dormant=true
             motion.setPointer(x:nil,y:nil,at:now)
             motion.setHover(false,at:now);motion.setDrag(false,at:now)
             lastPose=nil;entryBitmap=nil
@@ -316,6 +344,7 @@ final class HeaderMascotNativeView: NSView, HeaderMascotRenderOwner {
     }
     func dispose() {
         disposed=true; stopTimer(); subscribers.removeAll()
+        dockMascot()
         invalidateDisplay();service?.detach(self);service=nil
         atlas.clear();sessionSubscriber=nil
         if let budgetObserver { ResourceBudget.shared.removeObserver(budgetObserver) }
@@ -325,7 +354,6 @@ final class HeaderMascotNativeView: NSView, HeaderMascotRenderOwner {
             NSWorkspace.shared.notificationCenter.removeObserver($0)
         }; notifications=[]
         removePointerMonitors()
-        dragPanel?.orderOut(nil); dragPanel=nil
     }
     override func updateTrackingAreas() {
         if let tracking { removeTrackingArea(tracking) }
@@ -339,6 +367,7 @@ final class HeaderMascotNativeView: NSView, HeaderMascotRenderOwner {
         return (rep.colorAt(x:x,y:y)?.alphaComponent ?? 0)*255 >= 16
     }
     override func hitTest(_ point:NSPoint) -> NSView? {
+        guard dragPanel == nil else { return nil }
         let local=convert(point,from:superview)
         return alphaHit(local,rep:bitmap) ? self : nil
     }
@@ -416,23 +445,29 @@ final class HeaderMascotNativeView: NSView, HeaderMascotRenderOwner {
         guard let start=pressedAt else { return }
         let mouse=eventScreenPoint(event)
         if !moved && abs(mouse.x-start.x)<3 && abs(mouse.y-start.y)<3 { return }
+        let origin=NSPoint(x:mouse.x-dragOffset.x,y:mouse.y-dragOffset.y)
         if !moved {
             prepareInput()
             moved=true; motion.setDrag(true,at:now)
             if dragPanel == nil {
-            let panel=NSPanel(contentRect:NSRect(origin:.zero,size:bounds.size),
-                styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
-            panel.isOpaque=false; panel.backgroundColor = .clear; panel.hasShadow=false
-            panel.acceptsMouseMovedEvents=true
-            panel.level = .floating; panel.isReleasedWhenClosed=false
-            let floating=HeaderMascotFloatingView(frame:NSRect(origin:.zero,size:bounds.size))
-            floating.owner=self;panel.contentView=floating;detachedView=floating
-            floating.wantsLayer=true;floating.layer?.addSublayer(floatingLamp.layer)
-            dragPanel=panel;window?.addChildWindow(panel,ordered:.above)
+                let panel=NSPanel(contentRect:NSRect(origin:origin,size:bounds.size),
+                    styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+                panel.isOpaque=false; panel.backgroundColor = .clear; panel.hasShadow=false
+                panel.acceptsMouseMovedEvents=true
+                panel.level = .floating; panel.isReleasedWhenClosed=false
+                let floating=HeaderMascotFloatingView(frame:NSRect(origin:.zero,size:bounds.size))
+                floating.owner=self;panel.contentView=floating;detachedView=floating
+                floating.wantsLayer=true;floating.layer?.addSublayer(floatingLamp.layer)
+                invalidateDisplay()
+                dragPanel=panel;window?.addChildWindow(panel,ordered:.above)
+                panel.orderFront(nil)
+                needsDisplay=true;floating.needsDisplay=true
             }
+            wake()
         }
-        dragPanel?.setFrameOrigin(NSPoint(x:mouse.x-dragOffset.x,y:mouse.y-dragOffset.y))
-        dragPanel?.orderFront(nil); wake()
+        // Position follows every event. The animation timer samples the pose
+        // independently, and the attached panel needs ordering only once.
+        if let panel=dragPanel, panel.frame.origin != origin { panel.setFrameOrigin(origin) }
     }
     override func mouseUp(with event:NSEvent) {
         guard pressedAt != nil else { return }
@@ -458,10 +493,23 @@ final class HeaderMascotNativeView: NSView, HeaderMascotRenderOwner {
     @objc private func toggleAgent() { onToggle() }
     @objc private func toggleAnimation() { HeaderMascotSessionState.shared.togglePause() }
     @objc private func returnHome() {
-        invalidateDisplay();atlas.clear()
-        motion.reset(at:now);dragPanel?.orderOut(nil)
-        if let dragPanel { window?.removeChildWindow(dragPanel) }
-        dragPanel=nil;detachedView=nil;needsDisplay=true;wake()
+        dockMascot()
+        refreshVisibility()
+    }
+    private func dockMascot() {
+        guard let panel = dragPanel else { return }
+        invalidateDisplay()
+        dragPanel = nil
+        detachedView?.owner = nil
+        detachedView = nil
+        pressedAt = nil; moved = false
+        lastCursor = nil; pendingCursor = nil; pointerNearby = false; entryBitmap = nil
+        motion.reset(at:now)
+        motion.setVoiceLevel(AgentVoiceInput.recordingLevel)
+        dormant = true
+        panel.parent?.removeChildWindow(panel)
+        panel.orderOut(nil)
+        needsDisplay = true
     }
     private func stopTimer() {
         timer?.invalidate();timer=nil;activeTimer=false;wakeDeadline.consume()
@@ -621,7 +669,9 @@ final class HeaderMascotNativeView: NSView, HeaderMascotRenderOwner {
             displayIssuedAtMS=request.issuedAtMS
             #endif
             geometryInsideFrustum=frame.geometryInsideFrustum;facialSurfaceValid=frame.facialSurfaceValid
-            renderCount+=1;needsDisplay=true;detachedView?.needsDisplay=true
+            renderCount+=1
+            if let detachedView { detachedView.needsDisplay=true }
+            else { needsDisplay=true }
             let hint=motion.schedulingHint(at:now)
             if hint.work == .lampOnly,atlas.key != nil {
                 submitAtlasPartIfIdle(at:now,lampOnly:true,afterDisplay:true)

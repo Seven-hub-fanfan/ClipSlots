@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>项目</title>
+<link rel="stylesheet" href="./original/main-BeyZPbae.css">
+<link rel="stylesheet" href="./original/desktop-history-navigation-Kxzekyi7.css">
+<link rel="stylesheet" href="./sidebar.css">
+</head>
+<body>
+<div class="desktop-ia-sidebar-host" data-collapsed="false">
+<aside class="desktop-ia-sidebar" data-expanded="true" data-collapsed="false" aria-label="项目">
+  <nav aria-label="项目操作" id="actions">
+    <button class="ia-nav is-active" type="button" data-kind="home" data-testid="sidebar-nav-home" aria-current="page">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      <span class="ia-label" data-copy="new">新建</span>
+    </button>
+    <button class="ia-nav" type="button" id="search-trigger" aria-expanded="false" aria-controls="project-search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>
+      <span class="ia-label" data-copy="search">搜索</span>
+    </button>
+    <div id="project-search" hidden><label class="visually-hidden" for="search" data-copy="searchProjects">搜索项目</label><input type="search" id="search" placeholder="搜索项目" autocomplete="off"></div>
+    <button class="ia-nav" type="button" data-kind="assets">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8M7.5 5.5l9 5"/></svg>
+      <span class="ia-label" data-copy="assets">资产库</span>
+    </button>
+    <button class="ia-nav" type="button" data-kind="templates">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>
+      <span class="ia-label" data-copy="templates">工作流</span>
+    </button>
+    <button class="ia-nav" type="button" id="trash-projects" aria-pressed="false" aria-controls="trash-tools projects">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7M14 10v7"/></svg>
+      <span class="ia-label" data-copy="trash">回收站</span>
+    </button>
+  </nav>
+  <div class="ia-section ia-label">
+    <span class="ia-project-tabs ia-project-heading" id="project-heading" data-copy="projects">项目</span>
+    <div class="ia-section-actions" id="project-tools"><button class="ia-section-all" id="create-project" type="button" aria-label="新建项目" title="新建项目">＋</button><button class="ia-section-all" type="button" data-kind="all" id="all-projects" aria-label="全部" title="全部">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+    </button></div>
+  </div>
+  <div id="trash-tools" class="trash-tools" hidden>
+    <label class="trash-select-all"><input type="checkbox" id="select-trash" aria-controls="projects"><span data-copy="selectAll">全选</span></label>
+    <span id="trash-selected" role="status"></span>
+    <div class="trash-buttons"><button type="button" id="restore-trash" data-copy="restoreShort">恢复</button><button type="button" id="purge-trash" class="destructive" data-copy="purge">彻底删除</button></div>
+  </div>
+  <nav class="ia-external-projects" id="projects" aria-labelledby="project-heading"></nav>
+  <p class="ia-empty" id="empty" role="status">正在读取项目…</p>
+  <p class="ia-empty" id="error" role="alert" hidden></p>
+  <button class="ia-nav" type="button" data-kind="home" id="return-home" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="m12 5-7 7 7 7M5 12h15"/></svg>
+    <span class="ia-label" data-copy="returnHome">返回首页</span>
+  </button>
+</aside>
+</div>
+<dialog id="naming" aria-labelledby="naming-title"><form method="dialog">
+  <h2 id="naming-title"></h2><label class="visually-hidden" for="name" data-copy="projectName">项目名称</label>
+  <input id="name" maxlength="100" required autocomplete="off">
+  <div class="dialog-actions"><button value="cancel" formnovalidate data-copy="cancel">取消</button><button value="save" id="save-name">保存</button></div>
+</form></dialog>
+<dialog id="deleting" aria-labelledby="deleting-title"><form method="dialog">
+  <h2 id="deleting-title" data-copy="deleteTitle">删除项目？</h2><p id="delete-name"></p><p id="delete-hint"></p>
+  <div class="dialog-actions"><button value="cancel" data-copy="cancel">取消</button><button value="delete" class="destructive" data-copy="delete">删除项目</button></div>
+</form></dialog>
+<dialog id="resetting" aria-labelledby="resetting-title"><form method="dialog">
+  <h2 id="resetting-title" data-copy="resetTitle">恢复初始模板？</h2><p id="reset-name"></p><p data-copy="resetHint">当前世界会先保留为副本，再恢复到创建项目时的初始模板。</p>
+  <div class="dialog-actions"><button value="cancel" data-copy="cancel">取消</button><button value="reset" data-copy="reset">恢复初始模板</button></div>
+</form></dialog>
+<dialog id="purging" aria-labelledby="purging-title" aria-describedby="purging-hint"><form method="dialog">
+  <h2 id="purging-title" data-copy="purgeTitle">彻底删除项目？</h2><p id="purging-items"></p><p id="purging-hint" data-copy="purgeHint">彻底删除后无法恢复。</p>
+  <div class="dialog-actions"><button value="cancel" data-copy="cancel" autofocus>取消</button><button value="purge" class="destructive" data-copy="purge">彻底删除</button></div>
+</form></dialog>
+<script type="module" src="./sidebar.mjs"></script>
+</body>
+</html>

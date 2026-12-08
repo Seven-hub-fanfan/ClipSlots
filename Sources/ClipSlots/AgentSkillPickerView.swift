@@ -55,7 +55,7 @@ struct AgentSkillPickerView: View {
             Image(systemName: "puzzlepiece.extension.fill")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(AppTheme.chromeAccentInk)
-            Text("Skill 工具")
+            AppLocalizedText("Skill 工具")
                 .font(.system(size: 12, weight: .semibold))
             Spacer()
             if library.isScanning {
@@ -67,7 +67,7 @@ struct AgentSkillPickerView: View {
                     Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold))
                 }
                 .buttonStyle(.borderless)
-                .help("重新扫描 Skill 目录")
+                .localizedHelp("重新扫描 Skill 目录")
             }
         }
         .padding(.horizontal, 12)
@@ -76,9 +76,9 @@ struct AgentSkillPickerView: View {
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(library.isScanning ? "正在扫描…" : "没有发现已安装的 Skill")
+            AppLocalizedText(content: { language in library.isScanning ? AppInterfaceStrings.text("正在扫描…", language: language) : AppInterfaceStrings.text("没有发现已安装的 Skill", language: language) })
                 .font(.system(size: 12, weight: .medium))
-            Text("可在「插件」面板上传 Skill（.zip 或 SKILL.md），或安装到 ~/.claude/skills 后回来刷新。")
+            AppLocalizedText("可在「插件」面板上传 Skill（.zip 或 SKILL.md），或安装到 ~/.claude/skills 后回来刷新。")
                 .font(.system(size: 10))
                 .foregroundColor(AppTheme.canvasCardMetaInk)
                 .fixedSize(horizontal: false, vertical: true)
@@ -158,18 +158,18 @@ struct AgentSkillPickerView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "hammer.fill").font(.system(size: 9))
-                Text("内置槽位工具 \(builtinToolCount) 个始终可用")
+                AppLocalizedText("内置槽位工具 %@ 个始终可用", localizedArguments: { language in [String(describing: (builtinToolCount))] })
                     .font(.system(size: 10))
                 Spacer()
                 if !enabledSlugs.isEmpty {
-                    Button("全部关闭") { enabledRaw = "" }
+                    Button(localized: "全部关闭") { enabledRaw = "" }
                         .buttonStyle(.link)
                         .controlSize(.small)
                 }
             }
             .foregroundColor(AppTheme.canvasCardMetaInk)
 
-            Text("启用后 Agent 可读取该 Skill 的说明并执行其目录内脚本，请只启用你信任的 Skill。")
+            AppLocalizedText("启用后 Agent 可读取该 Skill 的说明并执行其目录内脚本，请只启用你信任的 Skill。")
                 .font(.system(size: 9))
                 .foregroundColor(.orange)
                 .fixedSize(horizontal: false, vertical: true)

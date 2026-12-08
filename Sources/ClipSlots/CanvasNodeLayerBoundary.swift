@@ -46,6 +46,7 @@ struct CanvasNodeLayerKey: Equatable {
     let currentGroup: String
     let paths: [String]
     let landings: [String: CGRect]
+    let landingFraction: CGFloat
     let groupDrag: String?
     let groupResize: CGRect?
     let pileDrag: String?
@@ -134,6 +135,9 @@ final class CanvasNodeMountQueue {
         if let ticker { CanvasDisplayClock.shared.unsubscribe(ticker) }
         ticker = nil
     }
+    /// Restore a partially displayed workspace without creating every pending
+    /// view in one run-loop turn or discarding the already mounted identities.
+    func resumePending() { update(ids: admissions.keys.sorted()) }
     /// Tear down each visible section separately before replacing the root.
     /// Cancellation uses pendingIDs to restore the currently displayed page.
     @MainActor

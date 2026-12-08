@@ -44,7 +44,8 @@ let package = Package(
         .executableTarget(
             name: "ModelWorkspaceSmokeTests",
             dependencies: ["ClipSlotsKit"],
-            path: "Tests/ModelWorkspaceSmokeTests"
+            path: "Tests/ModelWorkspaceSmokeTests",
+            swiftSettings: [.unsafeFlags(["-parse-as-library"])]
         ),
         .executableTarget(
             name: "AgentMarketSyncSmokeTests",

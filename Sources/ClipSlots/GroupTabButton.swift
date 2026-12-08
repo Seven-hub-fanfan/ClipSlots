@@ -1,21 +1,39 @@
 import SwiftUI
 import ClipSlotsKit
 
+/// Local metrics keep the group row light without changing other toolbars.
+enum GroupTabMetrics {
+    static let hitHeight: CGFloat = 32
+
+    static func visualRect(_ frame: CGRect, appearance: GroupTabAppearance) -> CGRect {
+        frame.insetBy(dx: 0, dy: max(0, (frame.height - appearance.height) / 2))
+    }
+}
+
+/// Shared by the live button and the cached inverse text layer.
+struct GroupTabLabel: View {
+    let name: String
+    let selected: Bool
+    let appearance: GroupTabAppearance
+    var maximumWidth: CGFloat? = nil
+    var body: some View {
+        HStack(spacing: appearance == .wild ? 5 : 6) {
+            Image(systemName: appearance == .wild && selected ? "folder.fill" : "folder")
+                .font(.system(size: 11, weight: appearance == .wild ? .semibold : .regular))
+                .frame(width: 14)
+            Text(verbatim: name)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .font(.system(size: 12, weight: appearance == .wild ? .semibold : .medium))
+        .padding(.horizontal, appearance.padding)
+        .frame(maxWidth: maximumWidth, alignment: .leading)
+        .frame(height: appearance.height)
+    }
+}
+
 // MARK: - Group Tab Button
-//
-// 顶部「页面选择行」下方那排槽位组切换 tab（如「prompt」「📁1」）。
-//
-// v2.11.7 hotfix9：并入新拟物体系。这一行是 hotfix3～hotfix8 那几轮重做里**唯一被漏掉**的控件，
-// 于是整个顶部 chrome 只有它还是老皮：半透明灰底 + 0.8pt 灰描边，选中态是裸写的
-// `Color.accentColor.opacity(0.20)`。两个后果：
-//   1. 简洁模式下冒出一块浅蓝——v2.11.7 hotfix1 定的规矩是「简洁模式里出现彩色 = 这里有状态」，
-//      而选中态该用的是 `Neu.selectedFill`（近黑胶囊，与搜索行的「组内 / 全局」选中态同一语言），
-//      不是品牌色。裸写 accentColor 也绕过了 AppTheme，皮肤切换根本管不到它。
-//   2. 材质不一致：同一屏里「凸起 = 与画布同色 + 双层描边」，它却是「灰色薄片 + 一圈闭合描边」，
-//      离得近时特别明显（它正下方就是卡片区、正上方就是新拟物页面选择器）。
-//
-// 交互反馈（按压微缩 / hover / 选中过渡，v2.10.77 起）与切组语义（store.switchSpecialSlot）不变，
-// 只把材质换成 `neuRaised`；按压手势不消费点击，因此不阻塞 Button 响应。
+
 struct GroupTabButton: View {
     let name: String
     let isCurrent: Bool
@@ -24,30 +42,47 @@ struct GroupTabButton: View {
 
     @State private var isHovering = false
     @StateObject private var dragDwell = GroupDragDwell()
+    @Environment(\.groupSelectionMotion) private var selectionMotion
+    @Environment(\.groupTabAppearance) private var appearance
+    var groupID: String? = nil
+    var maximumWidth: CGFloat? = nil
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: isCurrent ? "folder.fill" : "folder")
-                    .font(.system(size: 11, weight: .semibold))
-                    .frame(width: 14)
-                Text(name)
-            }
-            // Keep intrinsic width stable while the selected material changes.
-            .font(.system(size: 12, weight: .semibold))
-            // 选中 = 近黑胶囊上的反相字（多彩模式是品牌渐变上的白字），静息 = 画布同色上的正文墨色。
-            .foregroundColor(isCurrent ? Neu.sliderInk : Neu.ink)
-            .padding(.horizontal, 10)
-            .frame(height: NeumorphicMetrics.actionHeight)
-            .contentShape(RoundedRectangle(cornerRadius: NeumorphicMetrics.actionRadius,
+            GroupTabLabel(name: name, selected: isCurrent, appearance: appearance, maximumWidth: maximumWidth)
+            .foregroundColor(isCurrent && selectionMotion == nil ? Neu.sliderInk :
+                                Neu.ink.opacity(appearance == .wild ? 1 : 0.78))
+            .contentShape(RoundedRectangle(cornerRadius: appearance.radius,
                                            style: .continuous))
         }
-        .buttonStyle(GroupTabStyle(selected: isCurrent, hovering: isHovering || dragDwell.isTargeted))
+        .buttonStyle(GroupTabStyle(selected: isCurrent, hovering: isHovering || dragDwell.isTargeted,
+                                   sharedFill: selectionMotion != nil, onPress: { down in
+            if let groupID { selectionMotion?.press(groupID, down: down) }
+        }))
         .onHover { isHovering = $0 }
         .onDrop(of: AttachmentTransfer.dropTypes,
                 delegate: GroupDragSwitchDelegate(dwell: dragDwell, isCurrent: isCurrent, action: action,
                                                   receive: onDropFiles))
         .onDisappear { dragDwell.cancel() }
+    }
+}
+
+struct GroupAddTabButton: View {
+    let action: () -> Void
+    @State private var hovering = false
+    @Environment(\.groupTabAppearance) private var appearance
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "plus")
+                .font(.system(size: appearance == .wild ? 12 : 11,
+                              weight: appearance == .wild ? .semibold : .regular))
+                .foregroundColor(Neu.ink.opacity(appearance == .wild ? 1 : 0.70))
+                .frame(width: appearance.height, height: appearance.height)
+        }
+        .buttonStyle(GroupTabStyle(selected: false, hovering: hovering))
+        .onHover { hovering = $0 }
+        .localizedAccessibilityLabel("新建槽位组")
     }
 }
 
@@ -59,31 +94,58 @@ struct GroupNavigationTab: View {
     let currentGroupID: String
     let action: () -> Void
     var onDropFiles: (([NSItemProvider]) -> Bool)? = nil
+    var maximumWidth: CGFloat? = nil
+    @Environment(\.groupSelectionMotion) private var motion
 
     var body: some View {
         let selected = (gate.requestedGroupID ?? currentGroupID) == groupID
-        GroupTabButton(name: name, isCurrent: selected, action: action, onDropFiles: onDropFiles)
+        GroupTabButton(name: name, isCurrent: selected, action: {
+            motion?.select(groupID)
+            action()
+        }, onDropFiles: onDropFiles, groupID: groupID, maximumWidth: maximumWidth)
             .accessibilityIdentifier("group-tab-\(groupID)")
+            .accessibilityLabel(Text(verbatim: name))
             .localizedAccessibilityValue(selected ? "已选择" : "未选择")
+            .help(name)
+            .anchorPreference(key: GroupTabBoundsKey.self, value: .bounds) { [groupID: $0] }
     }
 }
 
 private struct GroupTabStyle: ButtonStyle {
     let selected: Bool
     let hovering: Bool
+    var sharedFill = false
+    var onPress: (Bool) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.groupTabAppearance) private var appearance
 
+    @ViewBuilder
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .neuRaised(radius: NeumorphicMetrics.actionRadius,
-                       pressed: configuration.isPressed, hovering: hovering,
-                       fill: selected ? Neu.selectedFill : nil,
-                       pressAnimation: configuration.isPressed || reduceMotion ? nil : Anim.navigationFeedback)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
+        let shape = RoundedRectangle(cornerRadius: appearance.radius, style: .continuous)
+        let fill = selected
+            ? (sharedFill ? Color.clear : Neu.sliderFill.opacity(appearance.fillOpacity))
+            : Neu.ink.opacity(hovering || configuration.isPressed ? 0.035 : 0.012)
+        Group {
+            if appearance == .wild {
+                configuration.label.neuRaised(radius: appearance.radius,
+                    pressed: configuration.isPressed, hovering: hovering,
+                    fill: sharedFill ? AnyShapeStyle(Color.clear) : (selected ? Neu.selectedFill : nil),
+                    pressAnimation: configuration.isPressed || reduceMotion ? nil : Anim.navigationFeedback)
+            } else {
+                configuration.label.background(shape.fill(fill))
+                .overlay(shape.strokeBorder(
+                selected ? (sharedFill ? Color.clear : Neu.sliderInk.opacity(0.09))
+                         : Neu.ink.opacity(hovering ? 0.085 : 0.055), lineWidth: 0.55))
+            }
+        }
+            .padding(.vertical, (GroupTabMetrics.hitHeight - appearance.height) / 2)
+            .contentShape(Rectangle())
+            .scaleEffect(configuration.isPressed && !reduceMotion ? appearance.pressScale : 1)
             .animation(reduceMotion ? nil : Anim.navigationFeedback, value: selected)
             .animation(reduceMotion ? nil : Anim.navigationFeedback, value: hovering)
             // Down is immediate. A short ease-out only settles the release.
             .animation(configuration.isPressed || reduceMotion ? nil : Anim.navigationFeedback,
                        value: configuration.isPressed)
+            .onChange(of: configuration.isPressed, perform: onPress)
     }
 }

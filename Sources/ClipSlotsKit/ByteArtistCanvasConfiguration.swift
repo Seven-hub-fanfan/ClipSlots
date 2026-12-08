@@ -2,23 +2,62 @@ import Foundation
 
 /// Provider drafts are independent of Crate's model/ratio/seed fields.
 public struct ByteArtistCanvasConfiguration: Codable, Equatable {
+    public enum Mode: String, Codable, Sendable { case workflow, model }
+    private struct Selection: Codable, Equatable {
+        let id: String
+        let edition: ByteArtistCLIEdition?
+    }
     public struct Draft: Codable, Equatable {
         public var fields: [String: String] = [:]
-        /// "prompt", "image:N", "firstFrame", "lastFrame"; absent means manual value.
+        /// "prompt", "image:N", "firstFrame", "lastFrame"; absent can use an unambiguous canvas reference.
         public var sources: [String: String] = [:]
         public var outputBindings: [GenerationOutputBinding] = []
         public init() {}
     }
     public var workflowID = ""
+    public var selectedEdition: ByteArtistCLIEdition?
     public var drafts: [String: Draft] = [:]
+    private var selectedMode: Mode?
+    private var previousWorkflow: Selection?
+    private var previousModel: Selection?
     public init() {}
+    public var edition: ByteArtistCLIEdition { selectedEdition ?? .legacy }
+    public var mode: Mode {
+        selectedMode ?? (ByteArtistModelSelection(id: workflowID) == nil ? .workflow : .model)
+    }
+    public mutating func switchMode(_ next: Mode) {
+        guard next != mode else { return }
+        let previous = workflowID.isEmpty ? nil : Selection(id: workflowID, edition: selectedEdition)
+        if mode == .model { previousModel = previous } else { previousWorkflow = previous }
+        let resume = next == .model ? previousModel : previousWorkflow
+        selectedMode = next
+        workflowID = resume?.id ?? ""
+        selectedEdition = resume?.edition ?? (next == .model ? .native : nil)
+    }
+    public mutating func clearSelection() {
+        selectedMode = mode
+        workflowID = ""
+    }
+    private static func key(_ id: String, _ edition: ByteArtistCLIEdition) -> String {
+        edition == .legacy ? id : "native|" + id
+    }
     public var draft: Draft {
-        get { drafts[workflowID] ?? Draft() }
-        set { drafts[workflowID] = newValue }
+        get { drafts[Self.key(workflowID, edition)] ?? Draft() }
+        set { drafts[Self.key(workflowID, edition)] = newValue }
+    }
+    public mutating func saveBindings(_ bindings: [GenerationOutputBinding], task: GenerationTaskHandle) {
+        let key = Self.key(task.capabilityID, task.byteArtistEdition ?? .legacy)
+        var draft = drafts[key] ?? .init()
+        draft.outputBindings = bindings
+        drafts[key] = draft
     }
     public mutating func select(_ capability: GenerationCapability) {
+        switchMode(ByteArtistModelSelection(id: capability.id) == nil ? .workflow : .model)
         workflowID = capability.id
-        var draft = drafts[workflowID] ?? Draft()
+        selectedEdition = capability.byteArtistEdition == .native ? .native : nil
+        let key = Self.key(workflowID, edition)
+        var draft = drafts[key] ?? drafts[workflowID] ?? Draft()
+        if edition == .native, drafts[key] == nil { draft.outputBindings = [] }
         let properties = capability.inputSchema["properties"]?.objectValue ?? [:]
         // Preserve values that still belong to the schema; retire removed fields.
         draft.fields = draft.fields.filter { properties[$0.key] != nil }
@@ -30,14 +69,69 @@ public struct ByteArtistCanvasConfiguration: Codable, Equatable {
             if ["prompt", "提示词", "正向提示词"].contains(key.lowercased()),
                rule["type"]?.stringValue == "string" { draft.sources[key] = "prompt" }
         }
-        drafts[workflowID] = draft
+        drafts[key] = draft
+    }
+
+    public enum UnboundImageInput: Equatable {
+        case canvasReference(String)
+        case addReference
+        case selectReference
+
+        public var guidance: String? {
+            switch self {
+            case .canvasReference: return nil
+            case .addReference: return "请添加参考图，或在输入参数中选择文件。"
+            case .selectReference: return "请在输入参数中为此项选择参考图或文件。"
+            }
+        }
+    }
+
+    /// Use the sole canvas reference for the sole native image slot.
+    /// Explicit inputs win, and an optional slot without a value or default stays omitted.
+    public func unboundImageInput(for key: String, capability: GenerationCapability,
+                                  images: [String]) -> UnboundImageInput? {
+        guard edition == .native, capability.byteArtistEdition == .native, workflowID == capability.id,
+              draft.sources[key] == nil,
+              let properties = capability.inputSchema["properties"]?.objectValue,
+              let rule = properties[key], rule["type"]?.stringValue == "string",
+              let reference = capability.metadata["reference"]?.stringValue else { return nil }
+        let raw = draft.fields[key] ?? rule["default"]?.stringValue
+        if let raw {
+            guard raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        } else {
+            guard capability.inputSchema["required"]?.arrayValue?.contains(.string(key)) == true else { return nil }
+        }
+        let slots = ByteArtistContract.slots(reference).filter { $0.format == "image_upload" }
+        guard slots.contains(where: { (properties[$0.name] == nil ? $0.key : $0.name) == key }) else { return nil }
+        if images.isEmpty { return .addReference }
+        guard slots.count == 1, images.count == 1 else { return .selectReference }
+        guard let image = images.first, !image.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return .addReference
+        }
+        return .canvasReference(image)
+    }
+
+    public static func referenceIssue(capability: GenerationCapability, hasImages: Bool) -> String? {
+        guard hasImages, capability.byteArtistEdition == .native,
+              capability.metadata["mediaFields"]?.arrayValue?.isEmpty == true else { return nil }
+        if ByteArtistModelSelection(id: capability.id) != nil {
+            return "此 BA 模型模式不接收参考图。请更换创作模式，或移除参考图后再生成。"
+        }
+        return "此 BA 工作流不接收参考图。请更换为支持图片输入的工作流，或移除参考图后再生成。"
     }
 
     public func input(capability: GenerationCapability, prompt: String, images: [String],
                       firstFrame: String?, lastFrame: String?) throws -> GenerationInput {
-        guard workflowID == capability.id else { throw GenerationAdapterError.capabilityChanged }
+        guard workflowID == capability.id, edition == capability.byteArtistEdition else { throw GenerationAdapterError.capabilityChanged }
+        if let issue = Self.referenceIssue(capability: capability,
+                                           hasImages: !images.isEmpty || firstFrame != nil || lastFrame != nil) {
+            throw GenerationAdapterError.invalidInput(issue)
+        }
         var values: [String: JSONValue] = [:]
         let properties = capability.inputSchema["properties"]?.objectValue ?? [:]
+        let required = Set(capability.inputSchema["required"]?.arrayValue?.compactMap(\.stringValue) ?? [])
+        let model = ByteArtistModelSelection(id: capability.id)
+        let media = capability.metadata["modelMedia"]?.objectValue ?? [:]
         for (key, rule) in properties {
             if let source = draft.sources[key] {
                 let value: String?
@@ -48,10 +142,16 @@ public struct ByteArtistCanvasConfiguration: Codable, Equatable {
                     value = images[index]
                 } else { value = nil }
                 guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    if model != nil && source == "prompt" && !required.contains(key) { continue }
                     throw GenerationAdapterError.invalidInput("BA 输入「\(key)」绑定的提示词或素材不可用。")
                 }
                 values[key] = .string(value)
-            } else if let raw = draft.fields[key] {
+            } else if let unbound = unboundImageInput(for: key, capability: capability, images: images) {
+                if case .canvasReference(let path) = unbound { values[key] = .string(path) }
+                else if let guidance = unbound.guidance {
+                    throw GenerationAdapterError.invalidInput("BA 输入「\(key)」：\(guidance)")
+                }
+            } else if let raw = draft.fields[key], model == nil || !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 if rule["type"]?.stringValue == "string" { values[key] = .string(raw) }
                 else {
                     guard let value = try? JSONValue.decode(jsonText: raw) else {
@@ -59,12 +159,38 @@ public struct ByteArtistCanvasConfiguration: Codable, Equatable {
                     }
                     values[key] = value
                 }
+            } else if let role = media[key]?.stringValue {
+                let connected = Self.modelCanvasValue(role: role, mode: model?.mode, images: images,
+                                                      firstFrame: firstFrame, lastFrame: lastFrame)
+                if let connected { values[key] = connected }
+                else if required.contains(key) || role == "firstFrame" {
+                    throw GenerationAdapterError.invalidInput("请在 BA 输入参数中为「\(key)」选择素材，或接上对应连线。")
+                }
             } else if let value = rule["default"], value != .null {
                 values[key] = value
-            } else { throw GenerationAdapterError.invalidInput("请填写 BA 输入「\(key)」。") }
+            } else if edition == .legacy || required.contains(key) {
+                throw GenerationAdapterError.invalidInput("请填写 BA 输入「\(key)」。")
+            }
         }
         try GenerationSchema.validate(.object(values), schema: capability.inputSchema)
         return GenerationInput(values: values)
+    }
+
+    public static func modelCanvasValue(role: String, mode: String?, images: [String],
+                                        firstFrame: String?, lastFrame: String?) -> JSONValue? {
+        switch role {
+        case "firstFrame": return firstFrame.map(JSONValue.string)
+        case "lastFrame": return lastFrame.map(JSONValue.string)
+        case "image": return images.count == 1 ? images.first.map(JSONValue.string) : nil
+        case "images": return images.isEmpty ? nil : .array(images.map(JSONValue.string))
+        case "multimodal":
+            let frames = ([firstFrame, lastFrame].compactMap { $0 } + images).reduce(into: [String]()) {
+                if !$0.contains($1) { $0.append($1) }
+            }
+            guard !frames.isEmpty, mode != "ev", mode != "edit" else { return nil }
+            return .array(frames.map { ["type": "img", "id": .string($0), "id_type": "store_id"] })
+        default: return nil
+        }
     }
 }
 

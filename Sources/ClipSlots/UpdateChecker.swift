@@ -15,21 +15,29 @@ final class UpdateChecker: ObservableObject {
     /// via `AppVersion.current` — no longer hardcoded.
     static var currentVersion: String { AppVersion.current }
 
-    private static let latestAPI = URL(string: "https://api.github.com/repos/Seven-hub-fanfan/ClipSlots/releases/latest")!
-    private static let releasesPage = "https://github.com/Seven-hub-fanfan/ClipSlots/releases/latest"
+    private static let releaseFeed = ClipFlowUpdateFeed(bundle: .main)
 
     @Published private(set) var isChecking = false
 
-    /// User-initiated check (always shows a result alert, including "已是最新版").
+    /// Private releases use the browser's GitHub login; development uses the public API.
     func checkForUpdates() {
         guard !isChecking else { return }
+        guard let feed = Self.releaseFeed else {
+            presentError("此版本尚未配置正式版更新地址。")
+            return
+        }
+        guard let latestAPI = feed.latestAPI else {
+            if let page = URL(string: feed.releasesPage), NSWorkspace.shared.open(page) { return }
+            presentError("无法打开正式版下载页面。")
+            return
+        }
         isChecking = true
 
         // v2.10.12: 强制忽略本地缓存，避免 URLSession 复用磁盘里陈旧的失败响应
         // （如上一次的 403），导致每次检查都直接返回缓存而不再真正发网络请求。
-        var request = URLRequest(url: Self.latestAPI, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        var request = URLRequest(url: latestAPI, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("ClipSlots-macOS", forHTTPHeaderField: "User-Agent")
+        request.setValue("ClipFlow-macOS", forHTTPHeaderField: "User-Agent")
 
         URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
             DispatchQueue.main.async {
@@ -73,7 +81,7 @@ final class UpdateChecker: ObservableObject {
 
                 let latest = Self.parse(rawTag)
                 let current = Self.parse(Self.currentVersion)
-                let pageURL = (json["html_url"] as? String) ?? Self.releasesPage
+                let pageURL = (json["html_url"] as? String) ?? feed.releasesPage
                 let notes = (json["body"] as? String) ?? ""
                 // v2.9.54: 解析 Release assets，取第一个 .dmg 的 browser_download_url 用于自动下载。
                 // P2-17 (v2.10.9): 一并取回该 asset 的 size 用于下载后大小校验。
@@ -299,7 +307,7 @@ final class UpdateChecker: ObservableObject {
         alert.addButton(withTitle: "查看 GitHub Releases")
         alert.addButton(withTitle: "好的")
         if alert.runModal() == .alertFirstButtonReturn,
-           let url = URL(string: Self.releasesPage) {
+           let url = Self.releaseFeed.flatMap({ URL(string: $0.releasesPage) }) {
             NSWorkspace.shared.open(url)
         }
     }

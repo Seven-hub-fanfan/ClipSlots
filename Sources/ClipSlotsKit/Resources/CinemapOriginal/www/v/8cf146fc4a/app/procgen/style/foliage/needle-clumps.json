@@ -1,0 +1,24 @@
+{
+ "about": "leaf-clump atlas: RGB = leaf layer (luminance rank 0..1, mapped onto the recipe palette greens in the shader), A = painted alpha; cells left to right",
+ "size": [
+  1024,
+  1024
+ ],
+ "cells": [
+  {
+   "file": "pine-a-020957-0.png",
+   "x": 0,
+   "y": 0,
+   "w": 1,
+   "h": 1,
+   "coverage": 0.333,
+   "leafBox": [
+    21,
+    221,
+    1000,
+    806
+   ]
+  }
+ ],
+ "made": "2026-10-13T10:09:43.106Z"
+}

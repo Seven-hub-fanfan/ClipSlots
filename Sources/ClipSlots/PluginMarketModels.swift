@@ -1,4 +1,5 @@
 import SwiftUI
+import ClipSlotsKit
 
 // v2.9.17: data-driven plugin/skill market catalog.
 //
@@ -76,17 +77,61 @@ struct PluginMarketItem: Identifiable, Equatable {
     /// 而仓库/展示名是 ScrollApp。默认 APFS 卷不区分大小写会掩盖这种拼写差异，一旦用户装在
     /// 区分大小写的卷上就检测不到，于是「已安装」永远不亮。列表里把已知写法都放进去。
     var appNames: [String] = []
+    /// A verified asset URL can download immediately, including prerelease-only projects.
+    var downloadURL: String? = nil
     /// v2.11.8: GitHub 仓库 slug（"owner/repo"）。声明后「获取」按钮会先问 latest release
     /// 拿 .dmg 直链再打开浏览器（下载而不是落到 Release 页面），版本号也随之动态刷新。
     var githubRepo: String? = nil
 
     static func == (lhs: PluginMarketItem, rhs: PluginMarketItem) -> Bool { lhs.id == rhs.id }
+
+    func interfaceDetail(language: AppInterfaceLanguage) -> String {
+        language == .english ? PluginCatalog.englishDetails[id] ?? detail : detail
+    }
 }
 
 /// The static catalog. Extend this array to add new market items.
 enum PluginCatalog {
+    static let englishDetails: [String: String] = [
+        "clipslots-manager": """
+        Control ClipFlow through the clipflow command line: read, write and search slots, load content into the clipboard, organize assets into pages, groups and slots, and create or delete pages and groups. Designed for agents with structured JSON output.
+
+        Install using symbolic links to Claude Code, Cursor or Gemini CLI. Agents receive updated SKILL.md files automatically when the app is upgraded.
+
+        This status indicator does not change CLI behavior. The CLI shares local data with the app and remains available to agents after installation.
+        """,
+        "tipflow": """
+        Tipflow is a native macOS productivity tool that combines image-to-prompt analysis, mouse shortcuts, auto-scroll and cursor themes.
+
+        Image analysis supports OpenAI, Gemini and Anthropic protocols, plus local Ollama. Import, drop or paste a reference image to generate Chinese, English, JSON and negative prompts.
+
+        Install downloads the official Tipflow-v0.1-universal.dmg for Apple Silicon and Intel. Drag Tipflow.app into Applications, then open it here. Installation status is checked against the actual app.
+
+        Configure Accessibility, Input Monitoring and Screen Recording permissions in Tipflow as required.
+        """,
+        "rea": """
+        REA (Reverse Engineer) is an open-source analysis tool. ClipFlow includes its community interface and original icon. Runtime components are downloaded when first enabled.
+
+        Choose a local file, app or folder below to start static analysis. Reports are saved locally. Deeper native decompilation requires an additional analyzer.
+        """,
+        "espanso": """
+        Espanso is an open-source, cross-platform text expander. Type a custom abbreviation to expand it into full text, such as email templates, code snippets and frequently used phrases.
+
+        ClipFlow organizes temporary assets while Espanso handles reusable phrases. Together they support collecting material and quickly entering recurring text.
+        """,
+        "masscode": """
+        massCode is an open-source snippet manager for developers. It supports syntax highlighting, nested folders and Raycast / Alfred extensions.
+
+        It is suited to maintaining a long-term personal code library alongside ClipFlow's temporary asset collection.
+        """,
+        "monitorcontrol": """
+        MonitorControl is an open-source macOS menu bar tool. Use keyboard shortcuts to control the brightness and volume of external displays.
+
+        Adjust your external displays directly from the keyboard, without reaching for their physical buttons.
+        """
+    ]
     static var allItems: [PluginMarketItem] {
-        [clipSlotsSkill, scrollApp, rea, espanso, massCode, monitorControl]
+        [clipSlotsSkill, tipflow, rea, espanso, massCode, monitorControl]
     }
 
     static func items(in category: PluginMarketCategory) -> [PluginMarketItem] {
@@ -100,15 +145,15 @@ enum PluginCatalog {
         category: .officialSkill,
         emoji: "✨",
         iconSystemName: "sparkles",
-        name: "ClipSlots Skill",
-        source: "官方 · clipslots-manager",
-        summary: "专为 Agent 设计的 clipslots CLI 操作能力",
+        name: "ClipFlow",
+        source: "官方 · clipflow",
+        summary: "专为 Agent 设计的 clipflow CLI 操作能力",
         detail: """
-        通过命令行工具 clipslots 以编程方式操作 ClipSlots：读取/写入/检索槽位内容、把内容加载到系统剪贴板、批量整理素材到「页面→槽位组→槽位」三层结构、创建/删除页面与槽位组。专为智能体（Agent）调用设计，输出结构化 JSON。
+        通过命令行工具 clipflow 以编程方式操作 ClipFlow：读取/写入/检索槽位内容、把内容加载到系统剪贴板、批量整理素材到「页面→槽位组→槽位」三层结构、创建/删除页面与槽位组。专为智能体（Agent）调用设计，输出结构化 JSON。
 
         安装后以软链接方式接入 Agent（Claude Code / Cursor / Gemini CLI），App 升级 SKILL.md 时 Agent 侧自动同步，无需重复安装。
 
-        提示：此标记暂不影响 CLI（clipslots）的实际行为，仅作展示。CLI 与 App 共享本地数据，安装后始终可被智能体调用。
+        提示：此标记暂不影响 CLI（clipflow）的实际行为，仅作展示。CLI 与 App 共享本地数据，安装后始终可被智能体调用。
         """,
         version: AppVersion.current,
         installsToAgent: true
@@ -116,33 +161,31 @@ enum PluginCatalog {
 
     // MARK: - Official Plugins（官方独立 App，v2.11.8 首批上架）
 
-    /// ScrollApp：左键长按滚动。
-    ///
-    /// 版本号和下载直链都**不写死**：`githubRepo` 交给 GitHubReleaseWatcher 在运行时问
-    /// latest release，点「获取」拿到的永远是当时的最新 DMG。硬编码 v2.2.3 的直链意味着
-    /// ScrollApp 每发一版，ClipSlots 都得跟着改源码重新发版，否则这里就是个过期指路牌。
-    static let scrollApp = PluginMarketItem(
-        id: "scrollapp-leftclick",
+    /// Tipflow currently publishes v0.1 as a prerelease. Use its verified DMG
+    /// asset directly because GitHub's stable /releases/latest endpoint is empty.
+    static let tipflow = PluginMarketItem(
+        id: "tipflow",
         category: .officialPlugin,
-        emoji: "🖱️",
+        emoji: nil,
         iconSystemName: "cursorarrow.motionlines",
-        name: "ScrollApp",
-        source: "官方 · scrollapp-leftclick",
-        summary: "左键长按滚动工具，让鼠标左键长按时像中键一样滚动页面",
+        name: "Tipflow",
+        source: "官方 · Seven-hub-fanfan",
+        summary: "图片反推提示词、鼠标快捷键、自动滚动与光标换肤",
         detail: """
-        ScrollApp 把鼠标左键长按变成「滚动模式」：按住不放再移动鼠标，页面就跟着滚，松手即恢复正常点击。适合只有两键的鼠标、或者中键手感不好、以及需要长时间浏览长文档的场景。
+        Tipflow 是原生 macOS 效率工具，将图片反推提示词、鼠标快捷键、自动滚动与光标换肤整合在一个工作台中。
 
-        点「获取」会实时向 GitHub 查询最新 Release，并直接开始下载 .dmg 安装包（不是跳到 Release 页面让你自己找文件）。下载后拖入「应用程序」即可；装好后这张卡片会自动变成「已安装」，可以直接从这里打开。
+        图片分析支持 OpenAI、Gemini、Anthropic 协议与本地 Ollama；可导入、拖拽或粘贴参考图，输出中文、英文、JSON 与负向提示词。鼠标工具支持组合键循环、自动滚动与光标主题。
 
-        需要在「系统设置 → 隐私与安全性 → 辅助功能」里给 ScrollApp 授权，它才能接管鼠标事件。
+        点「安装」直接下载官方 Tipflow-v0.1-universal.dmg，支持 Apple Silicon 与 Intel。下载后将 Tipflow.app 拖入「应用程序」；安装状态根据真实应用检测，并可从这里打开。
+
+        根据使用的功能，在 Tipflow 的权限设置中配置辅助功能、输入监控和屏幕录制权限。
         """,
-        version: "",
+        version: "0.1",
         installsToAgent: false,
-        projectURL: "https://github.com/Seven-hub-fanfan/scrollapp-leftclick",
-        // bundle 实际名是 Scrollapp.app（小写 a）；ScrollApp.app / scrollapp-leftclick.app 一并兜住，
-        // 免得将来产品名大小写规整或改名后「已安装」不亮。
-        appNames: ["Scrollapp.app", "ScrollApp.app", "scrollapp-leftclick.app"],
-        githubRepo: "Seven-hub-fanfan/scrollapp-leftclick"
+        projectURL: "https://github.com/Seven-hub-fanfan/Tipflow",
+        // Keep Tipflow's identity separate from previously installed ScrollApp.
+        appNames: ["Tipflow.app"],
+        downloadURL: "https://github.com/Seven-hub-fanfan/Tipflow/releases/download/v0.1/Tipflow-v0.1-universal.dmg"
     )
 
     // MARK: - Community Plugins（第三方项目，v2.9.53 首批上架）
@@ -172,7 +215,7 @@ enum PluginCatalog {
         iconSystemName: "bolt.fill",
         name: "Espanso",
         source: "社区 · Federico Terzi",
-        summary: "跨平台文本扩展器，输入自定义缩写自动展开为完整文本，与 ClipSlots 互补。",
+        summary: "跨平台文本扩展器，输入自定义缩写自动展开为完整文本，与 ClipFlow 互补。",
         detail: """
         Espanso 是一款开源的跨平台文本扩展器（Text Expander）：输入自定义缩写后自动展开为完整文本，适合处理邮件模板、代码片段、常用短语等重复输入。
 

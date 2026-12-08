@@ -1,3 +1,4 @@
+import ClipSlotsKit
 import SwiftUI
 import AppKit
 
@@ -208,17 +209,17 @@ private struct AgentCodeBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(language.isEmpty ? "代码" : language).lineLimit(1)
+                AppLocalizedText(content: { interfaceLanguage in language.isEmpty ? AppInterfaceStrings.text("代码", language: interfaceLanguage) : language }).lineLimit(1)
                 Spacer(minLength: 12)
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text, forType: .string)
                     copied = true
                 } label: {
-                    Label(copied ? "已复制" : "复制代码", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    Label(localizedContent: { language in copied ? AppInterfaceStrings.text("已复制", language: language) : AppInterfaceStrings.text("复制代码", language: language) }, systemImage: copied ? "checkmark" : "doc.on.doc")
                 }
                 .buttonStyle(.plain)
-                .help("复制完整代码")
+                .localizedHelp("复制完整代码")
             }
             .font(.system(size: 12))
             .foregroundColor(TapSkin.secondaryInk)

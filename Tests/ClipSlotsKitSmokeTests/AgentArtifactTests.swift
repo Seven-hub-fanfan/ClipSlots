@@ -234,8 +234,11 @@ private func artifactExternalTests(_ check: @escaping (Bool, String) -> Void) as
         let plan = try AgentExternalHandoffCoordinator.prepare(provider: provider, context: context)
         check(plan.context.scope == scope && plan.prompt.contains(selected), "plan retains scoped Unicode context")
         check(plan.prompt.contains(doc.absoluteString), "project docs included without reading or uploading them")
-        let config = try context.mcpConfiguration()["mcpServers"]?["clipslots-project"]
-        check(config?["command"]?.stringValue == "/usr/local/bin/clipslots", "MCP uses own local CLI")
+        let ownSetup = plan.prompt.components(separatedBy: "Documentation:").last ?? ""
+        check(ownSetup.contains("ClipFlow") && !ownSetup.localizedCaseInsensitiveContains("TapNow"),
+              "generated local connection instructions use the ClipFlow name only")
+        let config = try context.mcpConfiguration()["mcpServers"]?["clipflow-project"]
+        check(config?["command"]?.stringValue == "/usr/local/bin/clipflow-mcp", "MCP uses the independent local server")
         check(config?["args"]?.arrayValue == ["--mcp", "--project-id", .string(scope.projectID), "--canvas-id", .string(scope.canvasID)], "MCP args are exact project/canvas values, not shell quoting")
         check(config?["env"]?["CLIPSLOTS_PROJECT_ID"]?.stringValue == scope.projectID, "project scope exposed in MCP environment")
         check(plan.prompt.contains("NOT connected/available"), "client MCP readiness is not labeled connected")
@@ -396,7 +399,7 @@ private func artifactMCPTests(_ check: @escaping (Bool, String) -> Void) async {
         try CanvasAgentSnapshotStore(root: root).save(snapshot)
         let sessionID = UUID()
         let context = AgentExternalProjectContext(scope: scope, projectTitle: "P", snapshotID: graph.snapshotID, sessionID: sessionID)
-        let args = try context.mcpConfiguration()["mcpServers"]?["clipslots-project"]?["args"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        let args = try context.mcpConfiguration()["mcpServers"]?["clipflow-project"]?["args"]?.arrayValue?.compactMap(\.stringValue) ?? []
         let parsed = try AgentExternalReadOnlyMCPConfiguration.parse(arguments: Array(args.dropFirst()))
         check(parsed.scope == scope && parsed.snapshotID == graph.snapshotID && parsed.sessionID == sessionID, "handoff MCP settings parse as actual CLI scoped route")
         let originalArgs = ["--project-id", project, "--canvas-id", "canvas"]

@@ -83,6 +83,29 @@ struct PackAttachment: Codable {
 
 // MARK: - 导出选择范围
 
+/// All modes use lossless ZIP/Deflate and remain readable by existing pack importers.
+enum PackCompressionLevel: String, CaseIterable {
+    case fast, standard, maximum
+
+    static let preferenceKey = "clipflow.packExport.compression"
+
+    var title: String {
+        switch self {
+        case .fast: return "快速"
+        case .standard: return "标准"
+        case .maximum: return "最小体积"
+        }
+    }
+
+    var zipLevel: Int {
+        switch self {
+        case .fast: return 1
+        case .standard: return 6
+        case .maximum: return 9
+        }
+    }
+}
+
 /// 导出选择：按页面组织，每个页面携带被选中的槽位组列表。
 struct PackExportSelection {
     struct PageSelection {
@@ -90,6 +113,7 @@ struct PackExportSelection {
         let groups: [SpecialSlot]
     }
     var pages: [PageSelection]
+    var compression: PackCompressionLevel = .maximum
 
     var isEmpty: Bool { pages.allSatisfy { $0.groups.isEmpty } }
 
@@ -121,6 +145,7 @@ enum PackExportError: Error, LocalizedError {
 struct PackExportResult {
     // P2-2 (v2.10.16): 源文件已移动/删除/不可读/为空、未能写入包的附件描述清单。
     var failedAttachments: [String] = []
+    var archiveBytes: Int64 = 0
 }
 
 /// 负责把选中的页面/槽位组构建成目录树并压缩为 .clipslotspack。
@@ -407,11 +432,12 @@ struct PackExporter {
         // `(totalSlots, totalSlots, …)` 会让浮层卡在确定态「100%」不动，直到压缩完成才收起，
         // 观感像卡死。改为发 `total = 0` 触发 ImportProgress.isIndeterminate，UI 渲染成来回
         // 滚动的不确定进度条（不显示 x/y 与百分比），如实表达「压缩中、耗时未知」。
-        onProgress?(0, 0, "正在压缩…")
-        try zipDirectory(contentsOf: root, to: destURL)
+        onProgress?(0, 0, selection.compression == .maximum ? "正在高压缩…" : "正在压缩…")
+        try zipDirectory(contentsOf: root, to: destURL, compression: selection.compression)
 
         // P2-2 (v2.10.16): 返回失败清单（可能为空），让上层能提示「X 个附件因源文件不可读未能打包」。
-        return PackExportResult(failedAttachments: failedAttachments)
+        let size = (try? destURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        return PackExportResult(failedAttachments: failedAttachments, archiveBytes: Int64(size))
     }
 
     // MARK: - Helpers
@@ -560,7 +586,7 @@ struct PackExporter {
     }
 
     /// 用系统 /usr/bin/zip 压缩目录内容（不依赖第三方库）。
-    private func zipDirectory(contentsOf dir: URL, to destURL: URL) throws {
+    private func zipDirectory(contentsOf dir: URL, to destURL: URL, compression: PackCompressionLevel) throws {
         let fm = FileManager.default
         // 先压到临时 .zip，再移动到最终目标（.clipslotspack）。
         // Stage beside the destination so the final rename is atomic, including
@@ -571,8 +597,15 @@ struct PackExporter {
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-        // -r 递归，-q 静默，-X 不存额外文件属性；从 dir 内执行，压缩当前目录所有内容。
-        process.arguments = ["-r", "-q", "-X", tmpZip.path, "."]
+        // -D omits redundant directory entries; files retain their complete paths.
+        // A colon clears the suffix list so ZIP tries every file, including nested
+        // archives. ZIP still stores a file verbatim when Deflate would make it larger.
+        process.arguments = ["-r", "-q", "-X", "-D", "-\(compression.zipLevel)",
+                             "-n", ":", tmpZip.path, "."]
+        var environment = ProcessInfo.processInfo.environment
+        environment.removeValue(forKey: "ZIPOPT")
+        environment.removeValue(forKey: "ZIP")
+        process.environment = environment
         process.currentDirectoryURL = dir
 
         let errPipe = Pipe()

@@ -68,7 +68,7 @@ struct MarketMediaPreview: View {
             } else {
                 AsyncImage(url: media.url) { phase in
                     if let image = phase.image { image.resizable().scaledToFit() }
-                    else if phase.error != nil { Label("图片加载失败", systemImage: "exclamationmark.triangle") }
+                    else if phase.error != nil { Label(localized: "图片加载失败", systemImage: "exclamationmark.triangle") }
                     else { ProgressView() }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(16).onTapGesture {}

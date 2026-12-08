@@ -26,8 +26,9 @@ final class CanvasVideoAsset {
     }
 
     func url(for source: URL, fileName: String) -> URL {
-        guard source.pathExtension.lowercased() == "bin",
-              CanvasAttachmentKind.from(fileName: fileName) == .video else { return source }
+        let extensionName = (fileName as NSString).pathExtension.lowercased()
+        guard source.pathExtension.lowercased() == "bin", !extensionName.isEmpty,
+              extensionName.count <= 16, extensionName.allSatisfy({ $0.isLetter || $0.isNumber }) else { return source }
         lock.lock()
         defer { lock.unlock() }
         let key = source.path + "|" + fileName

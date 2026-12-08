@@ -9,6 +9,8 @@ public actor AgentGatewayBackend: AgentGatewaySteering {
     private let transport: any AgentGatewayTransport
     private let timing: AgentGatewayTiming
     private let apiKeyProvider: (@Sendable () -> String?)?
+    private let usageProfile: ModelProfile?
+    private var contentProtection: ModelStreamSecretFilter?
     private let store: AgentGatewayJournalStore
     private var journal: AgentGatewayJournal
     private var diagnostics: AgentRunDiagnostics
@@ -27,17 +29,18 @@ public actor AgentGatewayBackend: AgentGatewaySteering {
     private var toolOwners: [String: ToolOwner] = [:]
 
     public init(baseURL: URL, binding: AgentRunBinding, journalRoot: URL,
-                apiKeyProvider: (@Sendable () -> String?)? = nil) {
+                apiKeyProvider: (@Sendable () -> String?)? = nil, usageProfile: ModelProfile? = nil) {
         self.init(baseURL: baseURL, binding: binding, journalRoot: journalRoot,
-                  apiKeyProvider: apiKeyProvider, transport: URLSessionAgentGatewayTransport())
+                  apiKeyProvider: apiKeyProvider, transport: URLSessionAgentGatewayTransport(), usageProfile: usageProfile)
     }
 
     public init(baseURL: URL, binding: AgentRunBinding, journalRoot: URL,
                 apiKeyProvider: (@Sendable () -> String?)? = nil,
-                transport: any AgentGatewayTransport, timing: AgentGatewayTiming = .init()) {
+                transport: any AgentGatewayTransport, timing: AgentGatewayTiming = .init(), usageProfile: ModelProfile? = nil) {
         self.baseURL = baseURL
         self.binding = binding
         self.apiKeyProvider = apiKeyProvider
+        self.usageProfile = usageProfile
         self.transport = transport
         self.timing = timing
         diagnostics = .init(binding: binding)
@@ -107,7 +110,7 @@ public actor AgentGatewayBackend: AgentGatewaySteering {
     /// The host owns the supplied temporary directory's lifecycle.
     public func isolatedBackend(journalRoot: URL) -> AgentGatewayBackend {
         .init(baseURL: baseURL, binding: .init(sessionID: "isolated-\(UUID().uuidString)"),
-              journalRoot: journalRoot, apiKeyProvider: apiKeyProvider, transport: transport, timing: timing)
+              journalRoot: journalRoot, apiKeyProvider: apiKeyProvider, transport: transport, timing: timing, usageProfile: usageProfile)
     }
 
     public nonisolated func appReplyClient(directory: URL) throws -> AgentAppReplyClient {
@@ -119,7 +122,7 @@ public actor AgentGatewayBackend: AgentGatewaySteering {
 
     public nonisolated func appReplyBackend(journalRoot: URL) -> AgentGatewayBackend {
         .init(baseURL: baseURL, binding: binding, journalRoot: journalRoot,
-              apiKeyProvider: apiKeyProvider, transport: transport, timing: timing)
+              apiKeyProvider: apiKeyProvider, transport: transport, timing: timing, usageProfile: usageProfile)
     }
 
     /// Attach an already accepted run. This performs GET only and preserves a separate run journal.
@@ -246,6 +249,8 @@ public actor AgentGatewayBackend: AgentGatewaySteering {
         let start = ProcessInfo.processInfo.systemUptime
         do {
             let response = try await transport.send(request: request)
+            if let root = try? JSONDecoder().decode(JSONValue.self, from: response.body),
+               ModelSecretRedaction.contains(root, secret: apiKeyProvider?()) { throw AgentGatewayError.malformedPayload }
             diagnose(stage, (200..<300).contains(response.statusCode) ? .completed : .rejected,
                 request: request.value(forHTTPHeaderField: "Idempotency-Key"),
                 elapsed: ProcessInfo.processInfo.systemUptime - start,
@@ -620,6 +625,12 @@ public actor AgentGatewayBackend: AgentGatewaySteering {
     private func apply(_ frame: AgentSSEFrame, config: AgentConfig, tools: AgentToolExecuting?,
                        onEvent: @escaping @Sendable (AgentRunEvent) async -> Void) async throws {
         let envelope = try decode(AgentGatewayEnvelope.self, Data(frame.data.utf8))
+        let transportSecret = apiKeyProvider?()
+        if let transportSecret, !transportSecret.isEmpty,
+           [envelope.eventID, envelope.runID, envelope.binding.sessionID,
+            envelope.binding.projectID ?? "", envelope.binding.canvasID ?? ""].contains(where: { $0.contains(transportSecret) }) {
+            throw AgentGatewayError.malformedPayload
+        }
         guard envelope.schemaVersion == 1, !envelope.eventID.isEmpty,
               envelope.eventID == frame.id, envelope.eventID.utf8.count <= 1024,
               !envelope.eventID.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
@@ -635,7 +646,23 @@ public actor AgentGatewayBackend: AgentGatewaySteering {
         }
         var next = journal
         var events: [AgentRunEvent] = []
-        let payload = envelope.payload
+        let payload = ModelSecretRedaction.json(envelope.payload, secret: transportSecret)
+        var protection = contentProtection ?? ModelStreamSecretFilter(secret: transportSecret ?? "")
+        var safeDelta: String?
+        var reportedUsage: ModelTokenUsage?
+        if ["assistant_completed", "run_completed", "run_failed", "run_cancelled"].contains(frame.event),
+           let id = next.currentAssistantID, let index = next.messages.firstIndex(where: { $0.id == id }) {
+            for remainder in protection.finish() {
+                switch remainder {
+                case .content(let text):
+                    next.messages[index].content += text; events.append(.contentDelta(text))
+                case .reasoning(let text):
+                    next.messages[index].reasoning = (next.messages[index].reasoning ?? "") + text
+                    events.append(.reasoningDelta(text))
+                default: break
+                }
+            }
+        }
         switch frame.event {
         case "app_reply_accepted":
             let receipt = try decode(AgentAppReplyReceipt.self, JSONEncoder().encode(payload))
@@ -668,7 +695,11 @@ public actor AgentGatewayBackend: AgentGatewaySteering {
             } else if next.currentAssistantID != messageID { throw AgentGatewayError.malformedPayload }
         case "content", "thinking":
             let messageID = try requiredString(payload, "messageID")
-            let text = try requiredString(payload, "delta", allowEmpty: true)
+            let raw = try requiredString(payload, "delta", allowEmpty: true)
+            let text = protection.feed(frame.event == "content" ? .content(raw) : .reasoning(raw)).compactMap { event -> String? in
+                switch event { case .content(let value), .reasoning(let value): return value; default: return nil }
+            }.joined()
+            safeDelta = text
             guard let id = next.currentAssistantID, id == UUID(uuidString: messageID),
                   !next.completedAssistantIDs.contains(id),
                   let index = next.messages.firstIndex(where: { $0.id == id }) else {
@@ -887,6 +918,7 @@ public actor AgentGatewayBackend: AgentGatewaySteering {
             let prompt = try requiredInteger(payload, "promptTokens")
             let completion = try requiredInteger(payload, "completionTokens")
             let total = try requiredInteger(payload, "totalTokens")
+            reportedUsage = .init(input: prompt, output: completion)
             events.append(.usage(.init(promptTokens: prompt, completionTokens: completion,
                                        totalTokens: total, cachedTokens: nil)))
         case "context_usage":
@@ -940,10 +972,18 @@ public actor AgentGatewayBackend: AgentGatewaySteering {
         if frame.event == "content" || frame.event == "thinking",
            let id = UUID(uuidString: try requiredString(payload, "messageID")) {
             delta = (id, frame.event == "content" ? "content" : "reasoning",
-                     try requiredString(payload, "delta", allowEmpty: true))
+                     safeDelta ?? "")
         } else { delta = nil }
         try store.saveEvent(next, eventID: envelope.eventID, digest: digest, delta: delta)
         journal = next
+        contentProtection = protection
+        if let usageProfile, reportedUsage != nil || ["initial", "run_completed", "run_failed", "run_cancelled"].contains(frame.event) {
+            let outcome: ModelUsageRecord.Outcome? = frame.event == "run_completed" ? .succeeded
+                : frame.event == "run_failed" ? .failed : frame.event == "run_cancelled" ? .cancelled : nil
+            let identity = AgentGatewayJournalStore.digest(Data((store.origin + ":" + envelope.runID).utf8))
+            await ModelUsageLedger.shared.recordGateway(id: "gateway:" + identity,
+                profile: usageProfile, outcome: outcome, usage: reportedUsage)
+        }
         diagnose(.event, .committed, event: envelope.eventID, bytes: frame.data.utf8.count)
         await onEvent(.runStreamActivity(runID: envelope.runID))
         for event in events { await onEvent(event); try Task.checkCancellation() }
@@ -1691,12 +1731,14 @@ public actor AgentGatewayBackend: AgentGatewaySteering {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let secret = apiKeyProvider?()
+        if usageProfile?.requiresKey == true, secret?.isEmpty != false { throw ModelWorkspaceError.credential }
         if let body {
-            request.httpBody = try Self.encodedRequestBody(body)
+            request.httpBody = try Self.encodedRequestBody(ModelSecretRedaction.json(body, secret: secret))
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         if let key { request.setValue(key, forHTTPHeaderField: "Idempotency-Key") }
-        if let secret = apiKeyProvider?(), !secret.isEmpty {
+        if let secret, !secret.isEmpty {
             guard !secret.contains("\r"), !secret.contains("\n") else { throw AgentGatewayError.invalidConfiguration }
             request.setValue("Bearer " + secret, forHTTPHeaderField: "Authorization")
         }
@@ -1745,7 +1787,7 @@ public actor AgentGatewayBackend: AgentGatewaySteering {
     }
 
     private func value<T: Encodable>(_ value: T) throws -> JSONValue {
-        try decode(JSONValue.self, JSONEncoder().encode(value))
+        ModelSecretRedaction.json(try decode(JSONValue.self, JSONEncoder().encode(value)), secret: apiKeyProvider?())
     }
 
     private func requiredString(_ value: JSONValue, _ key: String, allowEmpty: Bool = false) throws -> String {

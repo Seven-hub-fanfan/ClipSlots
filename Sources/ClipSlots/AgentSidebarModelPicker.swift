@@ -8,7 +8,7 @@ struct AgentSidebarModelPicker: View {
     let loading: Bool
     let notice: String?
     let compactDetails: Bool
-    let refresh: () -> Void
+    var refresh: (() -> Void)? = nil
     let settings: () -> Void
     var reasoningEffort = ""
     var effortModelIDs: Set<String> = []
@@ -60,6 +60,7 @@ struct AgentSidebarModelPicker: View {
             ScrollView {
             VStack(alignment: .leading, spacing: 5) {
                 if compactDetails, let detail { modelDetails(detail) }
+                if automatic != nil {
                 Button { if let automatic, automatic.available { choose(automatic.id) } } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
@@ -67,46 +68,47 @@ struct AgentSidebarModelPicker: View {
                             Spacer()
                             if automatic?.id == selected { Image(systemName: "checkmark") }
                         }
-                        Text("平衡速度、思考强度与成本。").font(.system(size: 10))
+                        AppLocalizedText("平衡速度、思考强度与成本。").font(.system(size: 10))
                             .foregroundColor(TapSkin.secondaryInk)
                     }.padding(9).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(automatic?.available != true)
-                    .help(automatic == nil ? "当前服务未提供 Auto" : "自动选择模型")
+                    .localizedHelp(content: { language in automatic == nil ? AppInterfaceStrings.text("当前服务未提供 Auto", language: language) : AppInterfaceStrings.text("自动选择模型", language: language) })
                     .accessibilityIdentifier("agent-model-auto")
-                Text("精选推荐").font(.system(size: 10)).foregroundColor(TapSkin.secondaryInk)
+                }
+                AppLocalizedText("已配置模型").font(.system(size: 10)).foregroundColor(TapSkin.secondaryInk)
                     .padding(.horizontal, 9).padding(.vertical, 4)
                 ForEach(recommended, id: \.id) { option in modelRow(option) }
                 Divider().padding(.vertical, 4)
                 Button { expanded.toggle(); focused = nil } label: {
                     HStack {
-                        Text("更多模型")
+                        AppLocalizedText("更多模型")
                         Spacer()
                         Image(systemName: expanded ? "chevron.up" : "chevron.down")
                     }.font(.system(size: 10)).foregroundColor(TapSkin.secondaryInk)
                         .padding(9).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("agent-model-more")
                 if expanded {
-                    TextField("搜索模型", text: $query).textFieldStyle(.roundedBorder)
+                    TextField(localized: "搜索模型", text: $query).textFieldStyle(.roundedBorder)
                         .font(.system(size: 11)).padding(.horizontal, 6)
                         .accessibilityIdentifier("agent-model-search")
                     ScrollView {
                         LazyVStack(spacing: 3) {
                             ForEach(filtered, id: \.id) { option in modelRow(option) }
-                            if filtered.isEmpty { Text("没有匹配的模型").font(.system(size: 11)).padding(9) }
+                            if filtered.isEmpty { AppLocalizedText("没有匹配的模型").font(.system(size: 11)).padding(9) }
                         }
                     }.frame(height: min(230, CGFloat(max(1, filtered.count)) * 32))
                 }
                 if loading {
-                    HStack { ProgressView().controlSize(.small); Text("正在查询模型…") }
+                    HStack { ProgressView().controlSize(.small); AppLocalizedText("正在查询模型…") }
                         .font(.system(size: 10)).padding(8)
                 } else if let notice {
                     Text(notice).font(.system(size: 10)).foregroundColor(TapSkin.secondaryInk)
                         .lineLimit(2).padding(8)
                 }
                 HStack {
-                    Button("刷新", action: refresh).disabled(loading)
+                    if let refresh { Button(localized: "刷新", action: refresh).disabled(loading) }
                     Spacer()
-                    Button("模型设置", action: settings)
+                    Button(localized: "模型设置", action: settings)
                 }.buttonStyle(.plain).font(.system(size: 10)).foregroundColor(TapSkin.secondaryInk).padding(9)
             }.padding(5).frame(width: 242)
                 .background(TapSkin.tone(0xffffff, 0x222222), in: RoundedRectangle(cornerRadius: 10))
@@ -127,13 +129,13 @@ struct AgentSidebarModelPicker: View {
     private func modelDetails(_ option: AgentDiscoveredModel) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             Text(option.displayName ?? option.id).font(.system(size: 13, weight: .semibold))
-            Text(option.description ?? "当前服务未提供模型介绍。")
+            AppLocalizedText(content: { language in option.description ?? AppInterfaceStrings.text("当前服务未提供模型介绍。", language: language) })
                 .font(.system(size: 11)).foregroundColor(TapSkin.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true).lineLimit(6)
             Divider()
             ForEach(["intelligence", "speed", "cost"], id: \.self) { key in
                 HStack {
-                    Text(["intelligence": "能力", "speed": "速度", "cost": "成本", "thinking": "思考强度"][key] ?? key)
+                    AppLocalizedText(content: { language in ["intelligence": AppInterfaceStrings.text("能力", language: language), "speed": AppInterfaceStrings.text("速度", language: language), "cost": AppInterfaceStrings.text("成本", language: language), "thinking": AppInterfaceStrings.text("思考强度", language: language)][key] ?? key })
                     Spacer()
                     if let value = option.ratings[key] {
                         HStack(spacing: 3) {
@@ -149,12 +151,12 @@ struct AgentSidebarModelPicker: View {
                 effortControl(option)
             }
             if let capacity = option.contextWindow {
-                Text("上下文 \(capacity.formatted()) tokens").font(.system(size: 10))
+                AppLocalizedText("上下文 %@ tokens", localizedArguments: { language in [String(describing: (capacity.formatted()))] }).font(.system(size: 10))
             }
             if let images = option.supportsImages {
-                Text(images ? "支持图像输入" : "文本输入").font(.system(size: 10))
+                AppLocalizedText(content: { language in images ? AppInterfaceStrings.text("支持图像输入", language: language) : AppInterfaceStrings.text("文本输入", language: language) }).font(.system(size: 10))
             }
-            Text("信息由当前服务提供").font(.system(size: 9)).foregroundColor(TapSkin.secondaryInk)
+            AppLocalizedText("信息由当前服务提供").font(.system(size: 9)).foregroundColor(TapSkin.secondaryInk)
         }.padding(12).frame(width: 218, alignment: .leading)
             .background(TapSkin.tone(0xf7f7f7, 0x292929), in: RoundedRectangle(cornerRadius: 10))
             .accessibilityElement(children: .contain)
@@ -168,9 +170,9 @@ struct AgentSidebarModelPicker: View {
         let index = values.firstIndex(of: value) ?? 1
         return VStack(spacing: 5) {
             HStack {
-                Text("思考强度")
+                AppLocalizedText("思考强度")
                 Spacer()
-                Text(value.isEmpty ? "跟随服务端" : labels[index])
+                AppLocalizedText(content: { language in value.isEmpty ? AppInterfaceStrings.text("跟随服务端", language: language) : labels[index] })
             }.font(.system(size: 10))
             AgentEffortSlider(value: Binding(get: { Double(index) }, set: { level in
                 let effort = values[max(0, min(2, Int(level.rounded())))]
@@ -273,7 +275,7 @@ private struct AgentSidebarModelRow: View {
                     }
                     Text(option.displayName ?? option.id).lineLimit(1)
                     if !option.available {
-                        Text(option.subscriptionRequired ? "订阅解锁" : "未开放")
+                        AppLocalizedText(content: { language in option.subscriptionRequired ? AppInterfaceStrings.text("订阅解锁", language: language) : AppInterfaceStrings.text("未开放", language: language) })
                             .font(.system(size: 9)).foregroundColor(TapSkin.secondaryInk)
                     }
                     Spacer(minLength: 0)

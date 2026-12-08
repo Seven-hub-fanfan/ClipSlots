@@ -5,7 +5,19 @@ import CryptoKit
 /// Blobs are content addressed, copied with APFS COW (never hard linked), and hashed
 /// in 1 MiB chunks. JSON history contains only metadata, even for large attachments.
 public final class SlotUndoMediaArchive {
-    public static let shared = SlotUndoMediaArchive()
+    public static let shared: SlotUndoMediaArchive = {
+        #if DEBUG || CINEMAP_INSPECTION
+        let environment = ProcessInfo.processInfo.environment
+        if let isolated = environment["CLIPSLOTS_HISTORY_DRAG_REGRESSION"],
+           isolated.hasPrefix("/private/tmp/clipslots-editor-save-drag-153-"),
+           environment["CLIPSLOTS_DATA_DIR"] == isolated + "/data",
+           let limit = environment["CLIPSLOTS_UNDO_TEST_LIMIT"].flatMap(Int64.init),
+           (1...1_048_576).contains(limit) {
+            return SlotUndoMediaArchive(byteLimit: limit)
+        }
+        #endif
+        return SlotUndoMediaArchive()
+    }()
     public static let defaultByteLimit: Int64 = 2 * 1024 * 1024 * 1024
 
     private struct Record: Codable {
@@ -60,12 +72,12 @@ public final class SlotUndoMediaArchive {
         }
         return (digest.finalize().map { String(format: "%02x", $0) }.joined(), bytes)
     }
-    private func put(data: Data?, source: URL?) throws -> (String, Int64) {
+    private func put(data: Data?, source: URL?, replacingHistory: Bool) throws -> (String, Int64) {
         try fm.createDirectory(at: blobs, withIntermediateDirectories: true)
         let sourceBytes = data.map { Int64($0.count) }
             ?? source.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize }.map(Int64.init) ?? 0
         guard sourceBytes <= byteLimit else {
-            throw AgentOperationError("单次撤销素材超过 2 GiB 上限，本次操作未执行。")
+            throw AgentOperationError("本次改动涉及的旧素材过大，无法安全保留撤销记录；原内容未变更。")
         }
         let temporary = blobs.appendingPathComponent(".pending-" + UUID().uuidString)
         defer { try? fm.removeItem(at: temporary) }
@@ -88,7 +100,10 @@ public final class SlotUndoMediaArchive {
         let used = try fm.contentsOfDirectory(at: blobs, includingPropertiesForKeys: [.fileSizeKey])
             .filter { $0.pathExtension == "bin" }
             .reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
-        guard count <= byteLimit, used <= byteLimit - count else {
+        // Allow one archive's worth of staging headroom before committing and
+        // collecting the old chain; cap pending media across concurrent drops.
+        let stagingLimit = replacingHistory ? byteLimit + min(byteLimit, Int64.max - byteLimit) : byteLimit
+        guard count <= byteLimit, used <= stagingLimit - count else {
             throw AgentOperationError("撤销素材已达到 2 GiB 上限，本次操作未执行；可减少保留的撤销步数后重试。")
         }
         try fm.moveItem(at: temporary, to: target)
@@ -164,12 +179,21 @@ public final class SlotUndoMediaArchive {
     /// Caller holds StorageLock and serializes pending slot writes before capture.
     /// Pending manifests are pinned until the owning history is durably saved.
     public func seal(_ input: SlotUndoSnapshot, storageRoot: URL,
-                     recoverLegacy: Bool = false) throws -> SlotUndoSnapshot {
+                     recoverLegacy: Bool = false, replacingHistory: Bool = false) throws -> SlotUndoSnapshot {
         lock.lock(); defer { lock.unlock() }
         if input.mediaArchiveID != nil { return try preparedForRestore(input) }
         var output = input
         let id = UUID().uuidString
         var records: [Record] = []
+        var snapshotBytes: Int64 = 0
+        var snapshotDigests = Set<String>()
+        func collect(_ record: Record) throws {
+            records.append(record)
+            if snapshotDigests.insert(record.digest).inserted { snapshotBytes += record.bytes }
+            guard snapshotBytes <= byteLimit else {
+                throw AgentOperationError("本次改动的素材超过撤销容量；原内容未变更。")
+            }
+        }
         let existingBlobs = Set(((try? fm.contentsOfDirectory(atPath: blobs.path)) ?? []))
         do {
             for slot in output.slots.keys.sorted() {
@@ -178,8 +202,8 @@ public final class SlotUndoMediaArchive {
                     guard Self.needsBytes(file) else { return file }
                     let sourceURL = try source(for: file, slot: slot, group: input.groupId,
                         storageRoot: storageRoot, recoverLegacy: recoverLegacy, body: body)
-                    let (digest, count) = try put(data: file.data, source: sourceURL)
-                    records.append(Record(slot: slot, key: key, id: file.id.uuidString, digest: digest, bytes: count))
+                    let (digest, count) = try put(data: file.data, source: sourceURL, replacingHistory: replacingHistory)
+                    try collect(Record(slot: slot, key: key, id: file.id.uuidString, digest: digest, bytes: count))
                     var sealed = file
                     sealed.data = nil
                     sealed.storagePath = try blobURL(digest).path
@@ -197,8 +221,8 @@ public final class SlotUndoMediaArchive {
                     guard UUID(uuidString: thumbnailID) != nil else { throw AgentCanvasError.conflict }
                     let url = storageRoot.appendingPathComponent(input.groupId)
                         .appendingPathComponent("\(slot)/attachments/\(thumbnailID).bin")
-                    let (digest, count) = try put(data: content.pendingManualThumbnailData, source: url)
-                    records.append(Record(slot: slot, key: "thumbnail", id: thumbnailID, digest: digest, bytes: count))
+                    let (digest, count) = try put(data: content.pendingManualThumbnailData, source: url, replacingHistory: replacingHistory)
+                    try collect(Record(slot: slot, key: "thumbnail", id: thumbnailID, digest: digest, bytes: count))
                     content.pendingManualThumbnailData = nil
                 }
                 output.slots[slot] = content
@@ -315,6 +339,54 @@ public final class SlotUndoMediaArchive {
     public func releasePending(_ id: String?) {
         lock.lock(); defer { lock.unlock() }
         if let id { pending.remove(id) }
+    }
+
+    /// One Finder drop remains one undo step. Compose only the slots whose
+    /// transactions actually committed; a skipped or cancelled drop owns nothing.
+    public func combine(_ snapshots: [SlotUndoSnapshot], title: String) throws -> SlotUndoSnapshot {
+        lock.lock(); defer { lock.unlock() }
+        guard let first = snapshots.first else { throw AgentCanvasError.unavailable }
+        if snapshots.count == 1 { return first }
+        var slots: [Int: SlotContent] = [:], labels: [Int: String] = [:], records: [Record] = []
+        for snapshot in snapshots {
+            guard snapshot.groupId == first.groupId, let id = snapshot.mediaArchiveID,
+                  pending.contains(id), let affected = snapshot.affectedSlots, affected.count == 1,
+                  let slot = affected.first, slots[slot] == nil, let content = snapshot.slots[slot] else {
+                throw AgentCanvasError.conflict
+            }
+            let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: manifestURL(id)))
+            guard manifest.signature == snapshot.identitySignature else { throw AgentCanvasError.conflict }
+            slots[slot] = content
+            labels[slot] = snapshot.labels[slot]
+            records += manifest.records
+        }
+        let id = UUID().uuidString
+        guard snapshots.allSatisfy({ $0.preservesAttachments == first.preservesAttachments }) else {
+            throw AgentCanvasError.conflict
+        }
+        let result = SlotUndoSnapshot(slots: slots, labels: labels, title: title, groupId: first.groupId,
+                                      affectedSlots: slots.keys.sorted(), mediaArchiveID: id,
+                                      preservesAttachments: first.preservesAttachments)
+        try JSONEncoder().encode(Manifest(id: id, groupID: first.groupId, signature: result.identitySignature,
+                                          records: records)).write(to: manifestURL(id), options: .atomic)
+        pending.insert(id)
+        return result
+    }
+
+    /// Count each blob once. History can admit a complete new snapshot before
+    /// it prunes older records; the old history remains readable until commit.
+    public func exceedsBudget(referencedIDs: Set<String>) throws -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        var bytes: Int64 = 0
+        var seen = Set<String>()
+        for id in referencedIDs {
+            let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: manifestURL(id)))
+            for record in manifest.records where seen.insert(record.digest).inserted {
+                guard record.bytes >= 0, record.bytes <= byteLimit - bytes else { return true }
+                bytes += record.bytes
+            }
+        }
+        return false
     }
 
     /// Call only after BOTH history stacks have been successfully persisted.

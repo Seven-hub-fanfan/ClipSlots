@@ -244,7 +244,7 @@ enum CanvasMediaPick {
                         && !node.inputAttachmentIds.contains($0.id.uuidString)
                 }
             }
-            return nil
+            return node.retainsImportedMediaPreview == true ? attachments.first(where: matches) : nil
         }
         return attachments.first(where: \.canvasIsImageLike)
             ?? attachments.first(where: \.canvasIsVideoLike)

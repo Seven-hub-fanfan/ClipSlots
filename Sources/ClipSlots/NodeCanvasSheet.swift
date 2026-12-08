@@ -130,7 +130,8 @@ struct NodeCanvasSheet: View {
                     ForEach(1...10, id: \.self) { slot in
                         if let rect = nodeFrames[slot] {
                             HStack(spacing: 0) {
-                                NodeAttachmentButton(slot: slot, store: store, groupId: store.currentSpecialSlotId)
+                                NodeAttachmentButton(slot: slot, store: store, groupId: store.currentSpecialSlotId,
+                                    connectionColorId: store.currentConnectionMap.colorId(for: slot))
                                 Spacer(minLength: 0)
                             }
                             .padding(.horizontal, 10)
@@ -149,6 +150,11 @@ struct NodeCanvasSheet: View {
             }
             // v2.9.22: 底部操作栏整行删除，全部操作已并入顶部菜单。
         }
+        .background(AppTheme.windowBackground)
+        .foregroundStyle(AppTheme.minimalControlInk)
+        .tint(AppTheme.minimalControlInk)
+        .accentColor(AppTheme.minimalControlInk)
+        .buttonStyle(AppControlButtonStyle())
         .sheet(isPresented: $showingExportScopeSheet) {
             ConnectionExportScopeSheet(
                 suppressNextTime: $suppressExportConnectionsPanel,
@@ -176,7 +182,7 @@ struct NodeCanvasSheet: View {
         // 合并进三个下拉菜单，底部操作栏整行删除，视觉更干净。
         HStack(spacing: AppTheme.spacingSmall) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("节点画布")
+                AppLocalizedText("节点画布")
                     // v2.9.18: 标题统一到 AppTheme.Fonts.title（18pt）。
                     .font(AppTheme.Fonts.title)
                 // v2.9.21: 移除标题下方说明小字，界面更简洁。
@@ -185,17 +191,17 @@ struct NodeCanvasSheet: View {
 
             // 「串联」：合并 全串联 + 本组全联 + 本页全联 + 批量应用，点击选范围。
             Menu {
-                Button { store.applyBuiltInFullChainTemplate() } label: { Label("本组全串联", systemImage: "link") }
-                Button { store.applyFullChainToCurrentPage() } label: { Label("本页全串联", systemImage: "square.grid.2x2") }
+                Button { store.applyBuiltInFullChainTemplate() } label: { Label(localized: "本组全串联", systemImage: "link") }
+                Button { store.applyFullChainToCurrentPage() } label: { Label(localized: "本页全串联", systemImage: "square.grid.2x2") }
                 Divider()
-                Button { store.applyCurrentConnectionMapToAllGroupsInCurrentPage() } label: { Label("批量应用于全部组", systemImage: "folder.badge.gearshape") }
-                Button { store.applyCurrentConnectionMapToAllPagesAndGroups() } label: { Label("批量应用于全部页", systemImage: "square.grid.3x3.topleft.filled") }
+                Button { store.applyCurrentConnectionMapToAllGroupsInCurrentPage() } label: { Label(localized: "批量应用于全部组", systemImage: "folder.badge.gearshape") }
+                Button { store.applyCurrentConnectionMapToAllPagesAndGroups() } label: { Label(localized: "批量应用于全部页", systemImage: "square.grid.3x3.topleft.filled") }
             } label: {
-                Label("串联", systemImage: "link")
+                Label(localized: "串联", systemImage: "link")
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .help("按范围应用全串联 / 批量应用当前连接")
+            .localizedHelp("按范围应用全串联 / 批量应用当前连接")
 
             // 「模板」：合并 导出 + 导入。
             Menu {
@@ -205,34 +211,35 @@ struct NodeCanvasSheet: View {
                     } else {
                         showingExportScopeSheet = true
                     }
-                } label: { Label("导出连接模板", systemImage: "square.and.arrow.up") }
-                Button { store.importConnectionTemplate() } label: { Label("导入连接模板", systemImage: "square.and.arrow.down") }
+                } label: { Label(localized: "导出连接模板", systemImage: "square.and.arrow.up") }
+                Button { store.importConnectionTemplate() } label: { Label(localized: "导入连接模板", systemImage: "square.and.arrow.down") }
             } label: {
-                Label("模板", systemImage: "doc.on.doc")
+                Label(localized: "模板", systemImage: "doc.on.doc")
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .help("导出 / 导入连接模板")
+            .localizedHelp("导出 / 导入连接模板")
 
             // 「清除」：合并 清除 + 清本组 + 清本页 + 全部，点击选范围。
             Menu {
                 Button(role: .destructive) {
                     // v2.9.28: 去掉二次确认弹窗，点击后直接清除当前槽位组连接。
                     store.clearCurrentConnectionsWithoutConfirm()
-                } label: { Label("清除当前槽位组", systemImage: "trash") }
-                Button(role: .destructive) { store.clearCurrentPageConnections() } label: { Label("清除当前页面", systemImage: "trash.slash") }
+                } label: { Label(localized: "清除当前槽位组", systemImage: "trash") }
+                Button(role: .destructive) { store.clearCurrentPageConnections() } label: { Label(localized: "清除当前页面", systemImage: "trash.slash") }
                 Divider()
-                Button(role: .destructive) { store.clearAllConnections() } label: { Label("清除全部连接", systemImage: "trash.fill") }
+                Button(role: .destructive) { store.clearAllConnections() } label: { Label(localized: "清除全部连接", systemImage: "trash.fill") }
             } label: {
-                Label("清除", systemImage: "trash")
+                Label(localized: "清除", systemImage: "trash")
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
             .tint(AppTheme.danger)
-            .help("按范围清除连接")
+            .localizedHelp("按范围清除连接")
 
-            Button("完成") { dismiss() }
-                .buttonStyle(.borderedProminent)
+            Button(localized: "完成") { dismiss() }
+                .buttonStyle(AppControlButtonStyle(role: .primary))
+                .keyboardShortcut(.cancelAction)
         }
         .padding(14)
     }

@@ -9,11 +9,12 @@ struct CanvasSaveProgressView: View {
             EmptyView()
         case .failed(let reason):
             Button(action: retry) {
-                Label("保存失败 · 重试", systemImage: "exclamationmark.circle")
+                Label(localized: "保存失败 · 重试", systemImage: "exclamationmark.circle")
                     .font(.system(size: 11)).padding(.horizontal, 8).frame(height: 28)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundColor(.red).help(reason)
+            .canvasControlRegion("save-retry")
         }
     }
 }

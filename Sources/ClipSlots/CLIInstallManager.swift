@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import ClipSlotsKit
 
 /// B-4 (v2.10.31): run a `Process` and drain BOTH stdout and stderr concurrently (via a
 /// `DispatchGroup`) before `waitUntilExit()`, mirroring `CLIInstallManager.binaryVersion`'s
@@ -52,7 +53,9 @@ func runProcessDrainingBothPipes(_ proc: Process, outPipe: Pipe, errPipe: Pipe)
 final class CLIInstallManager: ObservableObject {
 
     /// User-facing command path (what agents / terminals invoke).
-    static let targetPath = "/usr/local/bin/clipslots"
+    static let targetPath = "/usr/local/bin/clipflow"
+    static let legacyTargetPath = "/usr/local/bin/clipslots"
+    static var uninstallScript: String { ClipFlowCommandLinks.uninstallScript() }
 
     enum InstallState: Equatable {
         case notInstalled
@@ -83,7 +86,7 @@ final class CLIInstallManager: ObservableObject {
     private var bundledCLIPath: String? {
         let macos = (Bundle.main.bundlePath as NSString)
             .appendingPathComponent("Contents/MacOS")
-        let candidate = (macos as NSString).appendingPathComponent("clipslots-cli")
+        let candidate = (macos as NSString).appendingPathComponent("clipflow-cli")
         if FileManager.default.isExecutableFile(atPath: candidate) {
             return candidate
         }
@@ -102,7 +105,7 @@ final class CLIInstallManager: ObservableObject {
         // initialize the live CLI store (which may prune expired trash).
         let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath()
         let bundle = resolved.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        if resolved.lastPathComponent == "clipslots-cli",
+        if ["clipslots-cli", "clipflow-cli"].contains(resolved.lastPathComponent),
            let data = try? Data(contentsOf: bundle.appendingPathComponent("Contents/Info.plist")),
            let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
            let identifier = info["CFBundleIdentifier"] as? String, identifier.hasPrefix("com.clipslots."),
@@ -181,7 +184,20 @@ final class CLIInstallManager: ObservableObject {
             return
         }
         guard targetResolves else {
-            state = .notInstalled
+            state = fm.fileExists(atPath: Self.legacyTargetPath)
+                ? .outdated(installed: AppVersion.current, bundled: AppVersion.current) : .notInstalled
+            return
+        }
+        let expected = bundledCLIPath.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() }
+        let macos = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS")
+        let linksHealthy = ClipFlowCommandLinks.names.allSatisfy { name in
+            let link = URL(fileURLWithPath: "/usr/local/bin/" + name)
+            let destination = macos.appendingPathComponent(name.hasSuffix("-mcp") ? "clipflow-mcp" : "clipflow-cli")
+            return fm.isExecutableFile(atPath: link.path)
+                && link.resolvingSymlinksInPath() == destination.resolvingSymlinksInPath()
+        }
+        if expected != nil && !linksHealthy {
+            state = .broken
             return
         }
         // Resolve the bundled path on the main actor, then probe versions off-main
@@ -209,8 +225,8 @@ final class CLIInstallManager: ObservableObject {
     // MARK: - Actions
 
     func install() {
-        guard let source = bundledCLIPath else {
-            report("找不到内置 CLI 二进制（clipslots-cli），请重新安装 App。", isError: true)
+        guard bundledCLIPath != nil else {
+            report("找不到内置 CLI 二进制（clipflow-cli），请重新安装 App。", isError: true)
             return
         }
         // mkdir -p /usr/local/bin then symlink the bundled CLI as `clipslots`.
@@ -218,18 +234,23 @@ final class CLIInstallManager: ObservableObject {
         // 真实存在目录的符号链接时，ln 会把新链接创建到那个目录「内部」（生成
         // /usr/local/bin/clipslots/clipslots），而非替换该链接本身。加 -n（等价 -h，不跟随
         // 已存在的符号链接目标）确保始终原子替换链接本身。
-        let script = "mkdir -p /usr/local/bin && ln -sfn \(shellQuote(source)) \(shellQuote(Self.targetPath))"
+        guard FileManager.default.isExecutableFile(atPath:
+            Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/clipflow-mcp").path) else {
+            report("找不到 ClipFlow MCP，请重新安装 App。", isError: true)
+            return
+        }
+        let script = ClipFlowCommandLinks.installScript(bundle: Bundle.main.bundleURL)
         // v2.9.26: 安装成功后，若 /usr/local/bin 不在 PATH 中，追加提示。
         var successMessage = "CLI 安装成功。"
         let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-        if !path.contains("/usr/local/bin") {
-            successMessage += "\n提示：请确认 /usr/local/bin 在您的 PATH 中，否则在终端输入 clipslots 可能找不到命令。"
+        if !path.split(separator: ":").contains("/usr/local/bin") {
+            successMessage += "\n提示：请确认 /usr/local/bin 在您的 PATH 中，否则在终端输入 clipflow 可能找不到命令。"
         }
         runPrivileged(script, successMessage: successMessage)
     }
 
     func uninstall() {
-        let script = "rm -f \(shellQuote(Self.targetPath))"
+        let script = Self.uninstallScript
         runPrivileged(script, successMessage: "CLI 已卸载。")
     }
 

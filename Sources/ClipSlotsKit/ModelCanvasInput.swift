@@ -48,7 +48,8 @@ public enum ModelCanvasInput {
                 try append(path: path, name: name, role: role)
             }
         }
-        question.prompt = prompts.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n\n")
+        question.prompt = node.guidedGenerationPrompt(
+            prompts.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n\n"))
         let first = question.references.contains { $0.role == "firstFrame" }, last = question.references.contains { $0.role == "lastFrame" }
         if last && !first { throw ModelWorkspaceError.invalid("尾帧生成需要补齐首帧。") }
         let oneImage = question.references.count == 1 && question.references[0].mediaKind == .image
@@ -60,7 +61,7 @@ public enum ModelCanvasInput {
         var values: [String: JSONValue] = [:]
         if node.kind == .image || node.kind == .video {
             let selection = CanvasImageConfiguration.selection(ratio: node.ratio, resolution: node.resolution)
-            values["aspectRatio"] = .string(selection.ratio)
+            values["aspectRatio"] = .string(CanvasNodeSizing.explicitRatio(node.ratio) ?? selection.ratio)
             if !node.resolution.isEmpty { values["resolution"] = .string(node.resolution) }
             if let duration = node.duration { values["duration"] = .number(Double(duration)) }
             if let audio = node.generateAudio { values["generateAudio"] = .bool(audio) }
@@ -68,6 +69,10 @@ public enum ModelCanvasInput {
         if node.kind == .audio {
             let audio = node.tools?.audio ?? CanvasAudioConfiguration()
             if !audio.voiceID.isEmpty { values["voice"] = .string(audio.voiceID) }
+            values["scene"] = .string(audio.scene == .voiceDesign ? "voice_design" : audio.scene.rawValue)
+            if let language = audio.language { values["language"] = .string(language) }
+            if let expression = audio.expression { values["expression"] = .string(expression) }
+            if let rate = audio.sampleRate { values["sampleRate"] = .number(Double(rate)) }
             values["speed"] = .number(audio.rate)
             if let cloud = node.tools?.cloudGeneration {
                 values["duration"] = .number(cloud.duration)

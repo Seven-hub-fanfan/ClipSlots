@@ -29,7 +29,7 @@ struct AgentArtifactMediaPreview: View {
                 Text(error)
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Text("\(kind == .image ? "图片" : kind == .video ? "视频" : "音频") · \(content.count) 字节")
+            AppLocalizedText("%@ · %@ 字节", localizedArguments: { language in [String(describing: (kind == .image ? AppInterfaceStrings.text("图片", language: language) : kind == .video ? AppInterfaceStrings.text("视频", language: language) : AppInterfaceStrings.text("音频", language: language))), String(describing: (content.count))] })
                 .font(.caption).foregroundStyle(.secondary)
         }
         .task(id: MediaIdentity(content: content, kind: kind, path: path)) {

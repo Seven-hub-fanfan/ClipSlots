@@ -1,0 +1,80 @@
+[
+  {
+    "page": "/v/8cf146fc4a/app/procgen/editor.html",
+    "type": "native-cover-glb",
+    "id": "wb_rail_handcar",
+    "family": "f_western_railcar",
+    "preset": "铁路泵杆手摇车",
+    "params": {
+      "type": "handcar",
+      "w": 1.6,
+      "d": 2.15,
+      "h": 2.1,
+      "open": 0,
+      "angle": 0,
+      "count": 7,
+      "load": 0,
+      "lit": false,
+      "track": false,
+      "detail": "rich",
+      "seed": 1,
+      "_ty": "handcar"
+    },
+    "dimensions": {
+      "w": 1.7450000047683716,
+      "d": 2.149999976158142,
+      "h": 2.109999895095825
+    },
+    "meshes": 6,
+    "triangles": 4972,
+    "bytes": 362652,
+    "path": "/kit-files/3ce287598acc858c98643440e09f7df2.glb",
+    "relative": "kit-files/3ce287598acc858c98643440e09f7df2.glb",
+    "sha256": "3ce287598acc858c98643440e09f7df2d243123b2a245c6eaa0b4d02a672030e",
+    "contentType": "model/gltf-binary",
+    "originalKitFile": "kit-v5-western-backlot/wb_rail_handcar/model.glb",
+    "source": "Original client's explicitly covered procedural preset, exported in its own renderer",
+    "originalMissingGLBRecovered": false,
+    "sourceModule": "www/v/8cf146fc4a/app/procgen/kinds/packs/fam-14.js",
+    "sourceModuleSHA256": "aa4c7b75fe8fb9281d312296bf2e58a659a47f09ea29aaf1b98d0ec23d452ccf"
+  },
+  {
+    "page": "/v/8cf146fc4a/app/procgen/editor.html",
+    "type": "native-cover-glb",
+    "id": "wb_cable_ferry",
+    "family": "f_western_ferry",
+    "preset": "缆索木渡驳",
+    "params": {
+      "type": "cable",
+      "w": 3.8,
+      "d": 5.6,
+      "h": 3,
+      "count": 5,
+      "open": 0.6,
+      "extend": 0,
+      "angle": 0,
+      "load": 0.4,
+      "lit": false,
+      "detail": "rich",
+      "seed": 1,
+      "_ty": "cable"
+    },
+    "dimensions": {
+      "w": 3.8399999141693115,
+      "d": 7.689048767089844,
+      "h": 3.006239175796509
+    },
+    "meshes": 8,
+    "triangles": 4640,
+    "bytes": 340140,
+    "path": "/kit-files/aa7b8b1653fa66989fd6c5e07aceef6c.glb",
+    "relative": "kit-files/aa7b8b1653fa66989fd6c5e07aceef6c.glb",
+    "sha256": "aa7b8b1653fa66989fd6c5e07aceef6cd9ad912996f7aa40ced646fdc72e50aa",
+    "contentType": "model/gltf-binary",
+    "originalKitFile": "kit-v5-western-backlot/wb_cable_ferry/model.glb",
+    "source": "Original client's explicitly covered procedural preset, exported in its own renderer",
+    "originalMissingGLBRecovered": false,
+    "sourceModule": "www/v/8cf146fc4a/app/procgen/kinds/packs/fam-14.js",
+    "sourceModuleSHA256": "aa4c7b75fe8fb9281d312296bf2e58a659a47f09ea29aaf1b98d0ec23d452ccf"
+  }
+]

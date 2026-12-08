@@ -149,7 +149,7 @@ struct GlobalSearchResultsView: View {
     private var emptyView: some View {
         HStack(spacing: 8) {
             if isRunning { ProgressView().controlSize(.small) }
-            else { Image(systemName: "magnifyingglass").foregroundColor(.secondary) }
+            else { DotMatrixIcon(glyph: .search, size: 22).foregroundColor(.secondary) }
             AppLocalizedText(isRunning ? "正在查找匹配槽位"
                  : isComplete ? "没有匹配的全局结果" : "搜索未完成，未确认全部结果")
                 .font(.caption)

@@ -1,0 +1,1 @@
+const n=new Set(["live","sleep","buy","sell","store","eat_at","pray",a(0),"watch","wait"]);function a(t,r){return t=t-0,e()[t]}function e(){const t=["work_at"];return e=function(){return t},e()}export{n as PURPOSE};

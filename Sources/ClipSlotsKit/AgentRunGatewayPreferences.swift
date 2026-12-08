@@ -47,7 +47,7 @@ public enum AgentGatewayPreferences {
         return lock.withLock {
             if let store = stores[account] { return store }
             let store = AgentKeychain(service: keychainService, account: account,
-                                      label: "ClipSlots Agent · 自建网关凭据")
+                     label: "ClipFlow Agent · 自建网关凭据")
             stores[account] = store
             return store
         }

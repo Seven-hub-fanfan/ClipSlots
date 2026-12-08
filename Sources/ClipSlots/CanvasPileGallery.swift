@@ -86,7 +86,7 @@ struct CanvasPileGallery: View {
                         member(node, index: index, gridFrame: frame, folded: folded, viewport: proxy.size)
                     }
                 }
-                chrome
+                chrome.zIndex(100)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .background(CanvasPileGalleryInput { event, point in scroll(event, at: point, viewport: proxy.size) })
@@ -366,9 +366,15 @@ struct CanvasPileGallery: View {
             HStack {
                 Text("堆叠 · \(nodes.count) 个成员").font(.system(size: 13, weight: .medium))
                 Spacer()
-                Button("展开堆叠") { requestDismiss(unstackAfterClose: true) }
+                Button { requestDismiss(unstackAfterClose: true) } label: {
+                    Text("展开堆叠").padding(.horizontal, 14).frame(height: 40)
+                        .background(CanvasSkin.chromeFill, in: Capsule()).contentShape(Capsule())
+                }
                     .accessibilityIdentifier("gallery-unstack")
-                Button { requestDismiss() } label: { Image(systemName: "xmark").frame(width: 28, height: 28) }
+                Button { requestDismiss() } label: {
+                    Image(systemName: "xmark").frame(width: 40, height: 40)
+                        .background(CanvasSkin.chromeFill, in: Circle()).contentShape(Circle())
+                }
                     .accessibilityIdentifier("gallery-close")
             }.foregroundColor(CanvasSkin.ink).buttonStyle(.plain).padding(22)
             Spacer()

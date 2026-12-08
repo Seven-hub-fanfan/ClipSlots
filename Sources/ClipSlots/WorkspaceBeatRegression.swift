@@ -10,6 +10,9 @@ func runWorkspaceBeatProbe(directory: URL, includeWelcomeCards: Bool = true, che
         @Published var reduceMotion = false
         var deferCommit = false
         let navigation = WorkspaceNavigationState()
+        let cinemapOwner = CinemapWorkspaceOwner()
+        let root: URL
+        init(root: URL) { self.root = root }
     }
     struct Fixture: View {
         @ObservedObject var state: Selection
@@ -22,7 +25,8 @@ func runWorkspaceBeatProbe(directory: URL, includeWelcomeCards: Bool = true, che
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
                 withTransaction(transaction) { state.mode = mode }
-            }), navigation: state.navigation, animationsEnabled: !state.reduceMotion)
+            }), navigation: state.navigation, cinemapOwner: state.cinemapOwner,
+                root: state.root, animationsEnabled: !state.reduceMotion)
             .padding(20).background(Color(white: 0.90))
         }
     }
@@ -34,7 +38,7 @@ func runWorkspaceBeatProbe(directory: URL, includeWelcomeCards: Bool = true, che
             elements($0 as AnyObject, depth: depth + 1)
         }
     }
-    let state = Selection()
+    let state = Selection(root: directory)
     let host = NSHostingView(rootView: Fixture(state: state))
     let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 284, height: 80),
                           styleMask: [.titled], backing: .buffered, defer: false)
@@ -62,21 +66,18 @@ func runWorkspaceBeatProbe(directory: URL, includeWelcomeCards: Bool = true, che
     ] as [String: Any] }
     try? JSONSerialization.data(withJSONObject: description, options: [.prettyPrinted, .sortedKeys])
         .write(to: directory.appendingPathComponent("workspace-models-ax.json"))
-    let models = nodes.first { ($0.accessibilityIdentifier?() ?? "") == "workspace-models" }
-    check(models != nil && models?.accessibilityLabel?() == "模型", "native top bar shows 模型")
+    check(!nodes.contains { ($0.accessibilityIdentifier?() ?? "") == "workspace-models" },
+          "model configuration no longer occupies a workspace tab")
     check(!nodes.contains { ($0.accessibilityLabel?() ?? "").contains("Beat") }, "native top bar removes Beat label")
-    check(models?.isAccessibilityEnabled?() == true, "models workspace is available")
-    _ = models?.accessibilityPerformPress?()
-    try? await Task.sleep(for: .milliseconds(80))
-    check(state.mode == .agent, "native models button opens the model workspace")
-    check(WorkspaceMode.agent.isSelectable, "model route is selectable")
+    check(!WorkspaceMode.agent.isSelectable, "legacy model route cannot be selected")
     state.mode = .canvas
     check(WorkspaceBrandResources.markURL.flatMap { NSImage(contentsOf: $0) } != nil,
           "original app-center artwork loads from bundled transparent resource")
     let edit = elements(window).first { ($0.accessibilityIdentifier?() ?? "") == "workspace-edit"
         || ($0.accessibilityRole?() == .button && $0.accessibilityLabel?() == "编辑") }
     let canvas = elements(window).first { ($0.accessibilityIdentifier?() ?? "") == "workspace-canvas" }
-    if let a = edit?.accessibilityFrame?(), let b = canvas?.accessibilityFrame?(), let c = models?.accessibilityFrame?() {
+    let cinemap = elements(window).first { ($0.accessibilityIdentifier?() ?? "") == "workspace-cinemap" }
+    if let a = edit?.accessibilityFrame?(), let b = canvas?.accessibilityFrame?(), let c = cinemap?.accessibilityFrame?() {
         check(abs(a.width-b.width)<0.5 && abs(b.width-c.width)<0.5
             && abs(a.midY-b.midY)<0.5 && abs(b.midY-c.midY)<0.5, "all three native segments have equal width and baseline")
     } else { check(false, "native segment frames available") }
@@ -536,6 +537,9 @@ func runWorkspaceArchRasterProbe(directory: URL, check: (Bool, String) -> Void) 
 @MainActor
 func runWorkspaceNavigationLoadingProbe(directory: URL, check: (Bool, String) -> Void) async {
     @MainActor final class Selection: ObservableObject {
+        let cinemapOwner = CinemapWorkspaceOwner()
+        let root: URL
+        init(root: URL) { self.root = root }
         @Published var mode = WorkspaceMode.edit
         let transition = WorkspaceTransition()
         var preparationAllowed = false
@@ -559,11 +563,12 @@ func runWorkspaceNavigationLoadingProbe(directory: URL, check: (Bool, String) ->
                 .modifier(WorkspaceLoadingOverlay(transition: state.transition,
                     navigation: WorkspaceNavigationBar(
                         selection: Binding(get: { state.mode }, set: { state.select($0) }),
-                        navigation: state.transition.navigation)
+                        navigation: state.transition.navigation, cinemapOwner: state.cinemapOwner,
+                        root: state.root)
                         .padding(.top, WorkspaceModeSwitcher.pinnedTopInset)))
         }
     }
-    let state = Selection()
+    let state = Selection(root: directory)
     let host = NSHostingView(rootView: Fixture(state: state))
     let window = NSWindow(contentRect: CGRect(x: 120, y: 120, width: 480, height: 360),
                           styleMask: [.titled], backing: .buffered, defer: false)
@@ -631,7 +636,7 @@ func runWorkspaceNavigationLoadingProbe(directory: URL, check: (Bool, String) ->
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         try? await Task.sleep(for: .milliseconds(160))
         let theme = dark ? "dark" : "light"
-        for mode in [WorkspaceMode.canvas, .agent, .edit] {
+        for mode in [WorkspaceMode.canvas, .cinemap, .edit] {
             state.preparationAllowed = false
             state.select(mode)
             try? await Task.sleep(for: .milliseconds(80))

@@ -1,0 +1,478 @@
+{
+ "style": "手绘动画（吉卜力式）海边小镇",
+ "film": "Kiki's Delivery Service (1989)，ShotDeck 剧照色板",
+ "locked": true,
+ "read": "2026-10-13",
+ "fitted": "2026-10-14T01:52:25.852Z",
+ "method": "screen-matched (scripts/style-houses/fit-film.mjs): per colour and renderer family, the input that makes the matching lit or shaded group of its pixels in the starter map's 5 fixed shots ≈ the ShotDeck swatch (seen), through light v2 (15:30), the film light balance and the finish. hex = objects; fam.ground / fam.foliage / fam.water. seen = the swatch; lit / shadow = lightest / darkest of its colour family in the still.",
+ "shots": [
+  "overview",
+  "town",
+  "closeup-wall",
+  "coast",
+  "closeup-forest"
+ ],
+ "light": {
+  "sunGain": [
+   1.012,
+   1.023,
+   0.741
+  ],
+  "skyGain": [
+   0.927,
+   0.936,
+   1.7
+  ],
+  "exposure": 1.3
+ },
+ "notes": [
+  "全部 hex 原样取自 ShotDeck 对应剧照的 15 色色块，未改动；索引见 sources.jsonl。",
+  "相比目标图偏暗偏灰（影片 1989 赛璐珞调色），GPT 贴图和引擎光照可整体提亮，但色相要落在色卡里。",
+  "沙：影片里无沙滩镜头，取向阳暖浅色（待换更贴的沙色）。天：影片天空偏青，目标图更蓝，可后续补一张蓝天剧照。",
+  "屋顶三色用于引擎随机染色；贴图本身画中性灰。"
+ ],
+ "colors": [
+  {
+   "key": "wall_a",
+   "name": "墙·灰泥浅",
+   "use": "墙面主色（奶油灰泥）",
+   "hex": "#f1e5a3",
+   "seen": "#d7d0bc",
+   "lit": "#d7d0bc",
+   "shadow": "#56665f",
+   "screen": {
+    "objects": {
+     "group": "lit",
+     "factor": 1.06,
+     "hex": "#d9d5ca",
+     "dE": 1.8,
+     "px": 3838
+    }
+   },
+   "source": {
+    "film": "Kiki's Delivery Service",
+    "shotdeck_id": "AWXGF1WI",
+    "note": "街巷 全景 01:05:45；同类 JNQYEEYU #CDCABB"
+   }
+  },
+  {
+   "key": "wall_b",
+   "name": "墙·灰泥暖",
+   "use": "墙面第二档 / 斑驳 / 墙脚",
+   "hex": "#c9b081",
+   "fam": {
+    "ground": "#bda779"
+   },
+   "seen": "#baa99b",
+   "lit": "#d7d0bc",
+   "shadow": "#6a575f",
+   "screen": {
+    "objects": {
+     "group": "lit",
+     "factor": 1.09,
+     "hex": "#cbbdb2",
+     "dE": 1.2,
+     "px": 1708
+    },
+    "ground": {
+     "group": "lit",
+     "factor": 1.03,
+     "hex": "#c2b09e",
+     "dE": 0.8,
+     "px": 116857
+    }
+   },
+   "source": {
+    "film": "Kiki's Delivery Service",
+    "shotdeck_id": "AWXGF1WI",
+    "note": "街巷 全景 01:05:45"
+   }
+  },
+  {
+   "key": "wood",
+   "name": "木构",
+   "use": "门窗框、檐下梁、阳台、栅栏",
+   "hex": "#6a574a",
+   "seen": "#84665e",
+   "lit": "#a48f89",
+   "shadow": "#725860",
+   "screen": {
+    "objects": {
+     "group": "lit",
+     "factor": 0.9,
+     "hex": "#785d54",
+     "dE": 0.3,
+     "px": 2722
+    }
+   },
+   "source": {
+    "film": "Kiki's Delivery Service",
+    "shotdeck_id": "ZPC2OSBB",
+    "note": "街 01:33:10；同类 W0YU7EK9 #675C4F"
+   }
+  },
+  {
+   "key": "roof_red",
+   "name": "屋顶·砖红",
+   "use": "屋顶轮换 1",
+   "hex": "#ab5f51",
+   "seen": "#b46560",
+   "lit": "#b46560",
+   "shadow": "#ac636a",
+   "screen": {
+    "objects": {
+     "group": "lit",
+     "factor": 1.02,
+     "hex": "#ba6a63",
+     "dE": 0.8,
+     "px": 1666
+    }
+   },
+   "source": {
+    "film": "Kiki's Delivery Service",
+    "shotdeck_id": "22L529XS",
+    "note": "小镇屋顶俯瞰 00:20:50"
+   }
+  },
+  {
+   "key": "roof_teal",
+   "name": "屋顶·青绿",
+   "use": "屋顶轮换 2",
+   "hex": "#6e8a7e",
+   "seen": "#6e8a7e",
+   "lit": "#bbcfc6",
+   "shadow": "#5e6e68",
+   "screen": {},
+   "source": {
+    "film": "Kiki's Delivery Service",
+    "shotdeck_id": "R9V8YPDY",
+    "note": "小镇俯瞰 00:14:22；同类 EFSN3ZL5 #569584"
+   }
+  },
+  {
+   "key": "roof_blue",
+   "name": "屋顶·灰蓝",
+   "use": "屋顶轮换 3",
+   "hex": "#516e72",
+   "seen": "#7b91a0",
+   "lit": "#7b91a0",
+   "shadow": "#1f2b32",
+   "screen": {
+    "objects": {
+     "group": "lit",
+     "factor": 0.89,
+     "hex": "#6b8696",
+     "dE": 1.1,
+     "px": 1332
+    }
+   },
+   "source": {
+    "film": "Kiki's Delivery Service",
+    "shotdeck_id": "0ISVFB0M",
+    "note": "小镇俯瞰 00:14:53；同类 EFSN3ZL5 #7A7D89"
+   }
+  },
+  {
+   "key": "stone",
+   "name": "石",
+   "use": "挡土墙、台阶、石堤、礁石",
+   "hex": "#918d69",
+   "fam": {
+    "ground": "#a8a080"
+   },
+   "seen": "#a69d8b",
+   "lit": "#a69d8b",
+   "shadow": "#33272c",
+   "screen": {
+    "objects": {
+     "group": "lit",
+     "factor": 1.01,
+     "hex": "#aaa28f",
+     "dE": 1.1,
+     "px": 23906
+    },
+    "ground": {
+     "group": "lit",
+     "factor": 1.01,
+     "hex": "#aaa18f",
+     "dE": 0.6,
+     "px": 74778
+    }
+   },
+   "source": {
+    "film": "Kiki's Delivery Service",
+    "shotdeck_id": "0ISVFB0M",
+    "note": "小镇俯瞰 00:14:53；同类 AREKOUR5 #9C8B7C"
+   }
+  },
+  {
+   "key": "grass_mid",
+   "name": "草·中",
+   "use": "山坡草地主色",
+   "hex": "#50a056",
+   "fam": {
+    "foliage": "#3b8743",
+    "ground": "#58b061"
+   },
+   "seen": "#50a056",
+   "lit": "#71b16f",
+   "shadow": "#3a7447",
+   "screen": {
+    "ground": {
+     "group": "lit",
+     "factor": 0.77,
+     "hex": "#437a46",
+     "dE": 0.9,
+     "px": 94201
+    },
+    "foliage": {
+     "group": "lit",
+     "factor": 0.86,
+     "hex": "#448a49",
+     "dE": 0.1,
+     "px": 108283
+    }
+   },
+   "source": {
+    "film": "Kiki's Delivery Service",
+    "shotdeck_id": "CIXC42ES",
+    "note": "山坡草地 00:01:10"
+   }
+  },
+  {
+   "key": "grass_light",
+   "name": "草·亮",
+   "use": "向阳草地、路边草",
+   "hex": "#9aaf77",
+   "fam": {
+    "foliage": "#a0b176",
+    "ground": "#9db06b"
+   },
+   "seen": "#9aaf77",
+   "lit": "#bace95",
+   "shadow": "#808f5c",
+   "screen": {
+    "ground": {
+     "group": "lit",
+     "factor": 0.95,
+     "hex": "#94ab6e",
+     "dE": 0.5,
+     "px": 165734
+    },
+    "foliage": {
+     "group": "lit",
+     "factor": 1,
+     "hex": "#9bb079",
+     "dE": 0.4,
+     "px": 21463
+    }
+   },
+   "source": {
+    "film": "Kiki's Delivery Service",
+    "shotdeck_id": "CIXC42ES",
+    "note": "山坡草地 00:01:10；同类 NTNEOSYA #929641"
+   }
+  },
+  {
+   "key": "leaf_dark",
+   "name": "树叶·深",
+   "use": "树冠暗层、松针",
+   "hex": "#13643b",
+   "fam": {
+    "foliage": "#20513a"
+   },
+   "seen": "#215139",
+   "lit": "#3a7447",
+   "shadow": "#215139",
+   "screen": {
+    "objects": {
+     "group": "lit",
+     "factor": 1.1,
+     "hex": "#2e573d",
+     "dE": 1,
+     "px": 1323
+    },
+    "foliage": {
+     "group": "shade",
+     "factor": 1,
+     "hex": "#205039",
+     "dE": 0.2,
+     "px": 137470
+    }
+   },
+   "source": {
+    "film": "Kiki's Delivery Service",
+    "shotdeck_id": "CIXC42ES",
+    "note": "山坡树林 00:01:10；同类 0ISVFB0M #21513F"
+   }
+  },
+  {
+   "key": "leaf_mid",
+   "name": "树叶·中",
+   "use": "树冠主色",
+   "hex": "#3cad6b",
+   "seen": "#327a5d",
+   "lit": "#79af8a",
+   "shadow": "#175c49",
+   "screen": {
+    "objects": {
+     "group": "lit",
+     "factor": 1.01,
+     "hex": "#387e60",
+     "dE": 1.2,
+     "px": 6329
+    }
+   },
+   "source": {
+    "film": "Kiki's Delivery Service",
+    "shotdeck_id": "Z4H8DQV9",
+    "note": "山坡树林 00:01:24"
+   }
+  },
+  {
+   "key": "trunk",
+   "name": "树干",
+   "use": "树干、主枝",
+   "hex": "#504937",
+   "fam": {
+    "foliage": "#7b5f4c"
+   },
+   "seen": "#695a46",
+   "lit": "#b2a47f",
+   "shadow": "#695a46",
+   "screen": {
+    "objects": {
+     "group": "lit",
+     "factor": 0.85,
+     "hex": "#574e3b",
+     "dE": 0.5,
+     "px": 2732
+    },
+    "foliage": {
+     "group": "lit",
+     "factor": 1,
+     "hex": "#695946",
+     "dE": 0.2,
+     "px": 7593
+    }
+   },
+   "source": {
+    "film": "Kiki's Delivery Service",
+    "shotdeck_id": "X4YZPGOP",
+    "note": "山坡草地 00:00:21；同类 NTNEOSYA #6A6440"
+   }
+  },
+  {
+   "key": "sand",
+   "name": "沙",
+   "use": "沙滩（影片无沙滩镜头，取向阳暖浅色，待换）",
+   "hex": "#edd9aa",
+   "fam": {
+    "ground": "#ecd891"
+   },
+   "seen": "#edd9aa",
+   "lit": "#edd9aa",
+   "shadow": "#695a46",
+   "screen": {
+    "ground": {
+     "group": "lit",
+     "factor": 1,
+     "hex": "#efdbaa",
+     "dE": 0.6,
+     "px": 17838
+    }
+   },
+   "source": {
+    "film": "Kiki's Delivery Service",
+    "shotdeck_id": "X4YZPGOP",
+    "note": "山坡草地 00:00:21"
+   }
+  },
+  {
+   "key": "sea_near",
+   "name": "海·近",
+   "use": "近处海面",
+   "hex": "#1b85a4",
+   "fam": {
+    "water": "#0c8499"
+   },
+   "seen": "#1b85a4",
+   "lit": "#1b85a4",
+   "shadow": "#1b85a4",
+   "screen": {
+    "water": {
+     "group": "shade",
+     "factor": 0.95,
+     "hex": "#387f9e",
+     "dE": 1.9,
+     "px": 18911
+    }
+   },
+   "source": {
+    "film": "Kiki's Delivery Service",
+    "shotdeck_id": "9XDMF29R",
+    "note": "海 01:11:45；同类 GG44FWPB #15A2B8"
+   }
+  },
+  {
+   "key": "sea_far",
+   "name": "海·远",
+   "use": "远处海面、浅水",
+   "hex": "#7dafb5",
+   "seen": "#7dafb5",
+   "lit": "#7dafb5",
+   "shadow": "#7dafb5",
+   "screen": {},
+   "source": {
+    "film": "Kiki's Delivery Service",
+    "shotdeck_id": "9XDMF29R",
+    "note": "海 01:11:45；同类 GG44FWPB #79ABB0"
+   }
+  },
+  {
+   "key": "sky",
+   "name": "天",
+   "use": "天空主色（顶部）",
+   "hex": "#3e9aac",
+   "seen": "#3e9aac",
+   "lit": "#3e9aac",
+   "shadow": "#3e9aac",
+   "screen": {},
+   "source": {
+    "film": "Kiki's Delivery Service",
+    "shotdeck_id": "U2L3ZIN1",
+    "note": "山坡 蓝天 01:23:56"
+   }
+  },
+  {
+   "key": "shadow",
+   "name": "阴影",
+   "use": "阴影染色（蓝紫灰，叠乘用）",
+   "hex": "#5b586f",
+   "seen": "#5b586f",
+   "lit": "#5b586f",
+   "shadow": "#5b586f",
+   "screen": {},
+   "source": {
+    "film": "Kiki's Delivery Service",
+    "shotdeck_id": "22L529XS",
+    "note": "小镇屋顶俯瞰 00:20:50"
+   }
+  },
+  {
+   "key": "sun",
+   "name": "暖阳光",
+   "use": "主光色、亮面染色",
+   "hex": "#e3c8b5",
+   "seen": "#e3c8b5",
+   "lit": "#e3c8b5",
+   "shadow": "#e3c8b5",
+   "screen": {},
+   "source": {
+    "film": "Kiki's Delivery Service",
+    "shotdeck_id": "FJFN5V6C",
+    "note": "草地 00:00:39"
+   }
+  }
+ ]
+}

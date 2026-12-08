@@ -1,6 +1,11 @@
 import SwiftUI
 import ClipSlotsKit
 
+private func baTaskSource(_ id: String) -> String {
+    if let model = ByteArtistModelSelection(id: id) { return "BA 模型：\(model.modelID) · \(model.modeTitle)" }
+    return "BA 工作流：\(id)"
+}
+
 /// 生成操作保持屏幕字号；提示词编辑和媒体预览可以同时进行。
 struct CanvasNodeComposer<Controls: View>: View {
     private typealias TapSkin = CanvasSkin
@@ -14,6 +19,7 @@ struct CanvasNodeComposer<Controls: View>: View {
     let referenceMedia: [String: SlotContent.SlotAttachment]
     let inputAttachments: [SlotContent.SlotAttachment]
     let slotImageCounts: [String: Int]
+    var upstreamPromptIDs: Set<String> = []
     let onReference: (CanvasNode) -> Void
     let onInputPreview: (SlotContent.SlotAttachment) -> Void
     let onBegin: () -> Void
@@ -23,13 +29,43 @@ struct CanvasNodeComposer<Controls: View>: View {
     let onManageInputs: () -> Void
     let onRecover: (() -> Void)?
     var onRestart: (() -> Void)? = nil
+    var cinemaGuideSize: CGSize = .init(width: 760, height: 650)
+    var cinemaGuideExpanded = false
+    var cinemaTools: [CanvasFilmTool] = []
+    var onToggleCinemaGuide: () -> Void = {}
+    var onApplyCinemaOptics: ((CanvasCinemaOptics) -> Void)? = nil
+    var onApplyFilmPreset: (CanvasFilmTool, CanvasFilmPreset?) -> Bool = { _, _ in false }
     @ViewBuilder let controls: () -> Controls
     @State private var draft = ""
     @State private var showingError = false
+    @State private var filmTool: CanvasFilmTool?
     @AppStorage(AppInterfaceLanguage.preferenceKey) private var languageRaw = AppInterfaceLanguage.chinese.rawValue
     private var language: AppInterfaceLanguage { AppInterfaceLanguage.resolve(languageRaw) }
 
     var body: some View {
+        VStack(spacing: 0) {
+            if cinemaGuideExpanded, !cinemaTools.isEmpty {
+                CanvasCinemaGuideRibbon(node: node, tools: cinemaTools, onOpen: { filmTool = $0 }) { tool in
+                    if tool == .camera { onApplyCinemaOptics?(.init()) }
+                    else { _ = onApplyFilmPreset(tool, nil) }
+                }
+                    .transition(.identity)
+            }
+            editor
+        }
+        .foregroundColor(TapSkin.chromeInk)
+        .background(TapSkin.cardEmptyFill, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(TapSkin.border, lineWidth: 1)
+            .allowsHitTesting(false))
+        .filmDirectionSheet(tool: $filmTool, node: node, size: cinemaGuideSize,
+                            sourceImages: inputAttachments + referenceNodes.compactMap { referenceMedia[$0.id] },
+                            applyOptics: { onApplyCinemaOptics?($0) },
+                            applyPreset: onApplyFilmPreset)
+        .onAppear { draft = text }
+        .onChange(of: text) { if !editing { draft = $0 } }
+    }
+
+    private var editor: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Button(action: onInputs) {
@@ -71,7 +107,11 @@ struct CanvasNodeComposer<Controls: View>: View {
                                         }
                                         if reference.kind == .slot {
                                             let count = slotImageCounts[reference.id] ?? 0
-                                            AppLocalizedText(count > 0 ? "槽位 · %ld 图" : "槽位", count)
+                                            let includesText = upstreamPromptIDs.contains(reference.id)
+                                            AppLocalizedText(
+                                                includesText ? (count > 0 ? "文本 · %ld 图" : "文本")
+                                                    : (count > 0 ? "槽位 · %ld 图" : "槽位"), count)
+                                                .lineLimit(1)
                                                 .padding(.trailing, 8)
                                         }
                                     }
@@ -129,10 +169,10 @@ struct CanvasNodeComposer<Controls: View>: View {
                                 Button(localized: "复制诊断信息") {
                                     NSPasteboard.general.clearContents()
                                     let source = node.generationTask?.context.provider == .byteartist
-                                        ? "BA 工作流：" + (node.generationTask?.capabilityID ?? node.byteArtist.workflowID)
+                                        ? baTaskSource(node.generationTask?.capabilityID ?? node.byteArtist.workflowID)
                                         : "Crate 模型：" + node.model
                                     let diagnostic = node.generationDiagnostic
-                                    NSPasteboard.general.setString("ClipSlots \(AppVersion.current)\n\(source)\n任务：\(node.taskId ?? "未提交")\n阶段：\(diagnostic?.stage ?? "")\n远端状态：\(diagnostic?.rawStatus ?? "")\nrequest_id：\(diagnostic?.requestID ?? "")\nlog_id：\(diagnostic?.logID ?? "")\n\(reason)", forType: .string)
+                                    NSPasteboard.general.setString("ClipFlow \(AppVersion.current)\n\(source)\n任务：\(node.taskId ?? "未提交")\n阶段：\(diagnostic?.stage ?? "")\n远端状态：\(diagnostic?.rawStatus ?? "")\nrequest_id：\(diagnostic?.requestID ?? "")\nlog_id：\(diagnostic?.logID ?? "")\n\(reason)", forType: .string)
                                 }
                             }.padding(16).frame(width: 360)
                         }
@@ -151,6 +191,9 @@ struct CanvasNodeComposer<Controls: View>: View {
                         .buttonStyle(.plain).font(.system(size: 11))
                         .localizedHelp("使用当前参数提交新任务")
                 }
+                if !cinemaTools.isEmpty {
+                    CanvasCinemaGuideTrigger(expanded: cinemaGuideExpanded, action: onToggleCinemaGuide)
+                }
             }
             CanvasPromptEditor(text: $draft, font: .systemFont(ofSize: 13),
                                onCommit: { onCommit(draft) },
@@ -164,16 +207,27 @@ struct CanvasNodeComposer<Controls: View>: View {
             controls()
         }
         .padding(16)
-        .foregroundColor(TapSkin.chromeInk)
-        .background(TapSkin.cardEmptyFill)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(TapSkin.border, lineWidth: 1))
-        .onAppear { draft = text }
-        .onChange(of: text) { if !editing { draft = $0 } }
     }
 }
 
 extension CanvasWorkspaceView {
+    var cinemaCameraPanelSize: CGSize {
+        CGSize(width: min(1020, max(340, canvasContentViewport.width - 24)),
+               height: min(720, max(400, viewSize.height - 58)))
+    }
+
+    private func isCinemaGuideExpanded(for node: CanvasNode) -> Bool {
+        node.supportsCinemaGuidance && node.filmGuideCollapsed != true
+    }
+
+    func filmTools(for node: CanvasNode) -> [CanvasFilmTool] {
+        let schema = node.modelProfileID.flatMap { id in
+            ModelWorkspaceStore.shared.document.profiles.first(where: { $0.id == id })?.cliInputSchema
+        }
+        let supportsCamera = schema?.objectValue?["properties"]?.objectValue?["cameraControl"]?.boolValue == true
+        return node.cinemaTools(imageCameraSupported: supportsCamera)
+    }
+
     func videoInputSummary(_ node: CanvasNode, rendering: Bool = false) -> (title: String, detail: String)? {
         guard node.kind == .video else { return nil }
         let inputs = rendering ? renderPlan(for: node).edgeInputs : resolveEdgeInputs(for: node)
@@ -222,27 +276,47 @@ extension CanvasWorkspaceView {
         let hidden = canvas.piledMemberIDs
         return canvas.nodes.filter {
             !hidden.contains($0.id) && (editingNodeId == $0.id || draggingIds.contains($0.id) ||
+                pileLanding?.starts[$0.id] != nil ||
                 CanvasInteractionGeometry.isVisible(screenFrame(of: $0),
                                                     viewport: CGRect(origin: .zero, size: viewSize)))
         }
     }
 
+    var composerNode: CanvasNode? {
+        if let selected = canvas.soleSelectedNode { return selected }
+        guard let edge = canvas.edges.first(where: { $0.id == canvas.selectedEdgeId }),
+              let source = canvas.node(id: edge.fromNodeId), let target = canvas.node(id: edge.toNodeId),
+              CanvasEdgeGraph.acceptsTextPrompt(from: source, to: target, role: edge.role) else { return nil }
+        return target
+    }
+
     var composerFrame: CGRect? {
-        guard let node = canvas.soleSelectedNode, node.kind != .slot, !node.isMediaSource,
+        guard let node = composerNode, !node.isMediaSource,
+              !node.kind.isRetired, node.kind.cardForm != .tool || node.hasToolComposer,
               addMenu == nil, linkDrag == nil, draggingNodeId == nil, inputFilesNodeId == nil else { return nil }
-        let height = node.kind == .text ? textComposerHeight : 204
-        let size = CGSize(width: min(max(640, min(900, screenFrame(of: node).width + 48)), canvasContentViewport.width), height: height)
+        let audioReferences = node.hasToolComposer && (!canvas.incomingEdges(of: node.id).isEmpty || !node.inputAttachmentIds.isEmpty)
+        let audioHeight = audioComposerExpanded ? min(600, max(218, canvasContentViewport.height * 0.88))
+            : (audioReferences ? 244.0 : 218.0)
+        let baseHeight = [.text, .slot].contains(node.kind) ? textComposerHeight
+            : node.hasToolComposer ? audioHeight : 204
+        let height = baseHeight + (isCinemaGuideExpanded(for: node) ? CanvasCinemaGuideRibbon.height : 0)
+        let width = node.hasToolComposer ? (audioComposerExpanded ? 800.0 : 762.0)
+            : max(640, min(900, screenFrame(of: node).width + 48))
+        let size = CGSize(width: min(width, canvasContentViewport.width), height: height)
         return CGRect(origin: CanvasInteractionGeometry.panelOrigin(node: screenFrame(of: node),
                        panel: size, viewport: canvasContentViewport), size: size)
     }
 
     @ViewBuilder var composerOverlay: some View {
-        let presentation = canvas.soleSelectedNode.flatMap { node in
+        let presentation = composerNode.flatMap { node in
             composerFrame.map { CanvasFloatingSnapshot(project: canvas.activeProjectId, node: node, frame: $0) }
         }
         CanvasFloatingRetainer(item: presentation, bottom: true) { snapshot in
             let node = snapshot.node, frame = snapshot.frame
-            let isComposing = node.kind == .text ? composingNodeId == node.id : editingNodeId == node.id
+            let usesTextComposer = [.text, .slot].contains(node.kind)
+            let isComposing = usesTextComposer ? composingNodeId == node.id : editingNodeId == node.id
+            let guideExpanded = isCinemaGuideExpanded(for: node)
+            let tools = filmTools(for: node)
             let edges = canvas.incomingEdges(of: node.id).filter { $0.fromNodeId != node.generationSourceID }
             let references = edges.compactMap { canvas.node(id: $0.fromNodeId) }
             CanvasRenderBoundary(key: .init(
@@ -252,16 +326,15 @@ extension CanvasWorkspaceView {
                 currentContentId: node.groupId == store.currentSpecialSlotId ? store.slots[node.slot]?.contentId : nil,
                 path: videoInputSummary(node, rendering: true)?.detail ?? "",
                 referenceNodes: references, referenceEdges: edges,
-                referenceContentRevisions: references.map { contentSnapshots.entry($0)?.revision ?? 0 }
+                referenceContentRevisions: references.map { contentSnapshots.entry($0)?.revision ?? 0 },
+                cinemaGuideSize: node.supportsCinemaGuidance ? cinemaCameraPanelSize : nil,
+                cinemaGuideExpanded: guideExpanded
             )) {
                 // 沿用主卡片的媒体选择与缩略图缓存；上游身份变化才重读内容。
                 let media = Dictionary(references.compactMap { reference in
                     reference.kind == .text ? nil : renderMedia(of: reference).map { (reference.id, $0) }
                 }, uniquingKeysWith: { first, _ in first })
-                let slotCounts = Dictionary(references.filter { $0.kind == .slot }.map {
-                    ($0.id, Set(renderImagePaths(for: $0, all: true)).count)
-                }, uniquingKeysWith: { first, _ in first })
-                if node.kind == .text {
+                if usesTextComposer {
                     CanvasTextComposer(document: store.canvasTextDocument(groupID: node.groupId, slot: node.slot,
                         renderContent: contentSnapshots.entry(node)?.content, rendering: true),
                         node: node, editing: isComposing,
@@ -274,17 +347,41 @@ extension CanvasWorkspaceView {
                         },
                         onStop: { canvas.stopGeneration(node) },
                         onHeightChange: { textComposerHeight = $0 },
-                        onModelSelection: { id in canvas.updateNode(id: node.id) { $0.modelProfileID = id }; canvas.flushSave() })
+                        onModelSelection: { id in
+                            if node.kind == .slot {
+                                canvas.updateNode(id: node.id) { $0.slotTextModelProfileID = id }
+                            } else {
+                                canvas.updateNode(id: node.id) { $0.modelProfileID = id }
+                            }
+                            canvas.flushSave()
+                        })
+                } else if node.hasToolComposer {
+                    CanvasToolComposer(
+                        session: CanvasToolWindows.shared.session(node: node, canvas: canvas, store: store,
+                            attachments: renderAttachments(for: node)),
+                        canvas: canvas, references: references, window: inputRouter.anchorView?.window,
+                        onUpload: { addInputFiles(node) },
+                        onPickReference: { beginAudioReferencePick(node) },
+                        onShowInputs: { openInputFiles(node) },
+                        height: frame.height,
+                        pickingReference: audioReferenceTarget == node.id, expanded: $audioComposerExpanded)
+                        .frame(height: frame.height)
                 } else {
+                let plan = renderPlan(for: node)
+                let inputBindings = plan.effectiveBindings(targetNodeID: node.id)
+                let slotCounts = inputBindings.reduce(into: [String: Int]()) { result, binding in
+                    if binding.path != nil { result[binding.sourceNodeID, default: 0] += 1 }
+                }
                 CanvasNodeComposer(node: node, text: renderText(for: node),
                                editing: isComposing,
-                               inputCount: CanvasEdgeInputs.imageReferences(edgeInputs: renderPlan(for: node).edgeInputs,
+                               inputCount: CanvasEdgeInputs.imageReferences(edgeInputs: plan.edgeInputs,
                                                                            slotImages: renderImagePaths(for: node)).count,
                                inputSummary: videoInputSummary(node, rendering: true)?.title,
                                inputDetail: videoInputSummary(node, rendering: true)?.detail ?? "",
                                referenceNodes: references, referenceMedia: media,
                                inputAttachments: renderInputAttachments(for: node),
                                slotImageCounts: slotCounts,
+                               upstreamPromptIDs: Set(plan.fragments.map(\.sourceNodeID)),
                                onReference: { reference in
                                    endInlineEditing()
                                    canvas.select(id: reference.id, additive: false)
@@ -314,7 +411,21 @@ extension CanvasWorkspaceView {
                                onRestart: {
                                    inputRouter.anchorView?.window?.makeFirstResponder(nil)
                                    if let latest = canvas.node(id: node.id) { generateAdjacentResults(latest) }
-                               }) {
+                               },
+                               cinemaGuideSize: cinemaCameraPanelSize,
+                               cinemaGuideExpanded: guideExpanded,
+                               cinemaTools: tools,
+                               onToggleCinemaGuide: {
+                                   canvas.setFilmGuideCollapsed(id: node.id, createdAt: node.createdAt,
+                                                                collapsed: guideExpanded)
+                               },
+                               onApplyCinemaOptics: tools.contains(.camera) ? { settings in
+                                   canvas.updateCinemaOptics(id: node.id, createdAt: node.createdAt, settings: settings)
+                               } : nil,
+                               onApplyFilmPreset: { tool, preset in
+                                   canvas.setFilmPreset(id: node.id, createdAt: node.createdAt, tool: tool, preset: preset)
+                               }
+                ) {
                     nodeActions(node)
                 }
                 }
@@ -338,7 +449,8 @@ extension CanvasWorkspaceView {
                             onRun: {
                                 inputRouter.anchorView?.window?.makeFirstResponder(nil)
                                 if let latest = canvas.node(id: node.id) {
-                                    generateAdjacentResults(latest)
+                                    if latest.needsGenerationRecovery { _ = recoverGeneration(latest) }
+                                    else { generateAdjacentResults(latest) }
                                 }
                             },
                             onSpawnDownstream: { spawnDownstream(from: node) },

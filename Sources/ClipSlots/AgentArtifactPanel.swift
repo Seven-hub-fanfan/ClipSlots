@@ -91,55 +91,55 @@ public struct AgentArtifactPanel: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(record.title).font(.system(size: 13, weight: .semibold))
-                    Text("\(record.key.path) · 修订 \(record.revision)")
+                    AppLocalizedText("%@ · 修订 %@", localizedArguments: { language in [String(describing: (record.key.path)), String(describing: (record.revision))] })
                         .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 Spacer()
                 if record.kind == .html, !showSource, presentationPolicy.allowExpanded {
-                    Button(expanded ? "收起" : "展开") {
+                    Button(localizedContent: { language in expanded ? AppInterfaceStrings.text("收起", language: language) : AppInterfaceStrings.text("展开", language: language) }) {
                         expanded.toggle(); expansionDismissed = true
                     }.accessibilityIdentifier("agent-artifact-expand")
                 }
-                Button("关闭", action: onClose).accessibilityIdentifier("agent-artifact-close")
+                Button(localized: "关闭", action: onClose).accessibilityIdentifier("agent-artifact-close")
             }
-            Text("项目 / 画布：\(record.key.scope.projectID) / \(record.key.scope.canvasID)")
+            AppLocalizedText("项目 / 画布：%@ / %@", localizedArguments: { language in [String(describing: (record.key.scope.projectID)), String(describing: (record.key.scope.canvasID))] })
                 .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             resourceStatus
             if record.isDeleted {
-                Text("已从本地删除。").font(.caption).foregroundStyle(TapSkin.secondaryInk)
+                AppLocalizedText("已从本地删除。").font(.caption).foregroundStyle(TapSkin.secondaryInk)
             } else if let bytes = record.content {
                 if let revision = record.contentRevision, revision != record.revision {
-                    Text("显示修订 \(revision) 的缓存，最新内容待加载。")
+                    AppLocalizedText("显示修订 %@ 的缓存，最新内容待加载。", localizedArguments: { language in [String(describing: (revision))] })
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 contentPreview(bytes)
                 HStack {
-                    Button("导出…", action: export)
+                    Button(localized: "导出…", action: export)
                         .accessibilityIdentifier("agent-artifact-export")
-                    Button(record.text == nil ? "复制产物路径" : "复制正文", action: copy)
+                    Button(localizedContent: { language in record.text == nil ? AppInterfaceStrings.text("复制产物路径", language: language) : AppInterfaceStrings.text("复制正文", language: language) }, action: copy)
                         .accessibilityIdentifier("agent-artifact-copy")
                     AgentArtifactNativeShareButton(content: bytes, path: record.key.path) { notice = $0 }
                         .frame(width: 72, height: 24)
                         .accessibilityIdentifier("agent-artifact-share")
                     if record.kind == .html {
-                        Toggle("源码", isOn: $showSource).toggleStyle(.checkbox)
+                        Toggle(localized: "源码", isOn: $showSource).toggleStyle(.checkbox)
                     }
                     if let exportedURL {
-                        Button("在访达显示") {
+                        Button(localized: "在访达显示") {
                             NSWorkspace.shared.activateFileViewerSelecting([exportedURL])
                             notice = "已在访达显示导出文件。"
                         }
                     }
                 }
             } else {
-                Text("暂无正文。").foregroundStyle(.secondary)
-                Button("重新加载") { onAction(.retry(record.key)) }
+                AppLocalizedText("暂无正文。").foregroundStyle(.secondary)
+                Button(localized: "重新加载") { onAction(.retry(record.key)) }
             }
             if let pendingLink {
                 HStack {
                     Text(pendingLink.absoluteString).font(.caption).lineLimit(2).textSelection(.enabled)
-                    Button("打开链接") { onAction(.openExternalURL(pendingLink)); self.pendingLink = nil }
-                    Button("取消") { self.pendingLink = nil }
+                    Button(localized: "打开链接") { onAction(.openExternalURL(pendingLink)); self.pendingLink = nil }
+                    Button(localized: "取消") { self.pendingLink = nil }
                 }
             }
             if !record.isDeleted {
@@ -150,7 +150,7 @@ public struct AgentArtifactPanel: View {
                         }.disabled(!record.hasCurrentContent)
                     }
                     if allowsDelete {
-                        Button("删除本地产物") { onAction(.delete(record.key, revision: record.revision)) }
+                        Button(localized: "删除本地产物") { onAction(.delete(record.key, revision: record.revision)) }
                     }
                 }
             }
@@ -248,25 +248,25 @@ public struct AgentArtifactPanel: View {
     @ViewBuilder
     private var resourceStatus: some View {
         switch record.resourceState {
-        case .loading: HStack { ProgressView().controlSize(.small); Text("正在加载修订 \(record.revision)…").font(.caption) }
+        case .loading: HStack { ProgressView().controlSize(.small); AppLocalizedText("正在加载修订 %@…", localizedArguments: { language in [String(describing: (record.revision))] }).font(.caption) }
         case .error(let message):
             HStack {
                 Text(message).font(.caption).foregroundStyle(.red)
-                Button("重试") { onAction(.retry(record.key)) }
+                Button(localized: "重试") { onAction(.retry(record.key)) }
             }
         case .missing:
             HStack {
-                Text("最新正文待加载。").font(.caption).foregroundStyle(.secondary)
-                if record.content != nil { Button("加载") { onAction(.retry(record.key)) } }
+                AppLocalizedText("最新正文待加载。").font(.caption).foregroundStyle(.secondary)
+                if record.content != nil { Button(localized: "加载") { onAction(.retry(record.key)) } }
             }
-        case .ready: Text("已加载").font(.caption).foregroundStyle(.secondary)
+        case .ready: AppLocalizedText("已加载").font(.caption).foregroundStyle(.secondary)
         }
     }
 
     @ViewBuilder
     private func contentPreview(_ bytes: Data) -> some View {
         if bytes.count > 64 * 1024 * 1024 {
-            Text("产物过大，无法预览。").foregroundStyle(.red)
+            AppLocalizedText("产物过大，无法预览。").foregroundStyle(.red)
         } else if record.kind == .html, !showSource, let source = record.text {
             VStack(alignment: .leading, spacing: 4) {
                 if pageProjection != nil, !pageStateLoaded,
@@ -307,7 +307,7 @@ public struct AgentArtifactPanel: View {
                 if case .loading = previewState { ProgressView("正在载入预览…").controlSize(.small) }
                 if case .error(let message) = previewState {
                     Text(message).font(.caption).foregroundStyle(.red)
-                    Button("重新加载预览") { previewReload = UUID() }
+                    Button(localized: "重新加载预览") { previewReload = UUID() }
                 }
             }
             .task(id: pageIdentity) {
@@ -332,7 +332,7 @@ public struct AgentArtifactPanel: View {
             }.frame(minHeight: 160, idealHeight: 300)
                 .accessibilityIdentifier("agent-artifact-text-preview")
         } else {
-            Text("二进制文件 · \(bytes.count) 字节，可导出查看。")
+            AppLocalizedText("二进制文件 · %@ 字节，可导出查看。", localizedArguments: { language in [String(describing: (bytes.count))] })
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -353,7 +353,7 @@ public struct AgentArtifactPanel: View {
     private func export() {
         guard let content = record.content, content.count <= 64 * 1024 * 1024, !record.isDeleted else { return }
         let panel = NSSavePanel()
-        panel.title = "导出产物"
+        panel.title = AppInterfaceStrings.text("导出产物")
         panel.nameFieldStringValue = (record.key.path as NSString).lastPathComponent
         panel.canCreateDirectories = true
         let ext = (record.key.path as NSString).pathExtension

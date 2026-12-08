@@ -1,0 +1,106 @@
+import Foundation
+
+extension AppInterfaceStrings {
+    static let nativeEnglish: [String: String] = [
+        "无损压缩": "Lossless compression", "快速": "Fast", "标准": "Standard", "最小体积": "Smallest",
+        "正在高压缩…": "Compressing at maximum level…", "导出内容较大": "Large export",
+        "压缩前估算约 %.1f MB，实际包大小以导出结果为准。确认导出？":
+            "Estimated size before compression: %.1f MB. The final package size depends on the content. Export?",
+        "%@「%@」已存在": "%@ “%@” already exists", "ClipFlow 更新": "ClipFlow update",
+        "上传文件": "Upload files", "上传文件到槽位": "Upload files to slot", "下载失败": "Download failed",
+        "作为普通文件保存": "Save as a regular file", "使用此目录": "Use this directory",
+        "保存可用部分": "Save available files",
+        "写入失败，修改仍保留在内存中。请检查存储位置或磁盘空间后重试。":
+            "Saving failed. Your changes remain in memory. Check the storage location or disk space and try again.",
+        "删除槽位组？": "Delete slot group?", "前往下载": "Download", "前往下载页": "Open download page",
+        "包体积较大": "Large package", "卸载失败": "Uninstall failed", "发现新版本 %@": "New version %@ available",
+        "只能保存部分文件": "Only some files can be saved", "好的": "OK",
+        "完整文件保留在：%@\n%@": "The complete file is preserved at: %@\n%@",
+        "导出产物": "Export output", "导出文件未能保存到所选位置": "Could not save the export to the selected location",
+        "导出未完成": "Export incomplete",
+        "将删除槽位组「%@」及其全部槽位内容。此操作会移动到回收目录。":
+            "The group “%@” and all its slot content will be moved to the recovery directory.",
+        "将按 1 到 %@ 的顺序，粘贴「%@」中的 %@ 个非空槽位。":
+            "Paste the %@ slots in numerical order from “%@”, skipping empty slots (%@ nonempty).",
+        "将按连线依赖顺序执行生成，使用各节点当前的模型和参数。":
+            "Generate in connection dependency order using each node's current model and parameters.",
+        "将清空「%@」中的全部槽位内容。此操作不会删除槽位组本身。":
+            "Clear all slot content in “%@”. The group itself will remain.",
+        "已是最新版本": "Up to date", "开始保存": "Start saving", "开始粘贴": "Start pasting",
+        "当前剪贴板内容是文件夹 (%@)。\n你想如何处理？": "The clipboard contains a folder (%@).\nChoose how to handle it.",
+        "当前可用容量只能保存前 %@ 个文件，剩余 %@ 个文件无法保存。\n\n原因：当前页面的槽位组数量已达到上限（%@ 个）。":
+            "Capacity allows saving the first %@ files. The remaining %@ files cannot be saved.\n\nThis page has reached its limit of %@ groups.",
+        "当前文件夹包含 %@ 个可导入文件，但每个槽位组最多只能保存 %@ 个子槽位。是否仅导入排序后的前 %@ 个文件？":
+            "This folder contains %@ importable files, but a group can hold only %@ subslots. Import the first %@ sorted files?",
+        "当前槽位组已有连接。导入模板会替换现有连接，但不会修改槽位内容。":
+            "This group already has connections. Importing replaces them and keeps slot content.",
+        "当前版本 v%@ 已经是最新版，无需更新。": "Version v%@ is the latest version.",
+        "当前页面没有足够的可用槽位，请选择其他页面，或将内容拖到已有资产上合并。":
+            "This page has too few available slots. Choose another page or drop onto an existing asset to merge.",
+        "手动安装": "Install manually", "批量保存文件？": "Save files in a batch?",
+        "批量导入会清空当前槽位组下已有的子槽位内容。是否继续？":
+            "Batch import clears existing subslot content in this group. Continue?",
+        "批量导入文件...": "Import files in a batch…", "按序粘贴全部槽位？": "Paste all slots in order?",
+        "文件数量超过槽位上限": "File count exceeds slot limit",
+        "无法将 ClipFlow.app 移入废纸篓，已中止卸载，您的槽位数据与 Agent Skill 未被删除。请手动将 App 拖入废纸篓后重试。":
+            "ClipFlow.app could not be moved to Trash. Uninstallation stopped and your slot data and Agent skills are preserved. Move the app to Trash manually and retry.",
+        "是否覆盖当前槽位内容？": "Replace current slot content?", "替换当前连接？": "Replace current connections?",
+        "替换连接": "Replace connections", "未能保存到资产库": "Could not save to asset library",
+        "查看 GitHub Releases": "View GitHub Releases", "检查更新失败": "Update check failed",
+        "检测到文件夹": "Folder detected", "槽位 %@ 已有内容，继续保存会替换原内容。": "Slot %@ already contains content. Saving replaces it.",
+        "清空当前槽位组？": "Clear current group?", "清空槽位 %@？": "Clear slot %@?",
+        "清除当前槽位组所有连接？": "Clear all connections in this group?",
+        "确认导入前 %@ 个": "Import first %@ files", "确认导出": "Confirm export", "稍后再说": "Later",
+        "继续并覆盖": "Continue and replace", "编辑内容 · 槽位 %@": "Edit content · Slot %@",
+        "自动下载并安装": "Download and install", "自动安装失败": "Automatic installation failed",
+        "覆盖槽位 %@？": "Replace slot %@?", "设为缩略图": "Set as thumbnail",
+        "该操作会删除当前槽位中的内容。": "This action deletes content in the current slot.",
+        "跳过": "Skip", "输入文本": "Enter text", "运行「%@」中的全部节点？": "Run all nodes in “%@”?",
+        "运行全部": "Run all", "返回继续编辑": "Back to editing",
+        "这只会清除连接关系，不会删除槽位内容。": "This clears connections and keeps slot content.",
+        "追加新建": "Add as new",
+        "选择处理方式：追加新建（名称后加 -导入）、覆盖同名内容，或跳过。":
+            "Add as new (with an import suffix), replace content with the same name, or skip.",
+        "选择槽位 %@ 的缩略图": "Choose thumbnail for slot %@",
+        "附件将达到 %@ 项": "Attachment count will reach %@", "页面空间不足": "Insufficient page capacity",
+        "项目删除未完成，需要恢复数据": "Project deletion incomplete; data recovery required",
+        "选择": "Choose", "选择槽位组": "Choose group", "当前槽位组": "Current group", "无法导入": "Could not import",
+        "尚未选择": "Nothing selected", "矩形": "Rectangle", "圆形": "Ellipse", "箭头": "Arrow", "画笔": "Pen", "马赛克": "Mosaic",
+        "已选目录": "Selected directories", "全部目录（只读）": "All directories (read only)",
+        "仅访问你明确选择的目录。": "Access only directories you explicitly choose.",
+        "可读取全部系统允许的目录，新增全盘授权只允许读取。": "Read all directories allowed by the system. Full-disk authorization grants read access only.",
+        "读写系统允许的目录；操作是否执行由审批模式决定。": "Read and write directories allowed by the system. The approval mode controls execution.",
+        "识别文件 / 应用": "Inspect file / app", "分析 JavaScript / Electron": "Analyze JavaScript / Electron",
+        "等待提交": "Waiting to submit", "正在提交": "Submitting", "已跳过": "Skipped", "已停止": "Stopped",
+        "提交待核对": "Submission needs review", "产物已保留": "Output preserved",
+        "正文 / Prompt": "Text / Prompt", "文本优化指令": "Text optimization instructions",
+        "时长（秒）": "Duration (seconds)", "视频素材": "Video reference",
+        "输入文字…": "Enter text…", "告诉 AI 如何修改这段内容…": "Tell AI how to edit this text…",
+        "输入需要配音的文字…": "Enter text for voiceover…", "歌词（可选）": "Lyrics (optional)", "输入歌词…": "Enter lyrics…",
+        "节点已更新，草稿已保留": "Node updated; draft preserved", "修改待保存": "Unsaved changes", "已同步到节点": "Synced to node",
+        "替换音频": "Replace audio", "导入音频": "Import audio",
+        "正在更新…": "Updating…", "正在安装应用…": "Installing app…",
+        "安装应用": "Install app", "添加技能": "Add Skill", "编辑技能": "Edit Skill",
+        "搜索应用": "Search apps", "搜索技能": "Search skills", "没有匹配结果": "No matching results",
+        "尚未添加应用": "No apps added", "尚未添加技能": "No skills added",
+        "正在读取配置…": "Loading settings…", "你的创作需求": "Your creative requirements", "补充要求（选填）": "Additional requirements (optional)",
+        "正在读取…": "Loading…", "点击退回到这一步之后": "Undo to just after this step", "点击重做到这一步": "Redo to this step",
+        "添加本地目录": "Add local directory", "重新定位工作目录": "Locate working directory",
+        "Agent 会话尚未保存": "Agent conversation not saved", "画布尚未保存": "Canvas not saved",
+        "音频场景": "Audio scene", "声音": "Voice", "音频素材": "Audio references",
+        "片段": "Clips", "输出": "Output", "帧率": "Frame rate",
+        "源起点 / 秒": "Source start / seconds", "源终点 / 秒": "Source end / seconds", "时间线起点": "Timeline start",
+        "创作你的声音": "Create your sound", "导入音频，或在下方描述音乐与音效": "Import audio, or describe music and sound effects below",
+        "添加视频与音频片段": "Add video and audio clips", "片段会显示在下方时间线中": "Clips appear in the timeline below",
+        "描述音效、环境和声音变化…": "Describe sound effects, ambience and changes…",
+        "描述音乐的情绪、风格和乐器…": "Describe the mood, style and instruments…",
+        "音频使用说明": "Audio guide", "剪辑时间线使用说明": "Timeline guide",
+        "导入音乐 / 音效；文字转语音使用 macOS 本机声音": "Import music and sound effects. Text-to-speech uses local macOS voices",
+        "选择片段后裁剪、分割或调整顺序；合并回画布可继续引用": "Select clips to trim, split or reorder them. Merge into the canvas to continue referencing",
+        "进行中": "In progress", "结果未知": "Result unknown", "刚刚": "Just now", "%ld 分钟前": "%ld minutes ago",
+        "填入槽位": "Fill slot", "复制结构": "Duplicate structure", "展开节点": "Expand nodes",
+        "清空画布": "Clear canvas", "移动节点": "Move node", "编辑入参文件": "Edit input files",
+        "调整出图参数": "Adjust generation parameters", "调整堆叠": "Adjust stack", "调整字体": "Adjust font",
+        "调整编组": "Adjust group", "调整连线用途": "Change connection purpose", "连接节点": "Connect nodes"
+    ]
+}

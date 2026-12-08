@@ -57,13 +57,14 @@ public struct SlotContent: Codable {
     /// Register a file body for the same atomic, owned-copy ingestion used by
     /// uploads. This only prepares metadata; file validation and byte copying
     /// happen on the storage writer. Callers handle directory references first.
-    public mutating func manageBodyFile(_ url: URL) {
+    public mutating func manageBodyFile(_ url: URL, originalName: String? = nil) {
         guard url.isFileURL else { return }
         let key = url.absoluteString
         guard managedBodyFiles?[key] == nil else { return }
         var files = managedBodyFiles ?? [:]
-        files[key] = .init(name: url.lastPathComponent,
-                          type: Self.imageFileExtensions.contains(url.pathExtension.lowercased()) ? .image : .file,
+        let name = originalName.map { ($0 as NSString).lastPathComponent } ?? url.lastPathComponent
+        files[key] = .init(name: name,
+                          type: Self.imageFileExtensions.contains((name as NSString).pathExtension.lowercased()) ? .image : .file,
                           path: url.path)
         managedBodyFiles = files
     }

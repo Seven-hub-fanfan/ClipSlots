@@ -235,18 +235,21 @@ final class HeaderMascotLampPlayer {
         layer.magnificationFilter = .nearest;layer.minificationFilter = .nearest
     }
     func stop() {
+        guard isPlaying else { return }
         CATransaction.begin();CATransaction.setDisableActions(true)
         layer.removeAllAnimations();layer.contents=nil;layer.isHidden=true;playingKey=nil
         CATransaction.commit()
     }
     func play(_ atlas:HeaderMascotLampAtlas,in bounds:CGRect,scale:CGFloat,timeMS:Double) {
         guard atlas.ready,let key=atlas.key else { stop();return }
-        CATransaction.begin();CATransaction.setDisableActions(true)
-        layer.contentsScale=scale
-        layer.frame=CGRect(x:atlas.rect.minX/CGFloat(key.side)*bounds.width,
+        let frame=CGRect(x:atlas.rect.minX/CGFloat(key.side)*bounds.width,
             y:atlas.rect.minY/CGFloat(key.side)*bounds.height,
             width:atlas.rect.width/CGFloat(key.side)*bounds.width,
             height:atlas.rect.height/CGFloat(key.side)*bounds.height)
+        guard key != playingKey || layer.contentsScale != scale || layer.frame != frame else { return }
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        layer.contentsScale=scale
+        layer.frame=frame
         layer.isHidden=false
         if playingKey != key {
             let order=(0...96).map { $0<=48 ? $0 : 96-$0 }

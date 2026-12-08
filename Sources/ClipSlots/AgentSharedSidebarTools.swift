@@ -67,8 +67,8 @@ final class AgentSharedSidebarTools: AgentToolExecuting, AgentCLICommandAuthoriz
                                                          reader: Self.readers.contains(call.name)) {
                 let decision = SidebarToolDecision()
                 let request = AgentInteraction(kind: .commandApproval, params: [
-                    "command": .string(call.name), "reason": "修改槽位库",
-                    "title": .string("槽位库 · \(call.name)"),
+                    "command": .string(call.name), "reason": "修改资产库",
+                    "title": .string("资产库 · \(call.name)"),
                     "preview": .string(String(call.argumentsJSON.prefix(400))),
                     "item": ["command": .string(call.name), "arguments": input],
                     "availableDecisions": ["accept", "decline"]

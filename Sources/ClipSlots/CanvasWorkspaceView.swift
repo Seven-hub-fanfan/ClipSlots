@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import ClipSlotsKit
 
 /// 无限画布工作区（v2.11.8 · 版本 C2 极简浮动）。
@@ -27,18 +28,40 @@ struct CanvasWorkspaceView: View {
     @ObservedObject var modelCatalog = CrateModelCatalogStore.shared
     var entryPrepared = false
     var isWorkspaceTransitioning: () -> Bool = { false }
+    var onConnectBlankFolder: (String) -> Void = { _ in }
+    var onSendBlankPrompt: (String, String) -> Void = { _, _ in }
+    var onStageHomePrompt: (String, String) -> Void = { _, _ in }
+    @Environment(\.insideWorkspaceStage) var insideWorkspaceStage
+    @Environment(\.accessibilityReduceMotion) var systemReduceMotion
+    @State var workspaceAssets: WorkspaceAssets
+    var onRefreshCinemap: () -> Void
+    var onOpenCinemapAsset: (WorkspaceAssets.Item) -> Void
     let textSurfacePool: CanvasTextSurfacePool
     let sectionMounts: CanvasNodeMountQueue?
     init(store: SlotStoreObservable, canvas: CanvasStore, agentVisible: Binding<Bool>,
          snapshots: CanvasContentSnapshots? = nil, entryPrepared: Bool = false,
          isWorkspaceTransitioning: @escaping () -> Bool = { false },
+         onConnectBlankFolder: @escaping (String) -> Void = { _ in },
+         onSendBlankPrompt: @escaping (String, String) -> Void = { _, _ in },
+         onStageHomePrompt: @escaping (String, String) -> Void = { _, _ in },
          textSurfacePool: CanvasTextSurfacePool = CanvasTextSurfacePool(),
-         sectionMounts: CanvasNodeMountQueue? = nil) {
+         sectionMounts: CanvasNodeMountQueue? = nil,
+         workspaceAssets: WorkspaceAssets? = nil,
+         onRefreshCinemap: @escaping () -> Void = {},
+         onOpenCinemapAsset: @escaping (WorkspaceAssets.Item) -> Void = { _ in }) {
+        let assets = workspaceAssets ?? WorkspaceAssets()
+        self._workspaceAssets = State(initialValue: assets)
+        self._libraryBrowser = StateObject(wrappedValue: assets.canvasBrowser)
+        self.onRefreshCinemap = onRefreshCinemap
+        self.onOpenCinemapAsset = onOpenCinemapAsset
         self.store = store
         self.canvas = canvas
         self._agentVisible = agentVisible
         self.entryPrepared = entryPrepared
         self.isWorkspaceTransitioning = isWorkspaceTransitioning
+        self.onConnectBlankFolder = onConnectBlankFolder
+        self.onSendBlankPrompt = onSendBlankPrompt
+        self.onStageHomePrompt = onStageHomePrompt
         self.textSurfacePool = textSurfacePool
         self.sectionMounts = sectionMounts
         self._pan = State(initialValue: canvas.pan)
@@ -55,6 +78,10 @@ struct CanvasWorkspaceView: View {
     @Binding var agentVisible: Bool
     @State private var externalAgentContext: AgentExternalProjectContext?
     @State private var showExternalAgent = false
+    @State var timelineVideoPicker: CanvasTimelineVideoPicker?
+    @State var audioReferenceTarget: String?
+    @State var audioComposerExpanded = false
+    @State var timelineVideoWrite: Task<Void, Never>?
 
     /// 画布根坐标空间名。槽位库的拖拽手势也用它上报落点，两边共用一个空间才能对齐坐标。
     static let spaceName = "clipslots.canvas.root"
@@ -108,6 +135,7 @@ struct CanvasWorkspaceView: View {
     @StateObject var contentSnapshots = CanvasContentSnapshots()
     @StateObject var linkCandidateCache = CanvasLinkCandidateCache()
     @State var menuCreationTask: Task<Void, Never>?
+    @State private var blankCreation: (project: String, kind: CanvasNodeKind)?
     /// 绑定本视图安装到 `CanvasStore` 的闭包，避免旧视图晚到的 onDisappear 清掉新视图的 handler。
     @State private var slotTextRestorerToken = UUID()
     @State private var attachmentBridgeToken = UUID()
@@ -133,9 +161,9 @@ struct CanvasWorkspaceView: View {
     @State var hoveredPileID: String?
     @State var pileGalleryID: String?
     @State var pileEntryFrames: [String: CGRect] = [:]
-    @State var pileLandingFrames: [String: CGRect] = [:]
+    @State var pileLanding: CanvasPileLandingSession?
+    @State var pileLandingFraction: CGFloat = 0
     @State var groupTitleDraft = ""
-    @State var groupWorkflowDraft: CanvasGroupWorkflowDraft?
     @State var groupRunAlert: NSAlert?
     @State var magnetGuideX: CGFloat?
     @State var magnetGuideY: CGFloat?
@@ -161,7 +189,7 @@ struct CanvasWorkspaceView: View {
     @State var linkDrag: LinkDrag? = nil
     /// 历史面板是否展开。
     @State private var showHistory = false
-    @State private var showInspector = false
+    @State var showInspector = false
     @State private var showBatchGeneration = false
     /// 框选矩形（屏幕空间）。
     @State var marqueeStart: CGPoint? = nil
@@ -183,6 +211,23 @@ struct CanvasWorkspaceView: View {
         var regions = controlRegionBuffer.latest ?? published
         regions.merge(localControlRegistry.screenRegions(nodes: visibleNodes, pan: effectivePan, zoom: zoom,
             layoutZoom: layoutZoom, dragged: draggingIds, delta: dragDelta), uniquingKeysWith: { _, new in new })
+        regions["library-panel"] = canvas.isLibraryExpanded ? libraryRect : nil
+        if regions["canvas-start-composer"] != nil, !showsBlankStart {
+            for key in regions.keys where key.hasPrefix("canvas-start-") { regions.removeValue(forKey: key) }
+        }
+        if showInspector, canvas.soleSelectedNode != nil, let measured = regions["inspector"] {
+            // The native window and its overlay can resize before preferences
+            // publish the new right edge. The inspector is pinned to that edge.
+            regions["inspector"] = CGRect(x: viewSize.width - 16 - measured.width, y: measured.minY,
+                                          width: measured.width, height: measured.height)
+        } else {
+            regions.removeValue(forKey: "inspector")
+        }
+        if canvas.isLibraryExpanded && !canvas.isLibraryMaximized {
+            regions["library-resize"] = CanvasSlotLibraryPanel.resizeFrame(in: libraryRect, topInset: desktopInset)
+        } else {
+            regions.removeValue(forKey: "library-resize")
+        }
         return regions
     }
     /// 光标位置，供锚点缩放使用。
@@ -205,6 +250,11 @@ struct CanvasWorkspaceView: View {
     /// 左边），一进入就把整条侧栏换成分栏块会让列表在拖拽途中不停闪。
     @State var archiveDrag: CanvasNodeArchiveDrag? = nil
     @State var archiveRequest: CanvasArchiveRequest?
+    @StateObject var libraryArchiveSession = CanvasLibraryArchiveSession()
+    @StateObject var libraryBrowser: CanvasLibraryBrowser
+    @State private var libraryResize: (start: CGFloat, width: CGFloat)?
+    @State var archiveCandidates: [CanvasNode]?
+    @State var libraryArchiveBusy = false
     /// 最近一次已知的视图尺寸。
     ///
     /// `GeometryReader` 的 `proxy.size` 只在 `body` 里拿得到，而 Cmd+1 走的是 AppKit 事件监听
@@ -233,19 +283,44 @@ struct CanvasWorkspaceView: View {
         var allParentIds: [String] { Array(Set(parentNodeIds + [parentNodeId].compactMap { $0 })).sorted() }
     }
 
+    var desktopInset: CGFloat {
+        WorkspaceStageMetrics.canvasHeaderClearance(insideStage: insideWorkspaceStage,
+                                                     projectHomePresented: canvas.projectHomePresented)
+    }
+    private var showsBlankStart: Bool {
+        canvas.nodes.isEmpty && canvas.edges.isEmpty && canvas.groups.isEmpty && canvas.piles.isEmpty
+            && !canvas.projectHomePresented && !canvas.connectionPolicy.readOnly && !canvas.documentLoadFailed
+    }
+
     var body: some View {
         GeometryReader { proxy in
             CanvasAbsoluteLayout {
+                // Home and editor are separate destinations. A loading web home
+                // must never reveal nodes or editor controls underneath it.
+                if !canvas.projectHomePresented {
                 CanvasGridBackground(pan: effectivePan, zoom: zoom)
                     .allowsHitTesting(false)
                     .animation(Anim.transition, value: viewportFitAnimation)
 
                 blankClickCatcher
 
-                if canvas.nodes.isEmpty {
-                    CanvasEmptyHint()
-                        .frame(width: max(0, proxy.size.width - sidebarWidth), height: proxy.size.height)
-                        .padding(.leading, sidebarWidth)
+                if showsBlankStart {
+                    let project = canvas.activeProjectId
+                    let leading = canvas.isLibraryExpanded ? libraryRect(in: proxy.size).width : 0
+                    let width = max(0, proxy.size.width - leading)
+                    CanvasBlankStart(availableWidth: width,
+                            creating: blankCreation?.project == project ? blankCreation?.kind : nil,
+                            onConnectFolder: {
+                                guard showsBlankStart, canvas.activeProjectId == project else { return }
+                                onConnectBlankFolder(project)
+                            },
+                            onCreate: { createFirstMediaNode($0, projectID: project) },
+                            onSend: { text in
+                                guard showsBlankStart, canvas.activeProjectId == project else { return }
+                                onSendBlankPrompt(project, text)
+                            })
+                        .id(project)
+                        .position(x: leading + width / 2, y: proxy.size.height / 2)
                 }
 
                 if !canvas.groups.isEmpty {
@@ -306,12 +381,52 @@ struct CanvasWorkspaceView: View {
                 if pileGalleryID != nil {
                     WorkspaceContentBoundary { pileGalleryOverlay }.zIndex(850)
                 }
+                }
+                if canvas.projectHomePresented {
+                    CanvasProjectHomeView(canvas: canvas,
+                        onOpen: handleSwitchProject,
+                        onCreate: handleCreateProject,
+                        onPrompt: { id, prompt in
+                            if id.isEmpty {
+                                handleCreateProject(CanvasProject.nextDefaultName(existing: canvas.projects.map(\.name)))
+                            } else {
+                                handleSwitchProject(id)
+                            }
+                            guard !canvas.projectHomePresented, id.isEmpty || canvas.activeProjectId == id else { return }
+                            onStageHomePrompt(canvas.activeProjectId, prompt)
+                        },
+                        onRename: { id, name in
+                            if canvas.renameProject(id: id, name: name) {
+                                store.transientUI.showToast("已重命名为「\(name)」")
+                            }
+                        },
+                        onDelete: handleDeleteProject,
+                        onOpenLibrary: { workspaceAssets.open(from: .canvas, canvas: canvas) },
+                        onOpenTemplates: { workspaceAssets.openWorkflows(canvas: canvas) })
+                        .padding(.leading, canvas.allProjectsPresented && canvas.isLibraryExpanded && !canvas.isLibraryMaximized
+                                 ? libraryRect(in: proxy.size).width : 0)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .canvasControlRegion("project-home")
+                        .zIndex(2000)
+                }
+                if canvas.projectHomePresented && canvas.isLibraryExpanded {
+                    libraryOverlay(size: proxy.size)
+                        .zIndex(2100)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // v2.16.0：画布底改**纯黑**，且不再跟随 AppTheme 的浅色/深色模式。
-            // 理由见 `TapSkin` 的注释：画布是摄影棚，主角是用户的图片和视频，浅色底会把媒体的
-            // 对比度吃掉一半。这是全 App 唯一一处刻意脱离主题体系的界面。
             .background(TapSkin.void)
+            // Keep the existing canvas visible under the sharp video cards.
+            .blur(radius: timelineVideoPicker == nil && audioReferenceTarget == nil ? 0 : 2.5)
+            .allowsHitTesting(timelineVideoPicker == nil && audioReferenceTarget == nil)
+            .accessibilityHidden(timelineVideoPicker != nil || audioReferenceTarget != nil)
+            .overlay {
+                if let picker = timelineVideoPicker {
+                    timelineVideoFocusLayer(picker, size: proxy.size)
+                } else if let target = audioReferenceTarget {
+                    audioReferenceFocusLayer(target: target, size: proxy.size)
+                }
+            }
             // ★ v2.11.7 hotfix17: 滚轮 / 中键只能从 AppKit 拿（见 CanvasInputRouter）。
             // 这里只放一个对鼠标透明的几何锚点，事件监听的寿命由 @StateObject 持有的路由器决定。
             .background(CanvasInputAnchor(router: inputRouter).allowsHitTesting(false))
@@ -346,6 +461,15 @@ struct CanvasWorkspaceView: View {
                     edgeHover.cancel()
                     handleScroll(deltaX: dx, deltaY: dy, precise: precise, isZoom: isZoom, at: point)
                 }
+                inputRouter.galleryScrollTarget = { point in
+                    guard canvas.activeTool != .hand, addMenu == nil, inputFilesNodeId == nil,
+                          timelineVideoPicker == nil, !composerContains(point),
+                          !(canvas.isLibraryExpanded && libraryRect.contains(point)),
+                          let node = nodeBody(at: point), node.kind == .slot,
+                          inputRouter.galleryScrollHandlers[node.id]?.canScroll == true,
+                          controlRegions["slot-gallery-\(node.id)"]?.contains(point) == true else { return nil }
+                    return node.id
+                }
                 inputRouter.onMiddleDrag = { delta in
                     controlRegionBuffer.end()
                     edgeHover.cancel(); handleMiddleDrag(delta)
@@ -355,13 +479,34 @@ struct CanvasWorkspaceView: View {
                     controlRegionBuffer.end()
                     return handleKeyAction(action)
                 }
-                inputRouter.blocksCanvasInput = {
-                    isWorkspaceTransitioning() || previewTarget != nil || pileGalleryID != nil || showBatchGeneration
+                libraryBrowser.connect(store: store, canvas: canvas)
+                inputRouter.onLibraryKey = { event in
+                    guard timelineVideoPicker == nil else { return false }
+                    guard canvas.isLibraryExpanded || (event.keyCode == 3 && event.modifierFlags.contains(.command)) else { return false }
+                    if let control = inputRouter.anchorView?.window?.firstResponder as? CanvasLibraryKeyboardControl,
+                       control.handleLibraryControlKey(event) { return true }
+                    if event.keyCode == 3 && event.modifierFlags.contains(.command) {
+                        workspaceAssets.open(from: .canvas, canvas: canvas)
+                        if workspaceAssets.source != .canvas {
+                            workspaceAssets.select(.canvas)
+                            DispatchQueue.main.async { libraryBrowser.focusSearch() }
+                            return true
+                        }
+                    }
+                    guard workspaceAssets.source == .canvas, workspaceAssets.canvasTab == .library else { return false }
+                    return libraryBrowser.handleKey(event, columns: CanvasLibraryLayout.columns(width: libraryRect.width,
+                        previewSize: 234, maximized: canvas.isLibraryMaximized))
                 }
+                inputRouter.blocksCanvasInput = {
+                    canvas.projectHomePresented || isWorkspaceTransitioning() || previewTarget != nil || pileGalleryID != nil || showBatchGeneration
+                }
+                inputRouter.passesBlockedKeyboard = { canvas.projectHomePresented }
                 inputRouter.usesHandTool = { canvas.activeTool == .hand && addMenu == nil }
                 inputRouter.onPointer = { event, point in routeCanvasPointer(event, at: point) }
                 inputRouter.onHover = { point in
                     controlRegionBuffer.end()
+                    updateSlotPosterHover(at: point)
+                    guard timelineVideoPicker == nil else { return }
                     updateEdgeHover(at: point)
                     if let point {
                         updateHoverHold(at: point)
@@ -371,9 +516,10 @@ struct CanvasWorkspaceView: View {
                         scheduleHoverHold(nil)
                     }
                 }
-                inputRouter.canPanAt = { isCanvasSurface(at: $0, allowingSlotPreview: true) }
+                inputRouter.canPanAt = { timelineVideoPicker == nil && isCanvasSurface(at: $0, allowingSlotPreview: true) }
+                inputRouter.isInsideStage = insideWorkspaceStage ? { containsCanvasStagePoint($0) } : nil
                 inputRouter.onCancelPointer = { cancelCanvasPointer() }
-                inputRouter.allowsEditorFocus = { addMenu == nil && inputFilesNodeId == nil }
+                inputRouter.allowsEditorFocus = { timelineVideoPicker == nil && addMenu == nil && inputFilesNodeId == nil }
                 inputRouter.canFocusEditorAt = { point in
                     if composerContains(point) { return true }
                     guard let node = nodeBody(at: point) else { return true }
@@ -438,10 +584,13 @@ struct CanvasWorkspaceView: View {
                 // 这里**不弹 toast**：搬进暂存区不是"清理掉了"，Cmd+Z 还能拿回来，而且刚进画布
                 // 就弹一句"已清理 N 项"只会让用户以为自己丢了东西。真正需要告知的是删除那一刻
                 // （见 `performDelete`）。
-                if !entryPrepared { _ = reconcilePrivateContents() }
-                refreshCanvasContent()
-                synchronizeMediaLayouts()
-                fitCreatedWorkflow(size: proxy.size)
+                if !canvas.projectHomePresented {
+                    if !entryPrepared { _ = reconcilePrivateContents() }
+                    refreshCanvasContent()
+                    synchronizeMediaLayouts()
+                    fitCreatedWorkflow(size: proxy.size)
+                }
+                consumeProjectNavigation()
                 #if DEBUG
                 if ProcessInfo.processInfo.environment["CLIPSLOTS_SELECTION_MEDIA_REGRESSION"] != nil {
                     SelectionMediaRegression.current = self
@@ -455,6 +604,15 @@ struct CanvasWorkspaceView: View {
                 #endif
             }
             .onChange(of: proxy.size) { newSize in viewSize = newSize }
+            .onChange(of: canvas.projectNavigationRequest?.ticket) { _ in consumeProjectNavigation() }
+            .onChange(of: canvas.projectHomePresented) { presented in
+                if presented { closeTimelineVideoPicker() }
+                if !presented {
+                    _ = reconcilePrivateContents()
+                    refreshCanvasContent()
+                    synchronizeMediaLayouts()
+                }
+            }
             .onChange(of: canvas.selectedNodeIds) { selected in
                 if selected.isEmpty { CanvasParameterPopoverSession.popover?.performClose(nil) }
             }
@@ -476,10 +634,6 @@ struct CanvasWorkspaceView: View {
                     archive: { node, page, group, slot in
                         try archiveNode(node, pageID: page, groupID: group, slot: slot)
                     }, close: { archiveRequest = nil })
-            }
-            .sheet(item: $groupWorkflowDraft) { request in
-                WorkflowSkillEditor(draft: request.skill, context: request.context,
-                                    original: request.original, onSaved: request.onSaved)
             }
             .onChange(of: canvas.slotRevision) { _ in refreshCanvasContent() }
             .onChange(of: store.canvasSlotRevision) { _ in refreshCanvasContent() }
@@ -503,6 +657,9 @@ struct CanvasWorkspaceView: View {
                 if let error { store.transientUI.showToast(error) }
             }
             .onChange(of: canvas.activeProjectId) { _ in
+                audioReferenceTarget = nil
+                audioComposerExpanded = false
+                closeTimelineVideoPicker()
                 showExternalAgent = false
                 externalAgentContext = nil
                 controlRegionBuffer.end()
@@ -511,15 +668,22 @@ struct CanvasWorkspaceView: View {
                 groupMounts.reset()
                 activatedTextSlots = []
                 pileGalleryID = nil; hoveredPileID = nil
-                pileEntryFrames = [:]; pileLandingFrames = [:]
+                pileEntryFrames = [:]; pileLanding = nil
                 editingGroupID = nil
-                groupWorkflowDraft = nil
                 if let alert = groupRunAlert, let window = inputRouter.anchorView?.window {
                     window.endSheet(alert.window, returnCode: .alertSecondButtonReturn)
                     groupRunAlert = nil
                 }
                 inlinePlayback.stop()
                 refreshCanvasContent()
+            }
+            .onChange(of: canvas.piledMemberIDs) { hidden in
+                if let landing = pileLanding, landing.starts.keys.contains(where: hidden.contains) {
+                    pileLanding = nil
+                }
+            }
+            .task(id: pileLanding?.id) { [id = pileLanding?.id] in
+                await runPileLanding(id: id)
             }
             .task(id: canvas.activeProjectId) {
                 while !Task.isCancelled {
@@ -529,9 +693,14 @@ struct CanvasWorkspaceView: View {
                 }
             }
             .onDisappear {
+                menuCreationTask?.cancel()
+                menuCreationTask = nil
+                blankCreation = nil
+                closeTimelineVideoPicker()
                 controlRegionBuffer.end()
                 nodeMountQueue.reset()
                 cancelCanvasPointer()
+                pileLanding = nil
                 inlinePlayback.stop()
                 mediaLayoutTask?.cancel()
                 AttachmentManagerPanelController.shared.close()
@@ -555,6 +724,26 @@ struct CanvasWorkspaceView: View {
                 }
                 canvas.flushSave()
             }
+        }
+    }
+
+    private func createFirstMediaNode(_ kind: CanvasNodeKind, projectID: String) {
+        guard canvas.activeProjectId == projectID, showsBlankStart, blankCreation == nil else { return }
+        let center = visibleCenterInCanvas()
+        let request = AddNodeRequest(
+            screenPoint: CanvasGeometry.screenPoint(canvas: center, pan: effectivePan, zoom: zoom),
+            canvasPoint: center, parentNodeId: nil)
+        lastBlankClick = nil
+        addMenu = nil
+        blankCreation = (projectID, kind)
+        let previous = menuCreationTask
+        menuCreationTask = Task { @MainActor in
+            defer { blankCreation = nil }
+            await previous?.value
+            await createNodeFromMenu(kind: kind, request: request, mediaRole: kind.isMediaNode ? .generation : nil,
+                                     canCommit: {
+                canvas.activeProjectId == projectID && showsBlankStart && !isWorkspaceTransitioning()
+            })
         }
     }
 
@@ -633,7 +822,7 @@ struct CanvasWorkspaceView: View {
                                             current: click,
                                             interval: NSEvent.doubleClickInterval) {
             lastBlankClick = nil
-            if cursorScreen.y <= 80, let window = NSApp.keyWindow,
+            if !insideWorkspaceStage, cursorScreen.y <= 80, let window = NSApp.keyWindow,
                !window.styleMask.contains(.fullScreen) {
                 MainWindowDragRegion.toggleZoom(window)
             } else {
@@ -656,6 +845,10 @@ struct CanvasWorkspaceView: View {
                 .zIndex(900)
         }
     }
+
+    #if DEBUG
+    var debugPreviewAttachmentID: UUID? { previewTarget?.attachment.id }
+    #endif
 
     /// 打开全屏预览。
     ///
@@ -680,7 +873,10 @@ struct CanvasWorkspaceView: View {
     /// 挑选逻辑委托给 `CanvasMediaPick`，与媒体卡**画在脸上的那张图**共用一套规则 —— 否则会出现
     /// "卡片显示产物、点全屏弹出参考图"。
     func previewableMedia(of node: CanvasNode) -> SlotContent.SlotAttachment? {
-        CanvasMediaPick.primary(node: node, attachments: liveAttachments(for: node))
+        if node.kind == .slot, let media = contentSnapshots.entry(node)?.posterBodyFiles.first(where: {
+            $0.canvasIsImageLike || $0.canvasIsVideoLike
+        }) { return media }
+        return CanvasMediaPick.primary(node: node, attachments: liveAttachments(for: node))
     }
 
     /// 全屏态里点「入库」。
@@ -706,8 +902,7 @@ struct CanvasWorkspaceView: View {
     ///
     /// 已经在正式槽位组里的节点返回 false：它**本来就在槽位库里**，再"入库"一次没有任何语义。
     func canArchiveToLibrary(_ node: CanvasNode) -> Bool {
-        !(node.kind == .image && !node.isMediaSource)
-            && SpecialSlotStorage.isReservedGroupId(node.groupId)
+        SpecialSlotStorage.isReservedGroupId(node.groupId) && !canvas.hasActiveGeneration(node)
     }
 
     /// Button, preview and drag entry points all use the same three-level picker.
@@ -718,7 +913,7 @@ struct CanvasWorkspaceView: View {
     func requestArchive(_ nodes: [CanvasNode]) {
         let targets = nodes.filter(canArchiveToLibrary).sorted { $0.y == $1.y ? $0.x < $1.x : $0.y < $1.y }
         guard !targets.isEmpty else {
-            store.transientUI.showToast("这个节点已经在槽位库里了")
+            store.transientUI.showToast("这个节点已经在资产库里了")
             return
         }
         endInlineEditing()
@@ -752,11 +947,15 @@ struct CanvasWorkspaceView: View {
     /// 全屏层的状态（`previewTarget`）住在本视图里，因为它要盖在整个工作区之上、还要能被 `Esc`
     /// 关掉 —— 这些都不是一张卡片能负责的。若把分派藏进卡片，那个回调就得穿透一层只为了转交。
     @ViewBuilder
-    func nodeCard(_ node: CanvasNode, isEditing: Bool) -> some View {
-        if node.kind.cardForm == .tool {
+    func nodeCard(_ node: CanvasNode, isEditing: Bool, connection: CanvasConnectionAppearance = .idle) -> some View {
+        if node.kind.isRetired {
+            CanvasLegacyToolNodeCard(node: node, attachments: renderAttachments(for: node),
+                renderScale: layoutZoom, onHover: { noteNodeHover(node, hovering: $0) })
+        } else if node.kind.isEditableTool {
             CanvasToolNodeCard(node: node, attachments: renderAttachments(for: node),
                 selected: canvas.selectedNodeIds.contains(node.id), renderScale: layoutZoom,
-                onOpen: { openTool(node) }, onHover: { noteNodeHover(node, hovering: $0) })
+                onOpen: { openTool(node) }, onPickVideos: { openTimelineVideoPicker(node) },
+                onHover: { noteNodeHover(node, hovering: $0) })
         } else if node.kind.cardForm == .slotStack {
             if usesIdleTextSurface(node, isEditing: isEditing) {
                 CanvasIdleTextSlot(node: node, text: renderText(for: node), pathLabel: pathLabel(for: node),
@@ -766,8 +965,12 @@ struct CanvasWorkspaceView: View {
             CanvasNodeCardView(node: node,
                                isSelected: canvas.selectedGroupID == nil && canvas.selectedNodeIds.contains(node.id),
                                text: renderText(for: node),
+                               textDocument: node.kind == .slot && isEditing ? store.canvasTextDocument(
+                                   groupID: node.groupId, slot: node.slot,
+                                   renderContent: contentSnapshots.entry(node)?.content, rendering: true) : nil,
                                pathLabel: pathLabel(for: node),
                                attachments: renderAttachments(for: node),
+                               posterBodyFiles: node.kind == .slot ? contentSnapshots.entry(node)?.posterBodyFiles ?? [] : [],
                                // ★★ v2.11.13：常量基准。卡片内部排版只算这一次，
                                // 之后 zoom 怎么变都只走下面那句 `scaleEffect`。
                                renderScale: layoutZoom,
@@ -780,8 +983,12 @@ struct CanvasWorkspaceView: View {
                                onCommitEdit: { commitEdit(node, text: $0) },
                                onCancelEdit: { editingNodeId = nil },
                                onOpenInputFiles: { openInputFiles(node) },
-                               onPromoteInput: { promoteInput(node, index: $0) },
-                               onDeleteInput: { deleteInput(node, index: $0) },
+                               onOpenAttachment: { attachment in
+                                   endInlineEditing()
+                                   openFullscreen(node, attachment: attachment)
+                               },
+                               onPromoteInput: { promoteInput(node, attachmentID: $0) },
+                               onDeleteInput: { deleteInput(node, attachmentID: $0) },
                                // ★ 六轮：卡片命中层独占点击后由它补选中（Shift 加选与祖先那条一致）。
                                onActivateNode: {
                                    guard editingNodeId != node.id else { return }
@@ -811,7 +1018,7 @@ struct CanvasWorkspaceView: View {
                               isHoverHeld: hoverHoldNodeId == node.id,
                               canArchive: canArchiveToLibrary(node),
                               inlinePlayback: inlinePlayback,
-                              connectionAppearance: connectionAppearance(for: node),
+                              connectionAppearance: connection,
                               generationBackdrop: generationBackdrop(for: node),
                               onHoverChanged: { noteNodeHover(node, hovering: $0) },
                               onBeginEdit: { beginEdit(node) },
@@ -823,14 +1030,13 @@ struct CanvasWorkspaceView: View {
     }
 
     func usesIdleTextSurface(_ node: CanvasNode, isEditing: Bool) -> Bool {
-        node.kind.cardForm == .slotStack && !isEditing && hoverHoldNodeId != node.id
+        node.kind == .batchTemplate && !isEditing && hoverHoldNodeId != node.id
             && !activatedTextSlots.contains(node.id)
             && draggingNodeId == nil && draggingIds.isEmpty && groupDragID == nil
-            && linkDrag == nil && pileLandingFrames[node.id] == nil
+            && linkDrag == nil && pileLanding?.starts[node.id] == nil
             && (!canvas.selectedNodeIds.contains(node.id) || canvas.selectedGroupID != nil)
             && node.state == .idle && renderAttachments(for: node).isEmpty
             && !renderText(for: node).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && CanvasFanGeometry.allCardSources(attachmentIndices: [], text: renderText(for: node)).count <= 5
             // The shared passive host is below interactive siblings. Overlapping
             // cards retain the normal tree so visual and pointer paint order agree.
             && !canvas.nodes.contains { $0.id != node.id && $0.frame.intersects(node.frame.insetBy(dx: -20, dy: -20)) }
@@ -845,17 +1051,14 @@ struct CanvasWorkspaceView: View {
     }
 
     private var nodeLayer: some View {
-        let aimed = linkDrag.flatMap { drag in
-            drag.targetNodeId ?? nodeBody(at: drag.cursor)?.id
-        }
+        let aimed = linkAppearanceTargetID
         let visible = visibleNodes
         // Camera translation does not change a media/text card's layout.
         // Keep the retained node plane in world coordinates, and translate it
         // once outside the equality boundary. Visibility remains part of the
         // key so newly exposed nodes are still mounted while panning.
-        // Slot fans and pile transitions currently carry screen-space drag
-        // snapshots; retain their existing coordinate path until they settle.
-        let sharedPan = canvas.piles.isEmpty && pileLandingFrames.isEmpty && retiringNodes.isEmpty
+        // Slot fans and folded piles still use screen-space control regions.
+        let sharedPan = canvas.piles.isEmpty && retiringNodes.isEmpty
             && !canvas.nodes.contains { $0.kind.cardForm == .slotStack }
         let planePan = sharedPan ? CGSize.zero : effectivePan
         let translation = sharedPan ? effectivePan : CGSize.zero
@@ -867,15 +1070,16 @@ struct CanvasWorkspaceView: View {
             size: viewSize, source: linkDrag?.fromNodeId, reverse: linkDrag?.fromInput ?? false, aimed: aimed,
             contentRevisions: contentSnapshots.entries.mapValues(\.revision),
             currentGroup: store.currentSpecialSlotId, paths: canvas.nodes.map(pathLabel),
-            landings: pileLandingFrames, groupDrag: groupDragID, groupResize: groupResizePreview,
+            landings: pileLanding?.starts ?? [:], landingFraction: pileLandingFraction,
+            groupDrag: groupDragID, groupResize: groupResizePreview,
             pileDrag: pileDragID, hoveredPile: hoveredPileID, pileGallery: pileGalleryID, pileEntries: pileEntryFrames,
             visibleNodeIDs: visible.map(\.id))) {
-                nodeLayerContents(visible: visible, planePan: planePan)
+                nodeLayerContents(visible: visible, planePan: planePan, aimedNodeID: aimed)
             }.equatable()
             .offset(x: translation.width, y: translation.height)
     }
 
-    private func nodeLayerContents(visible: [CanvasNode], planePan: CGSize) -> some View {
+    private func nodeLayerContents(visible: [CanvasNode], planePan: CGSize, aimedNodeID: String?) -> some View {
         let idle = visible.filter { usesIdleTextSurface($0, isEditing: editingNodeId == $0.id) }
         let idleIDs = Set(idle.map(\.id))
         return CanvasAbsoluteLayout {
@@ -887,6 +1091,7 @@ struct CanvasWorkspaceView: View {
             ForEach(visible.filter { !idleIDs.contains($0.id) }) { node in
                 let isDragging = draggingIds.contains(node.id)
                 let isEditing = editingNodeId == node.id
+                let connection = connectionAppearance(for: node, aimedNodeID: aimedNodeID)
                 let controlSpace = "canvas-node-controls-\(node.id)"
                 let controlScale = zoom / max(layoutZoom, 0.01)
                 let shift = isDragging ? dragDelta : .zero
@@ -899,7 +1104,7 @@ struct CanvasWorkspaceView: View {
                     node: node, selected: canvas.selectedGroupID == nil && canvas.selectedNodeIds.contains(node.id),
                     editing: isEditing, hovered: hoverHoldNodeId == node.id,
                     textVisible: CanvasScreenText.textVisible(nodeSize: node.frame.size, zoom: zoom),
-                    fanTextVisible: CanvasScreenText.cardTextVisible(
+                    fanTextVisible: node.kind == .batchTemplate && CanvasScreenText.cardTextVisible(
                         cardSize: CanvasFanGeometry.fanCardSize(boxHeight: CanvasCardLayout.verticalPlan(
                             nodeHeight: node.height, renderScale: layoutZoom,
                             headerFontSize: 9.5, footerFontSize: 9.5).previewHeight1x), zoom: zoom),
@@ -907,14 +1112,21 @@ struct CanvasWorkspaceView: View {
                     currentGroup: store.currentSpecialSlotId,
                     currentContentId: node.groupId == store.currentSpecialSlotId ? store.slots[node.slot]?.contentId : nil,
                     path: pathLabel(for: node),
-                    connectionAppearance: connectionAppearance(for: node)
+                    connectionAppearance: connection
                 )) {
-                    nodeCard(node, isEditing: isEditing)
+                    nodeCard(node, isEditing: isEditing, connection: connection)
+                        .overlay {
+                            if case .valid(let reverse) = connection {
+                                CanvasCandidateBorder(scale: layoutZoom, reverse: reverse)
+                                    .transition(.opacity.animation(.easeInOut(duration: 0.2)))
+                            }
+                        }
                         .contextMenu { nodeContextMenu(node) }
                 }
                     .equatable()
                     .environment(\.canvasControlSpace, controlSpace)
                     .environment(\.canvasControlTransform, CanvasControlTransform(origin: controlOrigin, scale: controlScale))
+                    .environment(\.canvasGalleryRouter, inputRouter)
                     .coordinateSpace(name: controlSpace)
                     .onPreferenceChange(CanvasLocalControlRegions.self) { values in
                         if !usesIdleTextSurface(node, isEditing: isEditing) {
@@ -926,6 +1138,10 @@ struct CanvasWorkspaceView: View {
                     .background(nodeMeasurement(node))
                     .modifier(CanvasNodePresence(createdAt: usesIdleTextSurface(node, isEditing: isEditing)
                         ? .distantPast : node.createdAt))
+                    // Expand in canvas units before applying the camera. Pan and
+                    // zoom move the landing path and the rest of the canvas together.
+                    .modifier(CanvasPileLanding(start: pileLanding?.starts[node.id],
+                        target: node.frame, layoutScale: layoutZoom, fraction: pileLandingFraction))
                     // ★ 三轮：缩放过程中的「文字跳舞」修复 —— 排版用 `layoutZoom`，缩放差值用变换补。
                     //
                     // 症状（用户录屏）：缩放时节点里的文字一帧一个换行位置，整块文字在抖。
@@ -948,8 +1164,6 @@ struct CanvasWorkspaceView: View {
                     // 屏幕坐标 = 画布坐标 * zoom + pan。**必须与 `CanvasGeometry.screenPoint` 同式**，
                     // 否则命中判定（框选、拖拽落点、弹层锚点）会与眼睛看到的位置整体错开。
                     .offset(x: planeFrame.minX, y: planeFrame.minY)
-                    .modifier(CanvasPileLanding(start: pileLandingFrames[node.id],
-                        target: planeFrame, zoom: zoom))
                     .animation(Anim.transition, value: viewportFitAnimation)
                 }
                     .frame(width: node.width * layoutZoom, height: node.height * layoutZoom, alignment: .topLeading)
@@ -1035,7 +1249,9 @@ struct CanvasWorkspaceView: View {
             copyCanvasStructure(duplicate: true)
         }
         Divider()
-        if node.kind.cardForm == .tool {
+        if node.kind.isRetired {
+            Button(localized: "查看原始素材") { openInputFiles(node) }
+        } else if node.kind.isEditableTool {
             Button { openTool(node) } label: {
                 AppLocalizedText("打开%@", AppInterfaceStrings.text(node.kind.displayName))
             }
@@ -1049,6 +1265,9 @@ struct CanvasWorkspaceView: View {
         if !node.isMediaSource {
             Button(localized: "管理入参文件") { openInputFiles(node) }
         }
+        if node.kind == .slot && renderAttachments(for: node).count > 1 {
+            CanvasSlotGalleryLayoutMenu()
+        }
         Divider()
         if node.canGenerate {
             if node.needsGenerationRecovery {
@@ -1057,10 +1276,12 @@ struct CanvasWorkspaceView: View {
             Button(localized: node.state == .idle && node.taskId == nil ? "生成" : "重新生成") {
                 startGeneration(node, reusingSeed: true, restarting: true)
             }
+            let stopLabel = (node.generationTask?.context.provider ?? node.generationProvider) == .byteartist
+                ? "停止等待" : "停止本地跟踪"
             if case .running = node.state {
-                Button(localized: "停止本地跟踪") { canvas.stopGeneration(node) }
+                Button(localized: stopLabel) { canvas.stopGeneration(node) }
             } else if case .queued = node.state {
-                Button(localized: "停止本地跟踪") { canvas.stopGeneration(node) }
+                Button(localized: stopLabel) { canvas.stopGeneration(node) }
             }
         }
         if let taskId = node.taskId {
@@ -1082,6 +1303,24 @@ struct CanvasWorkspaceView: View {
     }
 
     // MARK: - hover 维持区（★ v2.11.8 五轮）
+
+    private func updateSlotPosterHover(at point: CGPoint?) {
+        guard !inputRouter.galleryScrollHandlers.isEmpty, let point,
+              timelineVideoPicker == nil, addMenu == nil, inputFilesNodeId == nil,
+              !composerContains(point), !canvas.isLibraryExpanded || !libraryRect.contains(point),
+              let node = nodeBody(at: point), inputRouter.galleryScrollHandlers[node.id] != nil else {
+            inputRouter.updateGalleryHover()
+            return
+        }
+        let regions = controlRegions
+        guard let rect = regions["slot-gallery-\(node.id)"], !rect.isEmpty, rect.contains(point) else {
+            inputRouter.updateGalleryHover()
+            return
+        }
+        inputRouter.updateGalleryHover(id: node.id,
+            point: CGPoint(x: (point.x - rect.minX) / rect.width, y: (point.y - rect.minY) / rect.height),
+            overCaption: regions["slot-gallery-hit-\(node.id)/caption"]?.contains(point) == true)
+    }
 
     /// 节点自身 `.onHover` 的回调：进入立刻把维持对象锁到它身上。
     ///
@@ -1129,11 +1368,12 @@ struct CanvasWorkspaceView: View {
 
     func updatePortHover(at point: CGPoint) {
         portMotions.prune(nodeIDs: Set(canvas.nodes.map(\.id)))
-        let coveredByOverlay = canvasOverlayContains(point)
         let order = nodesInPaintOrder
         let frames = nodeScreenFrames, scale = zoom, drag = linkDrag, motions = portMotions
         let ranks = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($0.element.id, $0.offset) })
         let body = pileBody(at: point) == nil ? order.last { frames[$0.id]?.contains(point) == true } : nil
+        let bypass = drag.map { textMediaLandingControls(from: $0.fromNodeId, toward: body, reverse: $0.fromInput) } ?? []
+        let coveredByOverlay = canvasOverlayContains(point, excludingControlIDs: bypass)
         func exposed(_ node: CanvasNode) -> Bool {
             guard let body, body.id != node.id else { return true }
             return (ranks[node.id] ?? -1) > (ranks[body.id] ?? -1)
@@ -1249,16 +1489,24 @@ struct CanvasWorkspaceView: View {
                 // 归槽优先：光标松在侧栏的某个槽位块上时，这次拖拽的语义是"把内容归进那个槽位"，
                 // 而**不是**移动节点位置。两件事都做的话，节点会先归槽再被挪到侧栏底下（被侧栏
                 // 盖住 = 用户眼里凭空消失）。
-                if archiveDrag != nil, CanvasArchiveDropGeometry.isInsidePanel(point: point, panelSize: archivePanelSize) {
-                    let targets = canvas.nodes.filter { draggingIds.contains($0.id) }
+                if archiveDrag != nil, libraryRect.contains(point) {
+                    libraryArchiveSession.update(point)
+                    let target = libraryArchiveSession.target
+                    let targets = archiveCandidates ?? []
                     archiveDrag = nil
+                    archiveCandidates = nil
+                    libraryArchiveSession.end()
                     draggingNodeId = nil
                     draggingIds = []
                     dragDelta = .zero
-                    requestArchive(targets)
+                    if let target {
+                        Task { @MainActor in await archiveAutomatically(targets, target: target) }
+                    }
                     return
                 }
                 archiveDrag = nil
+                archiveCandidates = nil
+                libraryArchiveSession.end()
                 let delta = dragDelta
                 if let pile = canvas.piles.last(where: { !draggingIds.contains($0.id) && pileScreenFrame($0).contains(point) }),
                    canvas.addToPile(pile.id, entityIDs: draggingIds) {
@@ -1277,27 +1525,42 @@ struct CanvasWorkspaceView: View {
     /// `updateArchiveDrag`），而 `canvas.isLibraryExpanded` 的变化要等下一轮 body 才反映到
     /// `sidebarWidth` 上 —— 用它算命中会让拖入的第一帧按 44pt 判定，表现为"刚碰到侧栏那下没反应"。
     private var archivePanelSize: CGSize {
-        CGSize(width: CanvasSlotLibraryPanel.width(expanded: true),
-               height: max(0, viewSize.height))
+        libraryRect.size
     }
 
     /// 拖拽过程中维护归槽状态：进入侧栏 → 展开侧栏并显示分栏块；离开 → 收掉。
     private func updateArchiveDrag(node: CanvasNode, at point: CGPoint) {
-        guard canvas.nodes.contains(where: { draggingIds.contains($0.id) && canArchiveToLibrary($0) }),
-              CanvasArchiveDropGeometry.isInsidePanel(point: point, panelSize: archivePanelSize) else {
+        if canvas.isLibraryExpanded && workspaceAssets.source != .canvas {
+            archiveDrag = nil
+            libraryArchiveSession.end()
+            return
+        }
+        if archiveCandidates == nil {
+            archiveCandidates = draggingIds.compactMap { canvas.node(id: $0) }.filter(canArchiveToLibrary)
+        }
+        // A narrow left-edge target continues to reveal the library while
+        // dragging an archivable node, without adding a visible launcher.
+        let activation = canvas.isLibraryExpanded ? libraryRect
+            : CGRect(x: 0, y: desktopInset + 12, width: 22, height: max(0, viewSize.height - desktopInset - 76))
+        guard !(archiveCandidates ?? []).isEmpty,
+              activation.contains(point) else {
             if archiveDrag != nil { archiveDrag = nil }
+            libraryArchiveSession.end()
             return
         }
         // 侧栏收起时只有 44pt 宽，10 个分栏块挤在里面既看不清也点不准，直接展开。
         if !canvas.isLibraryExpanded {
-            withAnimation(Anim.reveal) { canvas.isLibraryExpanded = true }
+            workspaceAssets.select(.canvas)
+            workspaceAssets.open(from: .canvas, canvas: canvas)
         }
+        libraryArchiveSession.fallbackPageID = store.currentPageId
+        libraryArchiveSession.update(point)
         let groupId = store.currentSpecialSlotId
         let groupName = store.specialSlots.first { $0.id == groupId }?.name ?? "当前组"
-        archiveDrag = CanvasNodeArchiveDrag(title: canvas.nodeTitle(node),
+        if archiveDrag == nil { archiveDrag = CanvasNodeArchiveDrag(title: canvas.nodeTitle(node),
                                            point: point,
                                            slotCount: max(1, store.config.slots),
-                                           groupName: groupName)
+                                           groupName: groupName) }
     }
 
     /// Move complete slot contents and attach the reverse exchange to this
@@ -1432,6 +1695,7 @@ struct CanvasWorkspaceView: View {
     /// 刻意**不做**「裸滚轮缩放」：那是画布类工具里最招人烦的默认值之一 —— 用户以为自己在向下看内容，
     /// 结果整个画面在缩放。缩放必须显式按住 Cmd。
     private func handleScroll(deltaX: CGFloat, deltaY: CGFloat, precise: Bool, isZoom: Bool, at point: CGPoint) {
+        guard !canvas.projectHomePresented else { return }
         if isZoom {
             // 缩放步长（8/行）比平移小：一格 ≈ 8%，连续滚才快，单格不会跳档。
             let dz = CanvasGeometry.normalizedScrollDelta(deltaY, precise: precise, lineStep: 8)
@@ -1480,6 +1744,7 @@ struct CanvasWorkspaceView: View {
     private var pinchGesture: some Gesture {
         MagnificationGesture()
             .onChanged { scale in
+                guard !canvas.projectHomePresented else { return }
                 if pinchBasePan == nil {
                     pinchBasePan = pan
                     pinchBaseZoom = zoom
@@ -1495,6 +1760,7 @@ struct CanvasWorkspaceView: View {
                 scheduleLayoutZoomSettle()
             }
             .onEnded { _ in
+                guard !canvas.projectHomePresented else { return }
                 pinchBasePan = nil
                 // 松手立刻落定，不必再等防抖那 0.15s —— 手势结束是最明确的"缩放稳定"信号。
                 settleLayoutZoom(to: zoom)
@@ -1663,22 +1929,25 @@ struct CanvasWorkspaceView: View {
                                      childNodeId: request.childNodeId)
             }
         case .audio: create(.audio)
-        case .threeD: create(.threeD)
         case .timeline: create(.timeline)
-        case .stage: create(.stage)
         }
     }
 
     func openTool(_ node: CanvasNode) {
-        guard node.kind.cardForm == .tool else { return }
+        guard node.kind.isEditableTool else { return }
         CanvasToolWindows.shared.open(node: node, canvas: canvas, store: store, attachments: renderAttachments(for: node))
     }
 
     func importCanvasResource(_ url: URL, at point: CGPoint, parentNodeIds: [String] = [],
-                              childNodeId: String? = nil) {
-        let ext = url.pathExtension.lowercased()
-        let kind: CanvasNodeKind = ["txt", "md", "csv"].contains(ext) ? .text :
-            (["mov", "mp4", "m4v", "avi", "webm", "mkv"].contains(ext) ? .video : .image)
+                              childNodeId: String? = nil, originalName: String? = nil) {
+        let name = originalName ?? url.lastPathComponent
+        let ext = (name as NSString).pathExtension.lowercased()
+        let fileType = UTType(filenameExtension: ext)
+        let kind: CanvasNodeKind
+        if ["txt", "md", "csv"].contains(ext) || fileType?.conforms(to: .plainText) == true { kind = .text }
+        else if ["mov", "mp4", "m4v", "avi", "webm", "mkv"].contains(ext) || fileType?.conforms(to: .movie) == true { kind = .video }
+        else if fileType?.conforms(to: .audio) == true { kind = .audio }
+        else { kind = .image }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         let importedText: String?
@@ -1698,7 +1967,7 @@ struct CanvasWorkspaceView: View {
             }
             canvas.noteSlotDataChanged()
         } else {
-            var attachment = SlotContent.SlotAttachment(name: url.lastPathComponent, type: kind == .image ? .image : .file)
+            var attachment = SlotContent.SlotAttachment(name: name, type: kind == .image ? .image : .file)
             attachment.storagePath = url.path
             guard store.appendCanvasGeneratedAttachment(attachment, groupId: node.groupId, slot: node.slot) != nil else {
                 canvas.removeNodes(ids: [node.id])
@@ -1706,7 +1975,7 @@ struct CanvasWorkspaceView: View {
                 return
             }
         }
-        store.transientUI.showToast("已添加\(kind == .text ? "文本" : (kind == .image ? "图片" : "视频"))")
+        store.transientUI.showToast("已添加\(kind == .text ? "文本" : (kind == .image ? "图片" : kind == .audio ? "音频" : "视频"))")
         synchronizeMediaLayouts()
     }
 
@@ -1735,6 +2004,7 @@ struct CanvasWorkspaceView: View {
                             beginEditing: Bool,
                             quiet: Bool = false,
                             parentNodeIds: [String] = []) -> CanvasNode? {
+        guard kind.isAvailableForCreation else { return nil }
         let groupId = canvas.privateGroupId
         guard store.ensureCanvasPrivateGroup(id: groupId, name: canvas.activeProject.privateGroupName) else {
             store.transientUI.showToast("存储繁忙，未能新建节点")
@@ -1743,7 +2013,7 @@ struct CanvasWorkspaceView: View {
         guard let slot = store.allocateCanvasPrivateSlot(groupId: groupId,
                                                          occupied: canvas.occupiedSlots(inGroup: groupId)) else {
             // 说清出路而不是只说失败：这条提示是用户唯一能看到的解释。
-            store.transientUI.showToast("本项目「未入库」已满（60），先把一些节点拖进槽位库归档")
+            store.transientUI.showToast("本项目「未入库」已满（60），先把一些节点拖进资产库归档")
             return nil
         }
         let name = kind == .text ? "文本" : kind.displayName
@@ -1947,10 +2217,10 @@ struct CanvasWorkspaceView: View {
     ///
     /// 首位不是随便定的名分 —— 缩略图、圆盘预览、生成时取的第一张入参都看列表首位，
     /// 所以"设为入参"落地成"挪到第 0 位"是这个词在本项目里唯一有实际后果的解释。
-    private func promoteInput(_ node: CanvasNode, index: Int) {
+    private func promoteInput(_ node: CanvasNode, attachmentID: UUID) {
         let before = store.canvasSlotAttachments(groupId: node.groupId, slot: node.slot)
         var list = before
-        guard list.indices.contains(index) else { return }
+        guard let index = list.firstIndex(where: { $0.id == attachmentID }) else { return }
         guard index != 0 else {
             store.transientUI.showToast("它已经是首个入参了")
             return
@@ -1971,10 +2241,10 @@ struct CanvasWorkspaceView: View {
     /// 不影响节点本身」。删除只改附件列表 —— 节点、槽位正文、连线全都不动，且 `write` 路径本身
     /// 会把旧内容备份进 `.trash`（v2.10.16 起），误删有得救。要弹 Alert 的是**删节点**那条路
     /// （见 `deleteSelectedNodes`），两者语义不同，别合并。
-    private func deleteInput(_ node: CanvasNode, index: Int) {
+    private func deleteInput(_ node: CanvasNode, attachmentID: UUID) {
         let before = store.canvasSlotAttachments(groupId: node.groupId, slot: node.slot)
         var list = before
-        guard list.indices.contains(index) else { return }
+        guard let index = list.firstIndex(where: { $0.id == attachmentID }) else { return }
         let item = list.remove(at: index)
         guard replaceAttachments(list, for: node) else {
             store.transientUI.showToast("存储繁忙，稍后再试")
@@ -1987,16 +2257,27 @@ struct CanvasWorkspaceView: View {
 
     /// 左侧侧栏当前占据的宽度。其余浮动控件都要按它让位，否则会被压在侧栏底下（侧栏是不透明的）。
     var sidebarWidth: CGFloat {
-        CanvasSlotLibraryPanel.width(expanded: canvas.isLibraryExpanded)
+        canvas.isLibraryExpanded ? libraryRect.width : 0
+    }
+    var libraryRect: CGRect { libraryRect(in: viewSize) }
+    private func libraryRect(in size: CGSize, maximized: Bool? = nil) -> CGRect {
+        CanvasLibraryLayout.frame(preferredWidth: libraryResize?.width ?? canvas.libraryPreferredWidth,
+                                  viewport: size, maximized: maximized ?? canvas.isLibraryMaximized)
+    }
+    private func resizeLibrary(_ delta: CGSize, ended: Bool) {
+        let start = libraryResize?.start ?? libraryRect.width
+        let width = start + delta.width
+        if ended {
+            canvas.libraryPreferredWidth = CanvasLibraryLayout.width(preferred: width, available: viewSize.width)
+            libraryResize = nil
+        } else {
+            libraryResize = (start: start, width: width)
+        }
     }
 
     @ViewBuilder
     func libraryOverlay(size: CGSize) -> some View {
-            // 左侧：贴边槽位库侧栏（Figma 风格）。
-            //
-            // ★ v2.11.7 hotfix18：从「左上角的浮动卡片」改为「贴住窗口左缘、上下通高的侧栏」。
-            // 所以这里**不能再有 padding** —— 一点内边距就会露出后面的网格，那道缝隙正是浮动卡片
-            // 与贴边侧栏观感上的全部差别。
+            let frame = libraryRect(in: size)
             CanvasSlotLibraryPanel(store: store,
                                    canvas: canvas,
                                    onDragChanged: handleSlotDragChanged,
@@ -2004,42 +2285,72 @@ struct CanvasWorkspaceView: View {
                                    archiveDrag: archiveDrag,
                                    onReorder: { groupId, from, to in
                                        handleSlotReorder(groupId: groupId, from: from, to: to)
-                                   })
-                .frame(width: canvas.isLibraryExpanded ? sidebarWidth : 38,
-                       height: canvas.isLibraryExpanded ? size.height : 34, alignment: .topLeading)
-                .clipped()
-                .padding(.leading, canvas.isLibraryExpanded ? 0 : 12)
-                .padding(.top, canvas.isLibraryExpanded ? 0 : 12 + TapSkin.titlebarInset)
+                                   }, availableWidth: size.width, archiveSession: libraryArchiveSession,
+                                   browser: libraryBrowser, availableSize: size, panelFrame: frame,
+                                   onReference: referenceLibrary, onResize: resizeLibrary,
+                                   coordinateView: { inputRouter.anchorView }, workspaceAssets: workspaceAssets,
+                                   refreshCinemap: onRefreshCinemap, onCinemapItem: onOpenCinemapAsset,
+                                   onCinemapFile: importCinemapAsset, onPinSlots: {
+                                       workspaceAssets.pinSlots($0, store: store)
+                                   }, onUseHistory: useCanvasHistory, onUseTemplate: useCanvasTemplate)
+                .frame(width: canvas.isLibraryExpanded
+                       ? frame.width + (canvas.isLibraryMaximized ? 0 : CanvasSlotLibraryPanel.resizeOutset) : 0,
+                       height: canvas.isLibraryExpanded ? frame.height : 0, alignment: .topLeading)
+                .offset(x: frame.minX, y: frame.minY)
                 .canvasControlRegion("library-panel")
+    }
+
+    private func importCinemapAsset(_ file: URL) {
+        insertLibraryFiles([(file, nil)])
+    }
+
+    private func useCanvasHistory(_ entries: [CanvasGenerationAsset]) {
+        insertLibraryFiles(entries.map { ($0.file, $0.title) })
+    }
+
+    private func insertLibraryFiles(_ files: [(URL, String?)]) {
+        guard !canvas.projectHomePresented else {
+            store.transientUI.showToast("请先打开一个画布项目")
+            return
+        }
+        canvas.isLibraryMaximized = false
+        let view = CanvasLibraryLayout.referenceViewport(viewport: canvasContentViewport, panel: libraryRect)
+        let centre = CanvasGeometry.canvasPoint(screen: CGPoint(x: view.midX, y: view.midY), pan: pan, zoom: zoom)
+        for (index, file) in files.enumerated() {
+            importCanvasResource(file.0, at: CGPoint(x: centre.x + CGFloat(index % 3) * 300,
+                                                     y: centre.y + CGFloat(index / 3) * 250), originalName: file.1)
+        }
+    }
+
+    private func useCanvasTemplate(_ template: WorkflowSkill, drop: CGPoint?) async throws {
+        let project = canvas.activeProjectId
+        let rect = libraryRect(in: viewSize, maximized: false)
+        let view = CanvasLibraryLayout.referenceViewport(viewport: canvasContentViewport, panel: rect)
+        if let drop, (!canvasContentViewport.contains(drop) || (canvas.isLibraryExpanded && libraryRect.contains(drop))) {
+            throw AgentCanvasError.unavailable
+        }
+        let centre = CanvasGeometry.canvasPoint(screen: drop ?? CGPoint(x: view.midX, y: view.midY), pan: effectivePan, zoom: zoom)
+        guard !canvas.projectHomePresented else { throw AgentCanvasError.staleTarget }
+        let models = CrateModelCatalogStore.shared.imageModels + CrateModelCatalogStore.shared.videoModels
+        let instance = try await Task.detached(priority: .userInitiated) { try template.instantiate(values: [:], models: models) }.value
+        guard canvas.activeProjectId == project, !canvas.projectHomePresented else { throw AgentCanvasError.staleTarget }
+        let worldViewport = CGRect(origin: CanvasGeometry.canvasPoint(screen: view.origin, pan: effectivePan, zoom: zoom),
+                                   size: CGSize(width: view.width / zoom, height: view.height / zoom))
+        try await canvas.insertWorkflowTemplate(name: template.name, templateID: template.id, instance: instance,
+                                                near: centre, placementViewport: drop == nil ? worldViewport : nil, zoom: zoom)
+        canvas.isLibraryMaximized = false
+        store.transientUI.showToast("工作流已添加到画布")
     }
 
     private func floatingLayer(size: CGSize) -> some View {
         CanvasAbsoluteLayout {
-
-            // 左上（紧挨侧栏）：项目切换器。
-            //
-            // 贴在画布内容区左上角而不是 App 顶栏：项目是**画布的文档单位**，和顶栏那一排
-            // 「页 / 组」不是同一维度（那两级是槽位容器），并排摆会让人以为有从属关系。
-            entrySection("1-canvas-project", size: size) {
-            HStack(spacing: 10) {
-                CanvasProjectSwitcher(canvas: canvas,
-                                      onSwitch: handleSwitchProject,
-                                      onCreate: handleCreateProject,
-                                      onRename: handleRenameProject,
-                                      onDelete: handleDeleteProject)
-                CanvasSaveProgressView(progress: canvas.saveProgress, retry: { canvas.flushSave() })
-            }
-                .padding(.leading, canvas.isLibraryExpanded ? sidebarWidth + 12 : 60)
-                // v2.16.1: +titlebarInset —— 画布现在黑到窗口顶边，这条 chrome 要落到
-                // 标题栏拖拽区下面，否则点它等于在拖窗口。
-                .padding(.top, 12 + TapSkin.titlebarInset)
-            }
 
             // 右上：连接 Agent、外观、画布 Agent 侧栏与批量生成。
             entrySection("2-canvas-actions", size: size) {
             VStack {
                 HStack(spacing: 8) {
                     Spacer()
+                    CanvasSaveProgressView(progress: canvas.saveProgress, retry: { canvas.flushSave() })
                     Button(action: connectExternalAgent) {
                         CanvasAgentPlug()
                             .stroke(style: StrokeStyle(lineWidth: 1.65, lineCap: .round, lineJoin: .round))
@@ -2047,12 +2358,10 @@ struct CanvasWorkspaceView: View {
                             .frame(width: 44, height: 40)
                     }
                     .buttonStyle(CanvasHeaderButtonStyle(iconOnly: true, isActive: showExternalAgent))
-                    .localizedHelp("连接 Agent")
-                    .localizedAccessibilityLabel("连接 Agent")
+                    .localizedHelp("连接外部 Agent")
+                    .localizedAccessibilityLabel("连接外部 Agent")
                     .accessibilityIdentifier("canvas-connect-agent")
                     .canvasControlRegion("connect-agent")
-                    AppAppearanceButton(compact: true, canvasPalette: true)
-                        .canvasControlRegion("appearance")
                     BatchGenerationEntry(canvasHeader: true, iconOnly: size.width - sidebarWidth < 530) {
                         inputRouter.anchorView?.window?.makeFirstResponder(nil)
                         AttachmentManagerPanelController.shared.close()
@@ -2065,7 +2374,7 @@ struct CanvasWorkspaceView: View {
                 Spacer()
             }
             .padding(.trailing, 16)
-            .padding(.top, max(12 + TapSkin.titlebarInset,
+            .padding(.top, insideWorkspaceStage ? desktopInset + 12 : max(12 + TapSkin.titlebarInset,
                 WorkspaceModeSwitcher.pinnedTopInset + WorkspaceModeSwitcher.preferredHeight + 10))
             }
 
@@ -2076,17 +2385,20 @@ struct CanvasWorkspaceView: View {
             //
             // 位置压在生成按钮下方 52pt：两者都贴右缘，重叠会让生成按钮点不到。
             if showInspector, let sole = canvas.soleSelectedNode {
+                let top = insideWorkspaceStage ? desktopInset + 62 : max(62 + TapSkin.titlebarInset,
+                              WorkspaceModeSwitcher.pinnedTopInset + WorkspaceModeSwitcher.preferredHeight + 60)
                 VStack {
                     HStack {
                         Spacer()
-                        CanvasInspectorPanel(canvas: canvas, node: sole)
+                        CanvasInspectorPanel(canvas: canvas, node: sole, cinemaGuideSize: cinemaCameraPanelSize,
+                                             cinemaTools: filmTools(for: sole),
+                                             maximumHeight: max(180, size.height - top - 16))
                             .canvasControlRegion("inspector")
                     }
                     Spacer()
                 }
                 .padding(.trailing, 16)
-                .padding(.top, max(62 + TapSkin.titlebarInset,
-                    WorkspaceModeSwitcher.pinnedTopInset + WorkspaceModeSwitcher.preferredHeight + 60))
+                .padding(.top, top)
                 .transition(.opacity.combined(with: .move(edge: .trailing)))
             }
 
@@ -2149,7 +2461,6 @@ struct CanvasWorkspaceView: View {
     private func connectExternalAgent() {
         do {
             externalAgentContext = try externalAgentHandoffContext()
-            agentVisible = true
             showExternalAgent = true
         } catch {
             store.transientUI.showToast(error.localizedDescription)
@@ -2290,21 +2601,39 @@ struct CanvasWorkspaceView: View {
         zoom = fit.zoom
     }
 
+    func clearLibraryDragGhost() { ghost = nil }
+
     private func handleSlotDragChanged(_ payload: CanvasSlotDragPayload?, at point: CGPoint) {
+        guard !canvas.projectHomePresented else { ghost = nil; return }
         if let payload {
-            let title = payload.isGroup ? "\(payload.name) · \(payload.slots.count) 个槽位"
+            libraryArchiveSession.end()
+            let title = !payload.references.isEmpty ? "引用 \(payload.references.count) 个槽位"
+                : payload.isGroup ? "\(payload.name) · \(payload.slots.count) 个槽位"
                 : (payload.name.isEmpty ? "槽位 \(payload.slot)" : payload.name)
             ghost = (title, point)
         } else {
             ghost = nil
+            libraryArchiveSession.end()
         }
     }
 
     /// 槽位库拖拽落到画布：把落点换算成画布坐标后摆上去。
     func handleSlotDrop(_ payload: CanvasSlotDragPayload, screenPoint: CGPoint) {
         ghost = nil
+        guard !canvas.projectHomePresented else { return }
+        guard !canvas.isLibraryExpanded || !libraryRect.contains(screenPoint) else { return }
         guard canvasContentViewport.contains(screenPoint) else { return }
+        libraryBrowser.ownsKeyboard = false
+        inputRouter.anchorView?.window?.makeFirstResponder(nil)
         let canvasPoint = CanvasGeometry.canvasPoint(screen: screenPoint, pan: pan, zoom: zoom)
+        if !payload.references.isEmpty {
+            canvas.placeLibraryReferences(payload.references, at: canvasPoint)
+            return
+        }
+        if payload.attachmentIDs != nil {
+            Task { @MainActor in await copyLibraryAttachments(payload, target: nil, at: canvasPoint) }
+            return
+        }
         if payload.isGroup {
             let projectID = canvas.activeProjectId
             let storage = store.canvasStorage(groupId: payload.groupId)
@@ -2347,8 +2676,7 @@ struct CanvasWorkspaceView: View {
                 nodeMountQueue.admitNative(fresh.filter { id in
                     guard let slot = slots.first(where: { CanvasNode.makeId(groupId: payload.groupId, slot: $0) == id }),
                           let content = prepared.2[slot], let text = content.plainText else { return false }
-                    return !text.isEmpty
-                        && CanvasFanGeometry.allCardSources(attachmentIndices: [], text: text).count <= 5
+                    return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 })
                 // Native hit routing reads the latest measurements directly.
                 // The entry has fixed final geometry; no completion publication
@@ -2382,6 +2710,27 @@ struct CanvasWorkspaceView: View {
                                      at: canvasPoint)
         // 拖了半天却没多出卡片，必须说清是"已经在上面了"而不是"拖丢了"。
         if !result.isNew { store.transientUI.showToast(result.message) }
+    }
+
+    private func referenceLibrary(_ payloads: [CanvasSlotDragPayload]) {
+        guard !canvas.projectHomePresented else {
+            store.transientUI.showToast("请先选择一个画布项目")
+            return
+        }
+        libraryBrowser.preview = nil
+        libraryBrowser.attachmentEntryID = nil
+        libraryBrowser.ownsKeyboard = false
+        inputRouter.anchorView?.window?.makeFirstResponder(nil)
+        canvas.isLibraryMaximized = false
+        let viewport = CanvasLibraryLayout.referenceViewport(viewport: canvasContentViewport,
+            panel: canvas.isLibraryExpanded ? libraryRect : nil)
+        let point = CGPoint(x: viewport.midX, y: viewport.midY)
+        if payloads.count > 1 {
+            let references = payloads.map { CanvasLibraryReference(pageID: $0.pageId, groupID: $0.groupId, slot: $0.slot, name: $0.name) }
+            canvas.placeLibraryReferences(references, at: CanvasGeometry.canvasPoint(screen: point, pan: pan, zoom: zoom))
+        } else if let payload = payloads.first {
+            handleSlotDrop(payload, screenPoint: point)
+        }
     }
 
     // MARK: - 槽位数据（v2.11.7 hotfix20：节点 = 槽位，画布只存摆位）
@@ -2428,7 +2777,12 @@ struct CanvasWorkspaceView: View {
     }
 
     func beginEdit(_ node: CanvasNode) {
-        if node.kind.cardForm == .tool {
+        if node.kind.isRetired {
+            canvas.select(id: node.id, additive: false)
+            openInputFiles(node)
+            return
+        }
+        if node.kind.isEditableTool {
             canvas.select(id: node.id, additive: false)
             openTool(node)
             return
@@ -2440,6 +2794,9 @@ struct CanvasWorkspaceView: View {
         }
         if composingNodeId != nil || (editingNodeId != nil && editingNodeId != node.id) {
             endInlineEditing()
+        }
+        if node.kind == .slot, contentSnapshots.entry(node) == nil {
+            _ = store.canvasTextDocument(groupID: node.groupId, slot: node.slot)
         }
         canvas.select(id: node.id, additive: false)
         editingNodeId = node.id
@@ -2476,12 +2833,50 @@ struct CanvasWorkspaceView: View {
 
     // MARK: - 项目（v2.13.0）
 
+    private func consumeProjectNavigation() {
+        guard let request = canvas.projectNavigationRequest else { return }
+        canvas.projectNavigationRequest = nil
+        switch request.action {
+        case "project": handleSwitchProject(request.projectID)
+        case "create": handleCreateProject(request.name)
+        case "rename":
+            if canvas.renameProject(id: request.projectID, name: request.name) {
+                store.transientUI.showToast("已重命名为「\(request.name)」")
+            }
+        case "delete":
+            if let project = canvas.projects.first(where: { $0.id == request.projectID }) {
+                handleDeleteProject(project)
+            }
+        case "assets":
+            endInlineEditing()
+            workspaceAssets.open(from: .canvas, canvas: canvas)
+        case "templates":
+            endInlineEditing()
+            workspaceAssets.openWorkflows(canvas: canvas)
+        case "home", "all":
+            endInlineEditing()
+            cancelCanvasPointer()
+            addMenu = nil
+            previewTarget = nil
+            pileGalleryID = nil
+            canvas.allProjectsPresented = request.action == "all"
+            canvas.projectHomePresented = true
+        default: break
+        }
+    }
+
     /// 切项目。
     ///
     /// `CanvasStore.switchProject` 内部会先把当前项目落盘、再换文档、并清掉撤销栈
     /// （跨项目 Cmd+Z 会把 A 的节点写进 B 的文档，见那边的注释）。
     private func handleSwitchProject(_ id: String) {
+        guard canvas.projects(in: WorkspaceTeamDirectory.shared.activeID).contains(where: { $0.id == id }) else { return }
+        canvas.allProjectsPresented = false
         endInlineEditing()
+        if id == canvas.activeProjectId {
+            canvas.projectHomePresented = false
+            return
+        }
         guard canvas.switchProject(to: id) else {
             if case .failed = canvas.saveStatus {
                 store.transientUI.showToast("画布保存失败，请先重试保存后再切换项目")
@@ -2497,6 +2892,7 @@ struct CanvasWorkspaceView: View {
         zoom = canvas.zoom
         // 切过来的项目也要对一次账：它上次退出前可能删过节点而没轮到对账（崩溃 / 强退）。
         _ = reconcilePrivateContents()
+        canvas.projectHomePresented = false
         store.transientUI.showToast("已切到项目「\(canvas.activeProject.name)」")
     }
 
@@ -2509,12 +2905,19 @@ struct CanvasWorkspaceView: View {
             store.transientUI.showToast("画布保存失败，请先重试保存")
             return
         }
+        let previousID = canvas.activeProjectId
         let project = canvas.createProject(name: name)
+        guard project.id != previousID else {
+            store.transientUI.showToast("项目创建失败，请重试")
+            return
+        }
         pan = canvas.pan
         zoom = canvas.zoom
         // 私有组当场建好：不等到"第一次新建节点"时才建，是为了让删项目那条路径永远有东西可删
         // （否则会出现"组不存在 → 删除静默失败"的分支，而那条分支只有极少数项目会走到，最容易腐坏）。
         _ = store.ensureCanvasPrivateGroup(id: project.privateGroupId, name: project.privateGroupName)
+        canvas.allProjectsPresented = false
+        canvas.projectHomePresented = false
         store.transientUI.showToast("已新建项目「\(project.name)」")
     }
 
@@ -2523,22 +2926,36 @@ struct CanvasWorkspaceView: View {
         store.transientUI.showToast("已重命名为「\(canvas.activeProject.name)」")
     }
 
-    /// 删项目：画布文档 + 私有槽位组一起删，都走软删除。
-    ///
-    /// 顺序刻意是"先删文档/索引，再删私有组"：反过来的话，一旦删组成功而删文档失败，画布上会留着
-    /// 一批指向已消失组的节点（`groupId#slot` 找不到内容 → 满屏空卡片）。而现在这个顺序下最坏的
-    /// 结果是留下一个不再被任何项目引用的私有组，那是可以被下次清理收拾的静默残留，不影响使用。
+    /// The store commits documents, private contents and index together.
     private func handleDeleteProject(_ project: CanvasProject) {
-        guard let deleted = canvas.deleteProject(id: project.id) else {
-            if case .failed = canvas.saveStatus {
-                store.transientUI.showToast("画布保存失败，项目未删除")
-            } else { store.transientUI.showToast("至少要保留一个项目") }
-            return
+        let wasActive = project.id == canvas.activeProjectId
+        switch canvas.deleteProject(id: project.id) {
+        case .deleted(let receipt):
+            pan = canvas.pan
+            zoom = canvas.zoom
+            store.bumpCanvasSlotRevision()
+            store.refreshTrigger = UUID()
+            if wasActive { canvas.projectHomePresented = true }
+            store.transientUI.showToast("已删除项目「\(receipt.project.name)」（内容可在回收站恢复）")
+        case .notFound:
+            store.transientUI.showToast("项目已不存在，请刷新项目列表")
+        case .lastProject:
+            store.transientUI.showToast("至少要保留一个项目")
+        case .failed(let failure):
+            store.transientUI.showToast(failure.localizedDescription)
+            if failure.requiresRecovery {
+                let details = ([failure.message, "回滚失败："] + failure.rollbackErrors
+                    + ["保留的恢复路径："] + failure.recoveryPaths.map(\.path)).joined(separator: "\n")
+                NSLog("[CanvasProjectDeletion] %@", details)
+                let alert = NSAlert()
+                alert.alertStyle = .critical
+                alert.messageText = "项目删除未完成，需要恢复数据"
+                alert.informativeText = details
+                alert.addButton(withTitle: "关闭")
+                if let window = inputRouter.anchorView?.window { alert.beginSheetModal(for: window) }
+                else { alert.runModal() }
+            }
         }
-        pan = canvas.pan
-        zoom = canvas.zoom
-        _ = store.deleteCanvasPrivateGroup(id: deleted.privateGroupId)
-        store.transientUI.showToast("已删除项目「\(deleted.name)」（内容可在回收站恢复）")
     }
 
     // MARK: - 删除节点
@@ -2690,6 +3107,15 @@ struct CanvasWorkspaceView: View {
 
     /// 键盘动作。返回 true = 已消费，事件不再下派给系统。
     func handleKeyAction(_ action: CanvasKeyBinding.Action) -> Bool {
+        guard !canvas.projectHomePresented else { return false }
+        if audioReferenceTarget != nil {
+            if action == .cancel { audioReferenceTarget = nil }
+            return true
+        }
+        if timelineVideoPicker != nil {
+            if action == .cancel { closeTimelineVideoPicker() }
+            return true
+        }
         // #region debug-point B-C:key-action
         #if DEBUG
         if ProcessInfo.processInfo.environment["CLIPSLOTS_REFERENCE_DELETE_PROBE"] == "1" { var r = URLRequest(url: URL(string: "http://127.0.0.1:7792/event")!); r.httpMethod = "POST"; r.httpBody = try? JSONSerialization.data(withJSONObject: ["sessionId": "canvas-reference-delete", "runId": ProcessInfo.processInfo.environment["CANVAS_DEBUG_RUN"] ?? "pre-fix", "hypothesisId": "B-C", "msg": "[DEBUG] canvas key action", "data": ["action": String(describing: action), "editing": editingNodeId ?? "", "composing": composingNodeId ?? "", "selected": canvas.selectedNodeIds.sorted()]]); URLSession.shared.dataTask(with: r).resume() }
@@ -2845,6 +3271,7 @@ struct CanvasWorkspaceView: View {
     ///
     /// 所以现在只有一条语义：**Cmd+N = 把槽位 N 放到画布上**。已经在上面了就选中它并说明原因。
     private func handleSlotCommand(_ slot: Int) -> Bool {
+        guard !canvas.projectHomePresented else { return true }
         let groupId = store.activeHotkeySpecialSlotId
         let text = store.canvasSlotText(groupId: groupId, slot: slot) ?? ""
         let attachments = store.canvasSlotAttachments(groupId: groupId, slot: slot)
@@ -2932,25 +3359,20 @@ struct CanvasGridBackground: View {
     var body: some View {
         Canvas { context, canvasSize in
             let step = CanvasGeometry.gridScreenStep(base: TapSkin.gridStep, zoom: zoom)
-            let xs = CanvasGeometry.gridLineOffsets(viewLength: canvasSize.width,
-                                                    panComponent: pan.width, step: step)
-            let ys = CanvasGeometry.gridLineOffsets(viewLength: canvasSize.height,
-                                                    panComponent: pan.height, step: step)
-            // 上限保护：xs × ys 在极端窗口尺寸下可能上万，`Path` 里塞太多子路径会拖慢每帧。
-            // 4000 个点已经远超"看得出是点阵"所需（1440×900 的窗口按 16pt 间距约 5000 个，
-            // 到这个量级视觉上早已饱和，少画一些完全看不出来）。
-            let budget = 4000
-            var path = Path()
-            var drawn = 0
-            let d = TapSkin.gridDotSize
-            outer: for y in ys {
-                for x in xs {
-                    path.addEllipse(in: CGRect(x: x - d / 2, y: y - d / 2, width: d, height: d))
-                    drawn += 1
-                    if drawn >= budget { break outer }
-                }
+            guard pan.width.isFinite else { return }
+            let offset = pan.width.truncatingRemainder(dividingBy: step)
+            let startX = offset > 0 ? offset - step : offset
+            let rows = CanvasGeometry.gridLineOffsets(viewLength: canvasSize.height + TapSkin.gridDotSize / 2,
+                                                      panComponent: pan.height, step: step)
+            // A round cap on a zero-length dash draws one dot. Draw one path
+            // segment per row so window size never cuts off the grid.
+            var lines = Path()
+            for y in rows {
+                lines.move(to: CGPoint(x: startX, y: y))
+                lines.addLine(to: CGPoint(x: canvasSize.width + step, y: y))
             }
-            context.fill(path, with: .color(TapSkin.gridDot))
+            context.stroke(lines, with: .color(TapSkin.gridDot),
+                           style: StrokeStyle(lineWidth: TapSkin.gridDotSize, lineCap: .round, dash: [0, step]))
         }
     }
 }

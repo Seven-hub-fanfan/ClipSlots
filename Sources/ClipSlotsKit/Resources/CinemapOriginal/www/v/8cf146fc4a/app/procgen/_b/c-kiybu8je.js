@@ -1,0 +1,1 @@
+function n(r,d){r=r-0;var a=e(),o=a[r];return o}import{_ as c}from"./c-gu6yfben.js";function s(r){r&&(r[n(0)]===!0&&t.add(r),r[n(0)]=!1)}function u(r){return!!r&&(r[n(0)]===!0||t.has(r))}var t,i=c({"dist/app/procgen/ui/restored.js"(){t=new WeakSet}});function e(){var r=["restored"];return e=function(){return r},e()}export{s as c,i,u as w};

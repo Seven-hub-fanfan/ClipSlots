@@ -15,6 +15,7 @@ public final class WorkflowSkillStore {
         public var nodeCount: Int
         public var edgeCount: Int
         public var digests: [String: String]
+        public var tags: [String]?
         public var sourceLabel: String {
             (scope == .personal ? "个人 Skill" : "当前项目") + " · v\(version) · \(id.uuidString.prefix(6))"
         }
@@ -29,6 +30,15 @@ public final class WorkflowSkillStore {
         directory(entry.id).appendingPathComponent("versions/\(entry.version)", isDirectory: true)
     }
     public func markdownURL(_ entry: Entry) -> URL { versionDirectory(entry).appendingPathComponent("SKILL.md") }
+    public func coverData(_ entry: Entry) -> Data? {
+        guard let digest = entry.digests["cover.jpg"] else { return nil }
+        let url = versionDirectory(entry).appendingPathComponent("cover.jpg")
+        guard let info = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+              info.isRegularFile == true, (info.fileSize ?? Int.max) <= 1_000_000,
+              let data = try? Data(contentsOf: url), CanvasWorkflowSnapshot.digest(data) == digest
+        else { return nil }
+        return data
+    }
     private func decode<T: Decodable>(_ type: T.Type, at url: URL, limit: Int = 16_000_000) throws -> T {
         let size = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         guard size.isRegularFile == true, (size.fileSize ?? Int.max) <= limit else {
@@ -117,8 +127,13 @@ public final class WorkflowSkillStore {
     }
     /// expectedVersion prevents a stale editor from overwriting an intervening save.
     @discardableResult
-    public func save(_ draft: WorkflowSkill, expectedVersion: Int? = nil) throws -> Entry {
+    public func save(_ draft: WorkflowSkill, expectedVersion: Int? = nil,
+                     tags: [String]? = nil, coverJPEG: Data? = nil) throws -> Entry {
         try draft.validate()
+        guard (tags?.count ?? 0) <= 5, tags?.allSatisfy({ !$0.isEmpty && $0.count <= 15 }) ?? true,
+              (coverJPEG?.count ?? 0) <= 1_000_000 else {
+            throw AgentOperationError("模板封面或标签超出限制。")
+        }
         try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let fd = open(root.appendingPathComponent(".lock").path, O_CREAT | O_RDWR, 0o600)
         guard fd >= 0 else { throw AgentOperationError("无法锁定 Skill 存储。") }
@@ -148,17 +163,18 @@ public final class WorkflowSkillStore {
         while fm.fileExists(atPath: dir.appendingPathComponent("versions/\(skill.version)").path) { skill.version += 1 }
         let metadata = Metadata(id: skill.id, version: skill.version, name: skill.name, summary: skill.summary,
             method: skill.method, scope: skill.scope, projectID: skill.projectID)
-        let files: [String: Data] = [
+        var files: [String: Data] = [
             "metadata.json": try CanvasWorkflowSnapshot.jsonData(metadata),
             "workflow.json": try CanvasWorkflowSnapshot.jsonData(skill.graph),
             "provenance.json": try CanvasWorkflowSnapshot.jsonData(skill.provenance),
             "SKILL.md": Data(try skill.markdown().utf8)
         ]
+        if let coverJPEG = coverJPEG ?? current.flatMap({ coverData($0) }) { files["cover.jpg"] = coverJPEG }
         guard files.values.allSatisfy({ $0.count <= 16_000_000 }) else { throw AgentOperationError("Skill 内容过大。") }
         let entry = Entry(id: skill.id, version: skill.version, name: skill.name, summary: skill.summary,
             scope: skill.scope, projectID: skill.projectID, savedAt: Date(),
             nodeCount: skill.graph.nodes.count, edgeCount: skill.graph.edges.count,
-            digests: files.mapValues(CanvasWorkflowSnapshot.digest))
+            digests: files.mapValues(CanvasWorkflowSnapshot.digest), tags: tags ?? current?.tags)
         let stage = dir.appendingPathComponent(".stage-\(UUID())", isDirectory: true)
         try fm.createDirectory(at: stage, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: stage) }

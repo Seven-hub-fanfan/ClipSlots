@@ -1,0 +1,1 @@
+import{_ as i}from"./c-gu6yfben.js";function s({n:l,count:t,m2:n,dry:a,area:r}){if(l==null||!(t>0)||l>=t*.9)return null;if(!(r>0)||n==null||a==null)return"small";let u=Math.max(0,r-a),e=Math.max(0,a-n);return(u+e)/r<.5?"small":u>e?"water":"built"}var m=i({"dist/app/procgen/crowd/capacity.js"(){}});export{m as i,s};

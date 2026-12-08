@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>zh_CN</string>
 	<key>CFBundleDisplayName</key>
-	<string>ClipSlots</string>
+	<string>ClipFlow</string>
 	<key>CFBundleExecutable</key>
 	<string>ClipSlots</string>
 	<key>CFBundleIconFile</key>
@@ -15,13 +15,13 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>ClipSlots</string>
+	<string>ClipFlow</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.17.108</string>
+    <string>2.17.261</string>
 	<key>CFBundleVersion</key>
-    <string>21710839</string>
+    <string>21726101</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -30,12 +30,18 @@
 			<key>CFBundleURLSchemes</key>
 			<array><string>com.clipslots.app</string></array>
 		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.clipslots.app.account</string>
+			<key>CFBundleURLSchemes</key>
+			<array><string>com.clipslots.app.account</string></array>
+		</dict>
 	</array>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>ClipSlots Package</string>
+			<string>ClipFlow Package</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -47,7 +53,7 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>ClipSlots 在你主动执行应用更新、安装 CLI 等操作时，通过系统脚本完成安装。</string>
+	<string>ClipFlow 在你主动执行应用更新、安装 CLI 等操作时，通过系统脚本完成安装。</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
@@ -62,7 +68,7 @@
 			<key>UTTypeConformsTo</key>
 			<array><string>public.zip-archive</string></array>
 			<key>UTTypeDescription</key>
-			<string>ClipSlots Package</string>
+			<string>ClipFlow Package</string>
 			<key>UTTypeTagSpecification</key>
 			<dict>
 				<key>public.filename-extension</key>
@@ -75,7 +81,7 @@
 			<key>UTTypeConformsTo</key>
 			<array><string>public.data</string></array>
 			<key>UTTypeDescription</key>
-			<string>ClipSlots 整组附件</string>
+			<string>ClipFlow 整组附件</string>
 		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
@@ -83,7 +89,7 @@
 			<key>UTTypeConformsTo</key>
 			<array><string>public.data</string></array>
 			<key>UTTypeDescription</key>
-			<string>ClipSlots 槽位文件</string>
+			<string>ClipFlow 槽位文件</string>
 		</dict>
 	</array>
 	<key>NSSpeechRecognitionUsageDescription</key>

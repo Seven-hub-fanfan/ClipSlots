@@ -4,7 +4,9 @@ import ClipSlotsKit
 extension CanvasWorkspaceView {
     /// Disk validation precedes the graph commit, on a worker. No provisional
     /// node points at an unverified slot, and a project switch cancels the commit.
-    @MainActor func createNodeFromMenu(kind: CanvasNodeKind, request: AddNodeRequest) async {
+    @MainActor func createNodeFromMenu(kind: CanvasNodeKind, request: AddNodeRequest,
+                                      mediaRole: CanvasMediaRole? = nil, canCommit: () -> Bool = { true }) async {
+        guard kind.isAvailableForCreation, canCommit(), !Task.isCancelled else { return }
         let project = canvas.activeProjectId, group = canvas.privateGroupId
         let name = canvas.activeProject.privateGroupName, page = store.currentPageId
         let referenced = Set(request.allParentIds + [request.childNodeId].compactMap { $0 })
@@ -31,33 +33,42 @@ extension CanvasWorkspaceView {
                     } catch { continuation.resume(returning: nil) }
                 }
             }
-            guard canvas.activeProjectId == project, !Task.isCancelled else { return }
+            guard canvas.activeProjectId == project, !Task.isCancelled, canCommit() else { return }
             guard let slot else {
                 store.transientUI.showToast("存储繁忙或本项目未入库槽位已满，请稍后重试或归档节点")
                 return
             }
             // Another queued click may have committed while this worker read.
             guard !canvas.occupiedSlots(inGroup: group).contains(slot) else { continue }
-            guard await store.flushCanvasTextDocumentsAsync(), canvas.activeProjectId == project else { return }
+            guard await store.flushCanvasTextDocumentsAsync(), canvas.activeProjectId == project,
+                  !Task.isCancelled, canCommit() else { return }
             guard !canvas.occupiedSlots(inGroup: group).contains(slot) else { continue }
             guard !canvas.connectionPolicy.readOnly,
                   referenced.allSatisfy({ canvas.connectionPolicy.canConnect(nodeID: $0) }) else { return }
+            var audioDefaults: CanvasToolConfiguration?
+            if kind == .audio, mediaRole == nil {
+                var config = CanvasToolConfiguration()
+                config.audio.scene = .speech
+                config.audio.sampleRate = 24_000
+                audioDefaults = config
+            }
             let result = canvas.placeSlot(pageId: page, groupId: group, slot: slot,
                 name: kind == .text ? "文本" : kind.displayName, at: request.canvasPoint, kind: kind,
-                parentNodeIds: request.allParentIds.filter { canvas.node(id: $0) != nil }, avoidOverlap: true)
+                parentNodeIds: request.allParentIds.filter { canvas.node(id: $0) != nil }, avoidOverlap: true,
+                mediaRole: mediaRole ?? (kind.isMediaNode || kind == .audio ? .generation : nil),
+                initialTools: audioDefaults)
             if let child = request.childNodeId, canvas.node(id: child) != nil {
                 _ = canvas.connect(from: result.node.id, to: child)
             }
             refreshCanvasContent()
             if kind.cardForm == .tool {
                 let session = CanvasToolSession(canvas: canvas, store: store, node: result.node, attachments: [])
-                if kind == .timeline || kind == .stage || kind == .audio {
+                if kind == .timeline {
                     for parentID in request.allParentIds {
                         guard canvas.activeProjectId == project, let parent = canvas.node(id: parentID) else { return }
                         for attachment in renderAttachments(for: parent) {
                             let ext = (attachment.name as NSString).pathExtension.lowercased()
-                            let allowed = kind == .timeline ? ["mp4","mov","m4v","wav","mp3","m4a","aiff","caf"] :
-                                kind == .stage ? ["glb","obj","dae","scn","usdz"] : ["wav","mp3","m4a","aiff","caf"]
+                            let allowed = ["mp4","mov","m4v"]
                             guard allowed.contains(ext), let path = [attachment.storagePath, attachment.path, attachment.originalPath]
                                 .compactMap({ $0 }).first(where: { FileManager.default.fileExists(atPath: $0) }) else { continue }
                             do {
@@ -73,8 +84,7 @@ extension CanvasWorkspaceView {
                         }
                     }
                 }
-                guard canvas.activeProjectId == project, let current = canvas.node(id: result.node.id) else { return }
-                CanvasToolWindows.shared.open(node: current, canvas: canvas, store: store, attachments: session.attachments)
+                // FKe places/selects a node. Preview and studio open explicitly.
             }
             return
         }

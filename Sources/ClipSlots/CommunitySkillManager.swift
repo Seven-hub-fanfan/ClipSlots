@@ -223,7 +223,7 @@ final class CommunitySkillManager: ObservableObject {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.message = "选择 Skill 压缩包（.zip）或单个 SKILL.md 文件"
-        panel.prompt = "上传"
+        panel.prompt = AppInterfaceStrings.text("上传")
         if #available(macOS 12.0, *) {
             var types: [UTType] = [.zip]
             if let md = UTType(filenameExtension: "md") { types.append(md) }

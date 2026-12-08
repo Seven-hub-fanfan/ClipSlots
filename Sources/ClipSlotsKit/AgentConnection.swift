@@ -153,14 +153,21 @@ public struct AgentProviderTransport: AgentTransport {
             guard (200...299).contains(status) else {
                 return .init(statusCode: status, chunks: .init { $0.yield(data); $0.finish() })
             }
-            let assistant = try ModelTextWire.assistant(JSONDecoder().decode(JSONValue.self, from: data), contract: profile.contract)
+            let root = try JSONDecoder().decode(JSONValue.self, from: data)
+            let assistant = try ModelTextWire.assistant(root, contract: profile.contract)
             var delta = assistant.objectValue ?? [:]
             if let calls = delta["tool_calls"]?.arrayValue {
                 delta["tool_calls"] = .array(calls.enumerated().map { index, call in
                     var value = call.objectValue ?? [:]; value["index"] = .number(Double(index)); return .object(value)
                 })
             }
-            let chunk: JSONValue = ["choices": [["index": 0, "delta": .object(delta), "finish_reason": assistant["tool_calls"] == nil ? "stop" : "tool_calls"]]]
+            var fields: [String: JSONValue] = ["choices": [["index": 0, "delta": .object(delta), "finish_reason": assistant["tool_calls"] == nil ? "stop" : "tool_calls"]]]
+            let usage = ModelTokenUsage.parse(root)
+            var tokens: [String: JSONValue] = [:]
+            if let input = usage.input { tokens["prompt_tokens"] = .number(Double(input)) }
+            if let output = usage.output { tokens["completion_tokens"] = .number(Double(output)) }
+            if !tokens.isEmpty { fields["usage"] = .object(tokens) }
+            let chunk = JSONValue.object(fields)
             let text = "data: " + (try chunk.encodedText()) + "\n\ndata: [DONE]\n\n"
             return .init(statusCode: status, chunks: .init { $0.yield(Data(text.utf8)); $0.finish() })
         }

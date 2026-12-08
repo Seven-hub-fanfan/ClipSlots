@@ -527,7 +527,7 @@ public final class SlotStorage {
 
     @discardableResult
     public func set(_ slot: Int, content: SlotContent, replacingLabel: Bool = false,
-                    preparedBody: PreparedSlotBody? = nil) -> Bool {
+                    preparedBody: PreparedSlotBody? = nil, attachmentSources: [UUID: URL] = [:]) -> Bool {
         // DS-3 / CR-3 (v2.10.30): a deleted group's storage must never write again.
         if isInvalidated {
             NSLog("[ClipSlots] SlotStorage.set slot=\(slot): refused — storage invalidated (group deleted)")
@@ -551,7 +551,7 @@ public final class SlotStorage {
                 }
                 do {
                     let persisted = try writeSlotContent(content, to: slot, replacingLabel: replacingLabel,
-                                                         preparedBody: preparedBody)
+                                                         preparedBody: preparedBody, attachmentSources: attachmentSources)
                     // P2-C (v2.10.44): cache the PERSISTED attachments (data=nil, storagePath →
                     // on-disk `.bin`) rather than the caller's `content`, which still carries the
                     // inline attachment bytes. Caching `content` kept those bytes resident until
@@ -727,6 +727,9 @@ public final class SlotStorage {
         public let preview: String
         public let attachmentCount: Int
         public let isEmpty: Bool
+        public let attachments: [SlotContent.SlotAttachment]
+        public var cover: SlotContent.SlotAttachment? = nil
+        public var revision: String = ""
     }
 
     public func librarySummaries(slotCount: Int) -> [Int: LibrarySummary] {
@@ -757,9 +760,35 @@ public final class SlotStorage {
             }
             guard let content else { continue }
             let text = content.plainText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let summary = LibrarySummary(slot: slot, label: content.label ?? getLabel(slot),
+            var summary = LibrarySummary(slot: slot, label: content.label ?? getLabel(slot),
                 preview: String(text.prefix(512)), attachmentCount: content.attachments.count,
-                isEmpty: content.isEmpty)
+                isEmpty: content.isEmpty, attachments: content.attachments)
+            summary.revision = "\(content.contentId):\(content.updatedAt):\(String(describing: fingerprint))"
+            let coverID = UUID(uuidString: content.contentId) ?? UUID()
+            if let manual = content.manualThumbnailId {
+                summary.cover = .init(id: coverID, name: "封面", type: .image,
+                    path: directory.appendingPathComponent("attachments/\(manual).bin").path, createdAt: content.timestamp)
+            } else if let file = content.primaryFileURL {
+                summary.cover = .init(id: coverID, name: file.lastPathComponent,
+                    type: .file, path: file.path, createdAt: content.timestamp)
+            } else if content.items.flatMap({ $0 }).contains(where: { SlotContent.isImagePasteboardType($0.type) }) {
+                let itemDirs = (try? FileManager.default.contentsOfDirectory(at: directory,
+                    includingPropertiesForKeys: nil)) ?? []
+                for itemDir in itemDirs.sorted(by: { $0.path < $1.path }) where itemDir.lastPathComponent.hasPrefix("item_") {
+                    let files = (try? FileManager.default.contentsOfDirectory(at: itemDir, includingPropertiesForKeys: nil)) ?? []
+                    if let image = files.sorted(by: { $0.path < $1.path }).first(where: {
+                        $0.pathExtension == "bin" && SlotContent.isImagePasteboardType(decodeSafeFileName($0.deletingPathExtension().lastPathComponent))
+                    }) {
+                        summary.cover = .init(id: coverID, name: "图片", type: .image, path: image.path, createdAt: content.timestamp)
+                        break
+                    }
+                }
+            }
+            // An input attachment is a fallback only when the slot has no
+            // displayable body. Keep explicit cover choices above.
+            if summary.cover == nil && text.isEmpty {
+                summary.cover = content.attachments.first
+            }
             result[slot] = summary
             queue.sync {
                 libraryCache[slot] = summary
@@ -1359,7 +1388,8 @@ public final class SlotStorage {
     /// A slot with no attachments returns the (empty) `content.attachments` unchanged.
     @discardableResult
     private func writeSlotContent(_ content: SlotContent, to slot: Int, replacingLabel: Bool = false,
-                                  preparedBody: PreparedSlotBody? = nil) throws -> PersistedSlotShape {
+                                  preparedBody: PreparedSlotBody? = nil,
+                                  attachmentSources: [UUID: URL] = [:]) throws -> PersistedSlotShape {
         var content = content
         let slotDir = baseURL.appendingPathComponent(String(slot))
         // P2-C (v2.10.44): the attachment shape actually written to disk. Defaults to the
@@ -1474,7 +1504,8 @@ public final class SlotStorage {
                 // （data 置 nil）。externalizeAttachments 在 staging 目录内落盘，随整槽目录原子 swap
                 // 一并生效——JSON 与其引用的 .bin 文件永远同生共死，不会出现「JSON 指向不存在字节」。
                 if !content.attachments.isEmpty {
-                    let externalized = try externalizeAttachments(content.attachments, slot: slot, stagingDir: stagingDir)
+                    let externalized = try externalizeAttachments(content.attachments, slot: slot, stagingDir: stagingDir,
+                                                                    attachmentSources: attachmentSources)
                     persistedAttachments = externalized
                     let attData = try JSONEncoder().encode(externalized)
                     try attData.write(to: stagingDir.appendingPathComponent("attachments.json"), options: .atomic)
@@ -1683,7 +1714,8 @@ public final class SlotStorage {
     ///   4) 以上皆无（url / reference / 真断链）——原样保留元数据，不外置。
     private func externalizeAttachments(_ attachments: [SlotContent.SlotAttachment],
                                         slot: Int,
-                                        stagingDir: URL) throws -> [SlotContent.SlotAttachment] {
+                                        stagingDir: URL,
+                                        attachmentSources: [UUID: URL]) throws -> [SlotContent.SlotAttachment] {
         let fm = FileManager.default
         let finalAttachmentsDir = baseURL.appendingPathComponent(String(slot))
             .appendingPathComponent("attachments", isDirectory: true)
@@ -1705,7 +1737,15 @@ public final class SlotStorage {
             let finalPath = finalAttachmentsDir.appendingPathComponent(binName).path
 
             var out = att
-            if let inline = att.data, !inline.isEmpty {
+            if let source = attachmentSources[att.id] {
+                // An import source is required input, never a persistent fallback path.
+                try ensureStagingDir()
+                guard ingestExternalFile(at: source, to: destFile) else {
+                    throw SlotStorageError.attachmentIngestFailed(slot: slot, attachment: att.id, source: source.path)
+                }
+                out.data = nil
+                out.storagePath = finalPath
+            } else if let inline = att.data, !inline.isEmpty {
                 // 情形 1：内联字节 → 落成独立文件。
                 try ensureStagingDir()
                 try inline.write(to: destFile, options: .atomic)

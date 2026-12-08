@@ -37,6 +37,8 @@ final class AgentVoiceInput: ObservableObject {
     private var meter: VoiceCaptureMeter?
     private var meterTimer: Timer?
     private var recognizedText = ""
+    private var onCompletion: ((String, String?) -> Void)?
+    private var lastSpeechAudio = 0.0
     private var startTask: Task<Void, Never>?
     private let speechPermission: () async -> Bool
     private let microphonePermission: () async -> Bool
@@ -68,9 +70,11 @@ final class AgentVoiceInput: ObservableObject {
         }
     }
 
-    func start(onText: @escaping (String) -> Void) {
+    func start(locale: Locale = .current, stopAfterSilence: Bool = false,
+               onCompletion: ((String, String?) -> Void)? = nil, onText: @escaping (String) -> Void) {
         guard !isRecording, !isStarting else { return }
         error = nil; isStarting = true; isFinishing = false; recognizedText = ""; levels.audioLevel = 0
+        self.onCompletion = onCompletion
         let ticket = UUID(); generation = ticket
         timeout = Task { [weak self] in
             try? await Task.sleep(for: .seconds(45))
@@ -80,11 +84,11 @@ final class AgentVoiceInput: ObservableObject {
         startTask = Task {
             let authorized = await speechPermission()
             guard !Task.isCancelled, generation == ticket else { return }
-            guard authorized else { finish("请在系统设置中允许 ClipSlots 使用语音识别。"); return }
+            guard authorized else { finish("请在系统设置中允许 ClipFlow 使用语音识别。"); return }
             let microphone = await microphonePermission()
             guard !Task.isCancelled, generation == ticket else { return }
-            guard microphone else { finish("请在系统设置中允许 ClipSlots 使用麦克风。"); return }
-            guard let recognizer = SFSpeechRecognizer(locale: .current), recognizer.isAvailable,
+            guard microphone else { finish("请在系统设置中允许 ClipFlow 使用麦克风。"); return }
+            guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable,
                   recognizer.supportsOnDeviceRecognition else {
                 finish("当前语言的本地语音识别不可用，请在系统设置中下载语音资源。"); return
             }
@@ -122,6 +126,7 @@ final class AgentVoiceInput: ObservableObject {
                 Task { @MainActor in
                     guard let self, self.generation == ticket else { return }
                     if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        if text != self.recognizedText { self.lastSpeechAudio = ProcessInfo.processInfo.systemUptime }
                         self.recognizedText = text
                         onText(text)
                     }
@@ -133,13 +138,17 @@ final class AgentVoiceInput: ObservableObject {
                 isStarting = false; isRecording = true
                 startTask = nil
                 timeout?.cancel()
+                lastSpeechAudio = ProcessInfo.processInfo.systemUptime
                 let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
                     MainActor.assumeIsolated {
                         guard let self, self.isRecording, self.generation == ticket else { return }
                         let level = self.meter?.level ?? 0
+                        let now = ProcessInfo.processInfo.systemUptime
+                        if level >= 0.15 { self.lastSpeechAudio = now }
                         self.levels.audioLevel = level
                         Self.inputLevels[self.inputID] = level
                         NotificationCenter.default.post(name: Self.activityChangedNotification, object: nil)
+                        if stopAfterSilence, !self.recognizedText.isEmpty, now - self.lastSpeechAudio >= 1.1 { self.stop() }
                     }
                 }
                 meterTimer = timer
@@ -169,7 +178,10 @@ final class AgentVoiceInput: ObservableObject {
         }
     }
 
-    func cancel() { finish(nil) }
+    func cancel() {
+        onCompletion = nil
+        finish(nil)
+    }
 
     private func finish(_ message: String?) {
         generation = UUID()
@@ -189,5 +201,8 @@ final class AgentVoiceInput: ObservableObject {
                 ? "未检测到声音，请检查「\(deviceName)」或切换系统输入设备。"
                 : "已收到麦克风声音，但未识别出文字，请靠近麦克风重试。"
         }
+        let completion = onCompletion
+        onCompletion = nil
+        completion?(recognizedText, error)
     }
 }

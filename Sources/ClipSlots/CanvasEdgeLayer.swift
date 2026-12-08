@@ -61,8 +61,8 @@ private struct CanvasEdgeShapeView: View {
                                                  coordinateScale: zoom)
         let curve = CanvasEdgeCurve(start: start, c1: c.0, c2: c.1, end: end)
         let active = isSelected || endpointSelected
-        let ink = active ? Color.white.opacity(isSelected ? 1 : 0.565) : CanvasSkin.edgeInk
-        let width = 2.5 * zoom
+        let ink = active ? CanvasSkin.edgeInkActive.opacity(isSelected ? 1 : 0.565) : CanvasSkin.edgeInk
+        let width = isSelected ? max(1.8, 2.5 * zoom) : 2.5 * zoom
         let band = CanvasEdgeHitBand(start: start, c1: c.0, c2: c.1, end: end, width: 20 * zoom)
         ZStack(alignment: .topLeading) {
             curve.stroke(ink, style: StrokeStyle(lineWidth: width, lineCap: .round))
@@ -85,12 +85,12 @@ private struct CanvasEdgeShapeView: View {
                 .contextMenu {
                     ForEach(roleOptions, id: \.self) { role in
                         Button { onSelect(); onSetRole(role) } label: {
-                            Label(role.displayName, systemImage: edge.role == role ? "checkmark" : role.symbolName)
+                            Label(localized: role.displayName, systemImage: edge.role == role ? "checkmark" : role.symbolName)
                         }
                     }
                     Divider()
                     Button(role: .destructive) { onSelect(); onDisconnect() } label: {
-                        Label("断开连接", systemImage: "scissors")
+                        Label(localized: "断开连接", systemImage: "scissors")
                     }
                 }
         }
@@ -227,7 +227,6 @@ struct CanvasEdgeHitBand: Shape {
 struct CanvasLinkDragPreview: View {
     let start: CGPoint
     let cursor: CGPoint
-    let hasTarget: Bool
     var zoom: CGFloat = 1
     var fromInput = false
     var body: some View {
@@ -236,23 +235,8 @@ struct CanvasLinkDragPreview: View {
                                                  inSide: fromInput ? .right : .left,
                                                  coordinateScale: zoom)
         CanvasEdgeCurve(start: start, c1: c.0, c2: c.1, end: cursor)
-            .stroke(CanvasSkin.edgePreviewInk,
-                    style: StrokeStyle(lineWidth: zoom, lineCap: .butt))
+            .stroke(CanvasSkin.edgePreviewInk, style: StrokeStyle(lineWidth: max(0.8, zoom)))
             .allowsHitTesting(false)
-    }
-}
-
-struct CanvasMovingLinkPreview: View {
-    @ObservedObject var motion: CanvasPortMotion
-    let start: CGPoint
-    let targetHome: CGPoint
-    let zoom: CGFloat
-    let fromInput: Bool
-    var body: some View {
-        let offset = motion.presentationOffset(output: fromInput)
-        CanvasLinkDragPreview(start: start,
-                              cursor: CGPoint(x: targetHome.x + offset.x, y: targetHome.y + offset.y),
-                              hasTarget: true, zoom: zoom, fromInput: fromInput)
     }
 }
 
@@ -275,6 +259,6 @@ struct CanvasPort: View {
         }
         .frame(width: CanvasSkin.portDiameter * zoom, height: CanvasSkin.portDiameter * zoom)
         .animation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.15), value: isActive)
-        .contentShape(Circle()).help("点击新建，或拖动连到另一个节点")
+        .contentShape(Circle()).localizedHelp("点击新建，或拖动连到另一个节点")
     }
 }

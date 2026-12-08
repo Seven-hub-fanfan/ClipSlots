@@ -445,6 +445,13 @@ extension SlotContent {
         return ""
     }
 
+    /// A local HTML file body, distinct from a link, copied rich text, or an attachment.
+    var htmlFilePreviewURL: URL? {
+        guard let url = primaryFileURL, url.isFileURL,
+              ["html", "htm"].contains(url.pathExtension.lowercased()) else { return nil }
+        return url
+    }
+
     /// True if this content can show a visual preview.
     var canPreview: Bool {
         displayKind == .image || displayKind == .video || displayKind == .file

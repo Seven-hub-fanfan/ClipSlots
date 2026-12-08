@@ -328,9 +328,11 @@ final class ThumbnailProvider: ObservableObject {
             return
         }
 
+        let htmlFile = content.htmlFilePreviewURL
+
         // 内联图片：走全局 ThumbnailDecodeLimiter 限流 + Task.detached 后台降采样解码，
         // 避免一屏图片卡同时触发数百次全分辨率 ImageIO 解码而卡主线程（沿用原 SlotThumbnailView 逻辑）。
-        if content.hasRenderableInlineImage {
+        if htmlFile == nil, content.hasRenderableInlineImage {
             let snapshot = content
             startDecode(key: key) {
                 let decoded = await ThumbnailDecodeLimiter.shared.run {
@@ -343,15 +345,16 @@ final class ThumbnailProvider: ObservableObject {
             return
         }
 
-        // HTML 文档：卡片走 WebView，不出缩略图。
-        if content.isHTMLDocument {
+        // A real HTML file uses the same asynchronous Quick Look rendering as
+        // the asset library. A captured HTML snippet still follows text preview.
+        if htmlFile == nil, content.isHTMLDocument {
             finish(key: key, image: nil)
             return
         }
 
         // 文件（图片文件 / 其它文件如 PDF/压缩包）：复用既有 QuickLook 路径（含 scale 缓存、
         // 10s 看门狗、代次隔离），完成/超时后回调到 finish。
-        guard let url = content.primaryFileURL, content.isImageFile || content.isFileContent else {
+        guard let url = htmlFile ?? content.primaryFileURL else {
             finish(key: key, image: nil)
             return
         }

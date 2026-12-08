@@ -1,0 +1,1 @@
+import{decorateKind as r}from"./semantics.js";import o from"./base.js";import m from"./americana.js";import a from"./europe_civic.js";import f from"./china_period.js";var t=[...o,...m,...a,...f].map(r);export{t as default};

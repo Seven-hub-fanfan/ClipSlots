@@ -82,6 +82,10 @@ struct ConnectionExportScopeSheet: View {
         }
         .padding(AppTheme.sheetPadding)
         .frame(width: 420, alignment: .leading)
+        .background(AppTheme.windowBackground)
+        .tint(AppTheme.minimalControlInk)
+        .accentColor(AppTheme.minimalControlInk)
+        .buttonStyle(AppControlButtonStyle())
     }
 
     // v2.9.22: 卡片式范围选项行——图标 + 标题 + 说明，主要项加高亮描边与浅底。
@@ -123,7 +127,7 @@ struct ConnectionExportScopeSheet: View {
                     .stroke(isPrimary ? Color.accentColor.opacity(0.45) : Color.secondary.opacity(0.14), lineWidth: 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AppControlButtonStyle(role: .row))
     }
 }
 

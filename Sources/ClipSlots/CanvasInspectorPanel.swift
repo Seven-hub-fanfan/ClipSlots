@@ -24,12 +24,16 @@ struct CanvasInspectorPanel: View {
     private typealias AppTheme = CanvasTheme
     @ObservedObject var canvas: CanvasStore
     let node: CanvasNode
+    var cinemaGuideSize: CGSize = .init(width: 760, height: 650)
+    var cinemaTools: [CanvasFilmTool] = []
+    var maximumHeight: CGFloat = 640
 
     /// 模型目录。进程级共享（理由见 `CrateModelCatalogStore` 的类型注释：面板随选中节点重建，
     /// 状态放这里才不会每点一个节点就重跑一次 `crate model list`）。
     @ObservedObject private var catalog = CrateModelCatalogStore.shared
     @State private var showingModels = false
     @State private var showingRatios = false
+    @State private var filmTool: CanvasFilmTool?
 
     /// 数据里存着、但本机没装的字体。单独列出来是为了给它一个 tag ——
     /// 否则 Picker 找不到匹配 selection 的 tag 会**显示空白**，看起来正好像「设置没保存」。
@@ -44,23 +48,25 @@ struct CanvasInspectorPanel: View {
             header
             Divider().opacity(0.6)
 
-            VStack(alignment: .leading, spacing: 10) {
-                // 出图/出视频参数放最上面：它是这类节点最常改的东西（字体是一次性设定，
-                // 模型/尺寸是每次生成前都要看一眼的）。文本节点没有这一段。
-                // v2.11.19：视频节点接上了提交路径，于是这一段对 image / video 同时开放，
-                // 差别在于视频多了分辨率 / 时长 / 配音三项（且只在模型真的声明了对应参数时出现）。
-                if node.canGenerate {
-                    generationSection
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if node.canGenerate {
+                        generationSection
+                        Divider().opacity(0.4)
+                    }
+                    if !cinemaTools.isEmpty {
+                        cinemaSection
+                        Divider().opacity(0.4)
+                    }
+                    fontSection
                     Divider().opacity(0.4)
+                    infoSection
                 }
-                fontSection
-                Divider().opacity(0.4)
-                infoSection
+                .padding(10)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 10)
         }
         .frame(width: 208)
+        .frame(maxHeight: maximumHeight)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(AppTheme.canvasChromeSurface)
@@ -71,6 +77,9 @@ struct CanvasInspectorPanel: View {
                 .allowsHitTesting(false)
         )
         .shadow(color: AppTheme.cardShadow(isEmpty: false), radius: 12, x: 0, y: 4)
+        .filmDirectionSheet(tool: $filmTool, node: node, size: cinemaGuideSize, sourceImages: [],
+                            applyOptics: { canvas.updateCinemaOptics(id: node.id, createdAt: node.createdAt, settings: $0) },
+                            applyPreset: { canvas.setFilmPreset(id: node.id, createdAt: node.createdAt, tool: $0, preset: $1) })
     }
 
     // MARK: 头部
@@ -80,13 +89,59 @@ struct CanvasInspectorPanel: View {
             Image(systemName: "slider.horizontal.3")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundColor(AppTheme.chromeAccentInk)
-            Text("节点属性")
+            AppLocalizedText("节点属性")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(AppTheme.canvasChromeInk)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
+    }
+
+    private var cinemaSection: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            sectionTitle("影视指导")
+            ForEach(cinemaTools) { category in
+                Button {
+                    filmTool = category
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: category.icon).frame(width: 14)
+                        AppLocalizedText(category.title).fontWeight(.semibold)
+                        Spacer(minLength: 4)
+                        if category == .camera, let rig = node.libTVCamera {
+                            Text(verbatim: rig.title).lineLimit(1)
+                        } else if category == .camera, let settings = node.cinemaOptics {
+                            let exposure = [settings.focalLength?.title, settings.aperture?.title]
+                                .compactMap { $0 }.joined(separator: " · ")
+                            if !exposure.isEmpty {
+                                Text(verbatim: exposure).lineLimit(1)
+                            } else if let body = settings.body {
+                                Text(verbatim: body.title).lineLimit(1)
+                            } else if let lens = settings.lens {
+                                AppLocalizedText(lens.title).lineLimit(1)
+                            }
+                        } else if let preset = node.filmDirection?[category] {
+                            Text(verbatim: preset.name).lineLimit(1)
+                        } else {
+                            AppLocalizedText("自动")
+                        }
+                        Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold))
+                    }
+                    .font(.system(size: 10))
+                    .foregroundStyle(TapSkin.chromeInk)
+                    .padding(.horizontal, 7)
+                    .frame(height: 27)
+                    .background(TapSkin.subtleFill, in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(TapSkin.border)
+                        .allowsHitTesting(false))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .localizedAccessibilityLabel(category.title)
+                .accessibilityIdentifier("canvas-cinema-inspector-\(category.controlID)")
+            }
+        }
     }
 
     // MARK: 出图参数（v2.11.18）
@@ -98,12 +153,12 @@ struct CanvasInspectorPanel: View {
     private var generationSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             sectionTitle("生成来源")
-            CanvasGenerationSourceControls(node: node, canvas: canvas)
-            if node.generationProvider == .crate { crateGenerationSection }
+            CanvasGenerationSourceControls(node: node, canvas: canvas, crateCatalog: catalog, compact: true)
+            if node.generationSourceLane == .crate { crateGenerationSection }
             else {
-                Picker("生成次数", selection: Binding(get: { node.count },
+                Picker(localized: "生成次数", selection: Binding(get: { node.count },
                     set: { canvas.updateNodeGeneration(id: node.id, count: $0) })) {
-                    ForEach(1...4, id: \.self) { Text("\($0) 次").tag($0) }
+                    ForEach(1...4, id: \.self) { AppLocalizedText("%@ 次", String($0)).tag($0) }
                 }.pickerStyle(.segmented)
             }
         }
@@ -125,7 +180,7 @@ struct CanvasInspectorPanel: View {
                             .foregroundColor(AppTheme.chromeAccentInk)
                     }
                     .buttonStyle(.plain)
-                    .help("重新读取模型列表")
+                    .localizedHelp("重新读取模型列表")
                 }
             }
 
@@ -155,10 +210,10 @@ struct CanvasInspectorPanel: View {
             }
 
             sectionTitle(isVideoNode ? "画面比例" : "尺寸")
-            Picker("生成次数", selection: Binding(
+            Picker(localized: "生成次数", selection: Binding(
                 get: { min(4, max(1, node.count)) },
                 set: { canvas.updateNodeGeneration(id: node.id, count: $0) })) {
-                ForEach(1...4, id: \.self) { Text("\($0) 次").tag($0) }
+                ForEach(1...4, id: \.self) { AppLocalizedText("%@ 次", String($0)).tag($0) }
             }
             .pickerStyle(.segmented)
 
@@ -217,7 +272,7 @@ struct CanvasInspectorPanel: View {
                         Text(node.resolution.isEmpty ? "模型默认" : node.resolution).tag(node.resolution)
                     } else {
                         if unlistedResolution {
-                            Text("\(node.resolution)（当前）").tag(node.resolution)
+                            AppLocalizedText("%@（当前）", localizedArguments: { language in [String(describing: (node.resolution))] }).tag(node.resolution)
                         }
                         ForEach(model.resolutionOptions) { opt in
                             Text(opt.label).tag(opt.value)
@@ -237,7 +292,7 @@ struct CanvasInspectorPanel: View {
                     // 所以 UI 只给一个「模型默认」档，值用 0 当哨兵，binding 里翻译成 nil。
                     Text(durationDefaultLabel(model)).tag(0)
                     ForEach(spec.selectableValues, id: \.self) { sec in
-                        Text("\(sec) 秒").tag(sec)
+                        AppLocalizedText("%@ 秒", localizedArguments: { language in [String(describing: (sec))] }).tag(sec)
                     }
                 }
                 .labelsHidden()
@@ -254,7 +309,7 @@ struct CanvasInspectorPanel: View {
 
             if isVideoNode, let model = currentModel, model.supportsAudio {
                 Toggle(isOn: audioBinding) {
-                    Text("生成配音 / 音效")
+                    AppLocalizedText("生成配音 / 音效")
                         .font(.system(size: 10))
                         .foregroundColor(AppTheme.canvasChromeSecondaryInk)
                 }
@@ -270,14 +325,14 @@ struct CanvasInspectorPanel: View {
                     .foregroundColor(AppTheme.canvasChromeTertiaryInk)
                     .fixedSize(horizontal: false, vertical: true)
             } else if isVideoNode && currentModel != nil {
-                Text("该模型只做文生视频，槽位里的图会被忽略")
+                AppLocalizedText("该模型只做文生视频，槽位里的图会被忽略")
                     .font(.system(size: 9))
                     .foregroundColor(AppTheme.canvasChromeTertiaryInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             if let model = currentModel, model.requiresImageInput {
-                Label("该模型必须有输入图，空槽位会直接报错", systemImage: "exclamationmark.triangle")
+                Label(localized: "该模型必须有输入图，空槽位会直接报错", systemImage: "exclamationmark.triangle")
                     .font(.system(size: 9))
                     .foregroundColor(.orange.opacity(0.9))
                     .fixedSize(horizontal: false, vertical: true)
@@ -407,7 +462,7 @@ struct CanvasInspectorPanel: View {
                 // 「跟随系统」用空串当哨兵值而不是 nil：SwiftUI 的 `Picker` 对 `Optional` 选中值
                 // 的 tag 匹配非常容易写错（tag 类型必须与 selection 完全一致，`String?` 与
                 // `String` 不匹配时 Picker 会静默显示空白）。空串在 binding 里被归一成 nil。
-                Text("跟随系统").tag("")
+                AppLocalizedText("跟随系统").tag("")
 
                 if let missing = missingCurrentFamily {
                     Text(CanvasFontCatalog.displayName(missing)).tag(missing)
@@ -431,7 +486,7 @@ struct CanvasInspectorPanel: View {
             .controlSize(.small)
 
             if missingCurrentFamily != nil {
-                Label("本机未安装，暂以系统字体显示", systemImage: "exclamationmark.triangle")
+                Label(localized: "本机未安装，暂以系统字体显示", systemImage: "exclamationmark.triangle")
                     .font(.system(size: 9))
                     .foregroundColor(.orange.opacity(0.9))
                     .fixedSize(horizontal: false, vertical: true)
@@ -455,7 +510,7 @@ struct CanvasInspectorPanel: View {
 
             // 实时预览。字体解析失败会静默回落系统字体（`Font.custom` 的老坑），有了这一行
             // 用户能立刻看出「到底换了没有」，不必去画布上比对 10pt 的小字。
-            Text("永远相信美好的事情即将发生 Aa 123")
+            AppLocalizedText("永远相信美好的事情即将发生 Aa 123")
                 .font(CanvasFontCatalog.font(family: node.fontName,
                                             size: max(11, node.resolvedBodyFontSize)))
                 .foregroundColor(AppTheme.canvasChromeSecondaryInk)
@@ -472,7 +527,7 @@ struct CanvasInspectorPanel: View {
                 Button {
                     canvas.updateNodeStyle(id: node.id, fontName: .some(nil), fontSize: .some(nil))
                 } label: {
-                    Text("恢复默认")
+                    AppLocalizedText("恢复默认")
                         .font(.system(size: 9, weight: .medium))
                         .foregroundColor(AppTheme.chromeAccentInk)
                 }

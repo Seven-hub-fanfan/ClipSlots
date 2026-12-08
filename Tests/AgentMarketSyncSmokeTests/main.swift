@@ -74,6 +74,21 @@ actor RemoteInstallHTTP: AgentMarketHTTP {
             if value { passed.append(name) } else { failures.append(name) }
             print((value ? "PASS " : "FAIL ") + name)
         }
+        let branded = AgentMarketItem(["kind": "skill", "name": "ai-influencer-studio",
+                                       "display_name": "TapNow Forge 1.0"])
+        let personal = AgentMarketItem(["kind": "skill", "name": "my-own-skill",
+                                        "display_name": "TapNow Forge 1.0"])
+        check(branded.presentationTitle(language: .chinese) == "虚拟创作者工作室" &&
+              branded.presentationTitle(language: .english) == "Virtual Creator Studio" &&
+              branded.id == "skill:ai-influencer-studio" &&
+              personal.presentationTitle(language: .chinese) == personal.title,
+              "catalog titles use local labels without changing IDs or personal content")
+        let sourcedMarkdown = "---\nname: fixture-skill\ndescription: Source instructions\n---\nKeep the original instructions."
+        let stored = AgentMarketSnapshot(catalog: [:], details: [branded.id: ["public_content": .string(sourcedMarkdown)]])
+        let presentationService = AgentMarketSyncService(root: root.appendingPathComponent("presentation"), http: FixtureHTTP())
+        let reference = try await presentationService.reference(branded, snapshot: stored)
+        check(reference.name == branded.presentationTitle() && reference.markdown == sourcedMarkdown,
+              "referenced skill uses the displayed title and retains the source document")
         try await MCPWireRegression.run(check: check)
         // A real Chromium WriteBatch/log fixture includes a newer tombstone.
         func varint(_ n: UInt64) -> [UInt8] {

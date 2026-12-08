@@ -1,0 +1,1703 @@
+[
+  {
+    "id": "place_stone",
+    "label": "石头建筑落位",
+    "category": "建造与物体",
+    "seconds": 1.4,
+    "loop": false,
+    "files": [
+      "place_stone.mp3",
+      "place_stone__alt.mp3"
+    ]
+  },
+  {
+    "id": "paint_grass",
+    "label": "刷花草",
+    "category": "地形笔刷",
+    "seconds": 2.2,
+    "loop": false,
+    "files": [
+      "paint_grass.mp3"
+    ]
+  },
+  {
+    "id": "tool_select",
+    "label": "选择工具",
+    "category": "界面",
+    "seconds": 0.7,
+    "loop": false,
+    "files": [
+      "tool_select.mp3"
+    ]
+  },
+  {
+    "id": "tool_switch",
+    "label": "切换工具",
+    "category": "界面",
+    "seconds": 0.8,
+    "loop": false,
+    "files": [
+      "tool_switch.mp3",
+      "tool_switch__alt.mp3"
+    ]
+  },
+  {
+    "id": "object_select",
+    "label": "选中物体",
+    "category": "界面",
+    "seconds": 0.8,
+    "loop": false,
+    "files": [
+      "object_select.mp3"
+    ]
+  },
+  {
+    "id": "panel_open",
+    "label": "打开面板",
+    "category": "界面",
+    "seconds": 1.0,
+    "loop": false,
+    "files": [
+      "panel_open.mp3"
+    ]
+  },
+  {
+    "id": "panel_close",
+    "label": "收起面板",
+    "category": "界面",
+    "seconds": 1.0,
+    "loop": false,
+    "files": [
+      "panel_close.mp3",
+      "panel_close__alt.mp3"
+    ]
+  },
+  {
+    "id": "option_change",
+    "label": "换材质或颜色",
+    "category": "界面",
+    "seconds": 0.7,
+    "loop": false,
+    "files": [
+      "option_change.mp3",
+      "option_change__alt.mp3"
+    ]
+  },
+  {
+    "id": "drag_pickup",
+    "label": "抓起物体",
+    "category": "建造与物体",
+    "seconds": 1.1,
+    "loop": false,
+    "files": [
+      "drag_pickup.mp3"
+    ]
+  },
+  {
+    "id": "drag_tick",
+    "label": "拖动刻度",
+    "category": "建造与物体",
+    "seconds": 0.7,
+    "loop": false,
+    "files": [
+      "drag_tick.mp3",
+      "drag_tick__alt.mp3"
+    ]
+  },
+  {
+    "id": "drag_settle",
+    "label": "放手落位",
+    "category": "建造与物体",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "drag_settle.mp3",
+      "drag_settle__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_wood",
+    "label": "放置小物",
+    "category": "建造与物体",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_wood.mp3",
+      "place_wood__alt.mp3"
+    ]
+  },
+  {
+    "id": "stone_resize",
+    "label": "拉伸石台",
+    "category": "建造与物体",
+    "seconds": 2.0,
+    "loop": false,
+    "files": [
+      "stone_resize.mp3"
+    ]
+  },
+  {
+    "id": "paint_earth",
+    "label": "画泥土路",
+    "category": "地形笔刷",
+    "seconds": 2.0,
+    "loop": false,
+    "files": [
+      "paint_earth.mp3"
+    ]
+  },
+  {
+    "id": "paint_stone",
+    "label": "铺石路",
+    "category": "地形笔刷",
+    "seconds": 2.0,
+    "loop": false,
+    "files": [
+      "paint_stone.mp3",
+      "paint_stone__alt.mp3"
+    ]
+  },
+  {
+    "id": "paint_water",
+    "label": "画水面",
+    "category": "地形笔刷",
+    "seconds": 2.0,
+    "loop": false,
+    "files": [
+      "paint_water.mp3",
+      "paint_water__alt.mp3"
+    ]
+  },
+  {
+    "id": "paint_finish",
+    "label": "一笔完成",
+    "category": "地形笔刷",
+    "seconds": 0.8,
+    "loop": false,
+    "files": [
+      "paint_finish.mp3"
+    ]
+  },
+  {
+    "id": "remove_object",
+    "label": "移除物体",
+    "category": "建造与物体",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "remove_object.mp3"
+    ]
+  },
+  {
+    "id": "undo",
+    "label": "撤销",
+    "category": "建造与物体",
+    "seconds": 1.0,
+    "loop": false,
+    "files": [
+      "undo.mp3"
+    ]
+  },
+  {
+    "id": "redo",
+    "label": "重做",
+    "category": "建造与物体",
+    "seconds": 1.0,
+    "loop": false,
+    "files": [
+      "redo.mp3",
+      "redo__alt.mp3"
+    ]
+  },
+  {
+    "id": "auto_complete",
+    "label": "自动补齐细节",
+    "category": "建造与物体",
+    "seconds": 1.7,
+    "loop": false,
+    "files": [
+      "auto_complete.mp3"
+    ]
+  },
+  {
+    "id": "voice_listen",
+    "label": "开始听语音",
+    "category": "语音",
+    "seconds": 0.7,
+    "loop": false,
+    "files": [
+      "voice_listen.mp3",
+      "voice_listen__alt.mp3"
+    ]
+  },
+  {
+    "id": "voice_submit",
+    "label": "语音提交",
+    "category": "语音",
+    "seconds": 0.8,
+    "loop": false,
+    "files": [
+      "voice_submit.mp3",
+      "voice_submit__alt.mp3"
+    ]
+  },
+  {
+    "id": "voice_applied",
+    "label": "指令已落实",
+    "category": "语音",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "voice_applied.mp3",
+      "voice_applied__alt.mp3"
+    ]
+  },
+  {
+    "id": "voice_retry",
+    "label": "需要重试",
+    "category": "语音",
+    "seconds": 0.9,
+    "loop": false,
+    "files": [
+      "voice_retry.mp3"
+    ]
+  },
+  {
+    "id": "camera_transition",
+    "label": "镜头回到全景",
+    "category": "环境与输出",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "camera_transition.mp3"
+    ]
+  },
+  {
+    "id": "weather_shift",
+    "label": "天气变化",
+    "category": "环境与输出",
+    "seconds": 2.5,
+    "loop": false,
+    "files": [
+      "weather_shift.mp3"
+    ]
+  },
+  {
+    "id": "day_night",
+    "label": "进入夜色",
+    "category": "环境与输出",
+    "seconds": 1.5,
+    "loop": false,
+    "files": [
+      "day_night.mp3"
+    ]
+  },
+  {
+    "id": "snapshot",
+    "label": "拍照完成",
+    "category": "环境与输出",
+    "seconds": 0.9,
+    "loop": false,
+    "files": [
+      "snapshot.mp3",
+      "snapshot__alt.mp3"
+    ]
+  },
+  {
+    "id": "export_ready",
+    "label": "导出完成",
+    "category": "环境与输出",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "export_ready.mp3"
+    ]
+  },
+  {
+    "id": "place_wood_small",
+    "label": "轻木件落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_wood_small.mp3"
+    ]
+  },
+  {
+    "id": "place_wood_heavy",
+    "label": "厚木件落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_wood_heavy.mp3",
+      "place_wood_heavy__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_stone_small",
+    "label": "小石块落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_stone_small.mp3"
+    ]
+  },
+  {
+    "id": "place_stone_large",
+    "label": "巨石落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_stone_large.mp3",
+      "place_stone_large__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_brick",
+    "label": "砖块落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_brick.mp3",
+      "place_brick__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_clay",
+    "label": "黏土器皿落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_clay.mp3",
+      "place_clay__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_ceramic",
+    "label": "陶瓷物件落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_ceramic.mp3",
+      "place_ceramic__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_glass",
+    "label": "玻璃窗落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_glass.mp3"
+    ]
+  },
+  {
+    "id": "place_metal_small",
+    "label": "小金属件落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_metal_small.mp3",
+      "place_metal_small__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_metal_heavy",
+    "label": "大金属件落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_metal_heavy.mp3"
+    ]
+  },
+  {
+    "id": "place_cloth",
+    "label": "布料落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_cloth.mp3",
+      "place_cloth__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_paper",
+    "label": "纸张落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_paper.mp3",
+      "place_paper__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_plastic",
+    "label": "塑料小物落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_plastic.mp3",
+      "place_plastic__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_chair",
+    "label": "椅子落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_chair.mp3",
+      "place_chair__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_table",
+    "label": "桌子落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_table.mp3",
+      "place_table__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_bed",
+    "label": "床铺落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_bed.mp3",
+      "place_bed__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_wood_house",
+    "label": "木屋建成",
+    "category": "物体落位",
+    "seconds": 1.5,
+    "loop": false,
+    "files": [
+      "place_wood_house.mp3"
+    ]
+  },
+  {
+    "id": "place_stone_house",
+    "label": "石屋建成",
+    "category": "物体落位",
+    "seconds": 1.5,
+    "loop": false,
+    "files": [
+      "place_stone_house.mp3",
+      "place_stone_house__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_tower",
+    "label": "高塔建成",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_tower.mp3",
+      "place_tower__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_roof_tile",
+    "label": "屋顶瓦片落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_roof_tile.mp3"
+    ]
+  },
+  {
+    "id": "place_door",
+    "label": "门落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_door.mp3",
+      "place_door__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_window",
+    "label": "窗框落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_window.mp3",
+      "place_window__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_wall",
+    "label": "墙体落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_wall.mp3"
+    ]
+  },
+  {
+    "id": "place_fence",
+    "label": "栅栏落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_fence.mp3"
+    ]
+  },
+  {
+    "id": "place_dirt_path",
+    "label": "泥土小路绘制",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_dirt_path.mp3",
+      "place_dirt_path__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_stone_path",
+    "label": "石板路铺设",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_stone_path.mp3"
+    ]
+  },
+  {
+    "id": "place_asphalt_road",
+    "label": "城市道路铺设",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_asphalt_road.mp3",
+      "place_asphalt_road__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_wood_bridge",
+    "label": "木桥落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_wood_bridge.mp3"
+    ]
+  },
+  {
+    "id": "place_dock",
+    "label": "码头落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_dock.mp3",
+      "place_dock__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_boat",
+    "label": "小船落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_boat.mp3",
+      "place_boat__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_car",
+    "label": "汽车落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_car.mp3",
+      "place_car__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_bicycle",
+    "label": "自行车落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_bicycle.mp3"
+    ]
+  },
+  {
+    "id": "place_train",
+    "label": "火车落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_train.mp3"
+    ]
+  },
+  {
+    "id": "place_street_lamp",
+    "label": "路灯落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_street_lamp.mp3"
+    ]
+  },
+  {
+    "id": "place_electronic_prop",
+    "label": "电子设备落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_electronic_prop.mp3"
+    ]
+  },
+  {
+    "id": "place_shopfront",
+    "label": "店铺门面落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_shopfront.mp3"
+    ]
+  },
+  {
+    "id": "place_street_sign",
+    "label": "街牌落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_street_sign.mp3",
+      "place_street_sign__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_tree",
+    "label": "树木种下",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_tree.mp3",
+      "place_tree__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_bush",
+    "label": "灌木栽种",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_bush.mp3",
+      "place_bush__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_flower",
+    "label": "花朵栽种",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_flower.mp3"
+    ]
+  },
+  {
+    "id": "place_grass",
+    "label": "草地铺设",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_grass.mp3",
+      "place_grass__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_rock",
+    "label": "岩石落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_rock.mp3"
+    ]
+  },
+  {
+    "id": "place_mountain",
+    "label": "山体成形",
+    "category": "物体落位",
+    "seconds": 1.5,
+    "loop": false,
+    "files": [
+      "place_mountain.mp3"
+    ]
+  },
+  {
+    "id": "place_sand",
+    "label": "沙地铺设",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_sand.mp3",
+      "place_sand__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_dirt",
+    "label": "土块落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_dirt.mp3"
+    ]
+  },
+  {
+    "id": "place_water",
+    "label": "水面形成",
+    "category": "物体落位",
+    "seconds": 1.5,
+    "loop": false,
+    "files": [
+      "place_water.mp3",
+      "place_water__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_river",
+    "label": "河流形成",
+    "category": "物体落位",
+    "seconds": 1.5,
+    "loop": false,
+    "files": [
+      "place_river.mp3",
+      "place_river__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_pond",
+    "label": "池塘形成",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_pond.mp3",
+      "place_pond__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_snow",
+    "label": "积雪形成",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_snow.mp3"
+    ]
+  },
+  {
+    "id": "place_animal_small",
+    "label": "小动物出现",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_animal_small.mp3",
+      "place_animal_small__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_animal_large",
+    "label": "大型动物出现",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_animal_large.mp3",
+      "place_animal_large__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_person",
+    "label": "人物落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_person.mp3"
+    ]
+  },
+  {
+    "id": "place_food",
+    "label": "食物摆放",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_food.mp3",
+      "place_food__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_kitchen",
+    "label": "厨房物件落位",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_kitchen.mp3",
+      "place_kitchen__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_fire",
+    "label": "篝火点燃",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_fire.mp3"
+    ]
+  },
+  {
+    "id": "place_fountain",
+    "label": "喷泉落位",
+    "category": "物体落位",
+    "seconds": 1.5,
+    "loop": false,
+    "files": [
+      "place_fountain.mp3",
+      "place_fountain__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_cloud",
+    "label": "云朵出现",
+    "category": "物体落位",
+    "seconds": 1.2,
+    "loop": false,
+    "files": [
+      "place_cloud.mp3",
+      "place_cloud__alt.mp3"
+    ]
+  },
+  {
+    "id": "drag_wood",
+    "label": "拖木件",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "drag_wood.mp3",
+      "drag_wood__alt.mp3"
+    ]
+  },
+  {
+    "id": "drag_stone",
+    "label": "拖石件",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "drag_stone.mp3",
+      "drag_stone__alt.mp3"
+    ]
+  },
+  {
+    "id": "drag_metal",
+    "label": "拖金属件",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "drag_metal.mp3"
+    ]
+  },
+  {
+    "id": "drag_cloth",
+    "label": "拖布料",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "drag_cloth.mp3",
+      "drag_cloth__alt.mp3"
+    ]
+  },
+  {
+    "id": "drag_furniture",
+    "label": "挪家具",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "drag_furniture.mp3",
+      "drag_furniture__alt.mp3"
+    ]
+  },
+  {
+    "id": "drag_tree",
+    "label": "挪树木",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "drag_tree.mp3",
+      "drag_tree__alt.mp3"
+    ]
+  },
+  {
+    "id": "drag_flower",
+    "label": "挪花草",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "drag_flower.mp3",
+      "drag_flower__alt.mp3"
+    ]
+  },
+  {
+    "id": "drag_vehicle",
+    "label": "挪车辆",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "drag_vehicle.mp3",
+      "drag_vehicle__alt.mp3"
+    ]
+  },
+  {
+    "id": "drag_boat",
+    "label": "挪小船",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "drag_boat.mp3",
+      "drag_boat__alt.mp3"
+    ]
+  },
+  {
+    "id": "drag_person",
+    "label": "挪人物",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "drag_person.mp3"
+    ]
+  },
+  {
+    "id": "resize_wood",
+    "label": "拉伸木构件",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "resize_wood.mp3"
+    ]
+  },
+  {
+    "id": "resize_stone",
+    "label": "拉伸石建筑",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "resize_stone.mp3",
+      "resize_stone__alt.mp3"
+    ]
+  },
+  {
+    "id": "resize_foliage",
+    "label": "调整树木大小",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "resize_foliage.mp3",
+      "resize_foliage__alt.mp3"
+    ]
+  },
+  {
+    "id": "resize_metal",
+    "label": "调整金属物大小",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "resize_metal.mp3",
+      "resize_metal__alt.mp3"
+    ]
+  },
+  {
+    "id": "rotate_object",
+    "label": "转动物件",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "rotate_object.mp3",
+      "rotate_object__alt.mp3"
+    ]
+  },
+  {
+    "id": "snap_object",
+    "label": "吸附对齐",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "snap_object.mp3",
+      "snap_object__alt.mp3"
+    ]
+  },
+  {
+    "id": "duplicate_object",
+    "label": "复制物件",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "duplicate_object.mp3"
+    ]
+  },
+  {
+    "id": "paint_material",
+    "label": "更换材质",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "paint_material.mp3",
+      "paint_material__alt.mp3"
+    ]
+  },
+  {
+    "id": "paint_color",
+    "label": "涂抹颜色",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "paint_color.mp3",
+      "paint_color__alt.mp3"
+    ]
+  },
+  {
+    "id": "erase_material",
+    "label": "擦除材质",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "erase_material.mp3",
+      "erase_material__alt.mp3"
+    ]
+  },
+  {
+    "id": "place_group",
+    "label": "摆放一组物件",
+    "category": "移动与编辑",
+    "seconds": 1.3,
+    "loop": false,
+    "files": [
+      "place_group.mp3",
+      "place_group__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_meadow_day",
+    "label": "晴天草地",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_meadow_day.mp3"
+    ]
+  },
+  {
+    "id": "amb_meadow_night",
+    "label": "夜晚草地",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_meadow_night.mp3"
+    ]
+  },
+  {
+    "id": "amb_woodland_day",
+    "label": "白天树林",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_woodland_day.mp3"
+    ]
+  },
+  {
+    "id": "amb_woodland_night",
+    "label": "夜晚树林",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_woodland_night.mp3"
+    ]
+  },
+  {
+    "id": "amb_forest_deep",
+    "label": "深林",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_forest_deep.mp3"
+    ]
+  },
+  {
+    "id": "amb_mountain",
+    "label": "山地",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_mountain.mp3"
+    ]
+  },
+  {
+    "id": "amb_desert",
+    "label": "沙漠",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_desert.mp3"
+    ]
+  },
+  {
+    "id": "amb_beach",
+    "label": "海滩",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_beach.mp3",
+      "amb_beach__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_coast",
+    "label": "海岸",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_coast.mp3",
+      "amb_coast__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_riverbank",
+    "label": "河岸",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_riverbank.mp3"
+    ]
+  },
+  {
+    "id": "amb_lake",
+    "label": "湖边",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_lake.mp3",
+      "amb_lake__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_village_day",
+    "label": "白天村庄",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_village_day.mp3"
+    ]
+  },
+  {
+    "id": "amb_village_night",
+    "label": "夜晚村庄",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_village_night.mp3"
+    ]
+  },
+  {
+    "id": "amb_smalltown_day",
+    "label": "白天小镇",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_smalltown_day.mp3",
+      "amb_smalltown_day__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_smalltown_night",
+    "label": "夜晚小镇",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_smalltown_night.mp3"
+    ]
+  },
+  {
+    "id": "amb_city_day",
+    "label": "白天城市",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_city_day.mp3",
+      "amb_city_day__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_city_night",
+    "label": "夜晚城市",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_city_night.mp3",
+      "amb_city_night__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_city_busy",
+    "label": "繁华街区",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_city_busy.mp3",
+      "amb_city_busy__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_quiet_street",
+    "label": "安静街道",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_quiet_street.mp3",
+      "amb_quiet_street__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_park_day",
+    "label": "白天公园",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_park_day.mp3",
+      "amb_park_day__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_park_night",
+    "label": "夜晚公园",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_park_night.mp3"
+    ]
+  },
+  {
+    "id": "amb_farm",
+    "label": "农场",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_farm.mp3",
+      "amb_farm__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_harbor",
+    "label": "港口",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_harbor.mp3",
+      "amb_harbor__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_rain_light",
+    "label": "小雨",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_rain_light.mp3",
+      "amb_rain_light__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_rain_heavy",
+    "label": "大雨",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_rain_heavy.mp3",
+      "amb_rain_heavy__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_storm",
+    "label": "远处雷雨",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_storm.mp3",
+      "amb_storm__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_snow",
+    "label": "下雪",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_snow.mp3"
+    ]
+  },
+  {
+    "id": "amb_wind_soft",
+    "label": "微风",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_wind_soft.mp3",
+      "amb_wind_soft__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_wind_strong",
+    "label": "大风",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_wind_strong.mp3",
+      "amb_wind_strong__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_dawn",
+    "label": "清晨",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_dawn.mp3",
+      "amb_dawn__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_sunset",
+    "label": "傍晚",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_sunset.mp3",
+      "amb_sunset__alt.mp3"
+    ]
+  },
+  {
+    "id": "amb_island",
+    "label": "海岛",
+    "category": "场景环境",
+    "seconds": 8.0,
+    "loop": true,
+    "files": [
+      "amb_island.mp3",
+      "amb_island__alt.mp3"
+    ]
+  },
+  {
+    "id": "obj_birds",
+    "label": "鸟鸣",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_birds.mp3",
+      "obj_birds__alt.mp3"
+    ]
+  },
+  {
+    "id": "obj_owl",
+    "label": "猫头鹰",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_owl.mp3",
+      "obj_owl__alt.mp3"
+    ]
+  },
+  {
+    "id": "obj_insects",
+    "label": "虫鸣",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_insects.mp3"
+    ]
+  },
+  {
+    "id": "obj_leaves",
+    "label": "树叶",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_leaves.mp3",
+      "obj_leaves__alt.mp3"
+    ]
+  },
+  {
+    "id": "obj_grass",
+    "label": "草叶",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_grass.mp3",
+      "obj_grass__alt.mp3"
+    ]
+  },
+  {
+    "id": "obj_stream",
+    "label": "溪流",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_stream.mp3",
+      "obj_stream__alt.mp3"
+    ]
+  },
+  {
+    "id": "obj_fountain",
+    "label": "喷泉",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_fountain.mp3"
+    ]
+  },
+  {
+    "id": "obj_fire",
+    "label": "火焰",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_fire.mp3",
+      "obj_fire__alt.mp3"
+    ]
+  },
+  {
+    "id": "obj_windmill",
+    "label": "风车",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_windmill.mp3",
+      "obj_windmill__alt.mp3"
+    ]
+  },
+  {
+    "id": "obj_waterwheel",
+    "label": "水车",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_waterwheel.mp3",
+      "obj_waterwheel__alt.mp3"
+    ]
+  },
+  {
+    "id": "obj_boat",
+    "label": "木船",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_boat.mp3",
+      "obj_boat__alt.mp3"
+    ]
+  },
+  {
+    "id": "obj_rigging",
+    "label": "船索",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_rigging.mp3",
+      "obj_rigging__alt.mp3"
+    ]
+  },
+  {
+    "id": "obj_market",
+    "label": "市集",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_market.mp3",
+      "obj_market__alt.mp3"
+    ]
+  },
+  {
+    "id": "obj_traffic",
+    "label": "远处车流",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_traffic.mp3",
+      "obj_traffic__alt.mp3"
+    ]
+  },
+  {
+    "id": "obj_car_pass",
+    "label": "汽车驶过",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_car_pass.mp3",
+      "obj_car_pass__alt.mp3"
+    ]
+  },
+  {
+    "id": "obj_train_pass",
+    "label": "火车驶过",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_train_pass.mp3",
+      "obj_train_pass__alt.mp3"
+    ]
+  },
+  {
+    "id": "obj_dog",
+    "label": "狗叫",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_dog.mp3",
+      "obj_dog__alt.mp3"
+    ]
+  },
+  {
+    "id": "obj_horse",
+    "label": "马匹",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_horse.mp3",
+      "obj_horse__alt.mp3"
+    ]
+  },
+  {
+    "id": "obj_farm_animals",
+    "label": "农场动物",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_farm_animals.mp3"
+    ]
+  },
+  {
+    "id": "obj_clock",
+    "label": "钟表",
+    "category": "物体与生态",
+    "seconds": 6.0,
+    "loop": true,
+    "files": [
+      "obj_clock.mp3"
+    ]
+  }
+]

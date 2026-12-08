@@ -95,7 +95,7 @@ struct VoiceRecordingLevelBar: View {
     @ObservedObject var levels: VoiceRecordingLevels
     var body: some View {
         GeometryReader { proxy in
-            Capsule().fill(Color.accentColor.opacity(0.7))
+            Capsule().fill(AppTheme.minimalControlInk.opacity(0.7))
                 .frame(width: max(2, proxy.size.width * levels.audioLevel))
         }
         .frame(width: 52, height: 4)
@@ -107,7 +107,7 @@ struct VoiceRecordingStatus: View {
     var body: some View {
         if voice.isRecording {
             HStack(spacing: 8) {
-                Image(systemName: "waveform").foregroundColor(.accentColor)
+                Image(systemName: "waveform").foregroundColor(AppTheme.minimalControlInk)
                 Text("正在录音 · \(voice.deviceName)").font(.system(size: 11))
                 VoiceRecordingLevelBar(levels: voice.levels)
                 Spacer(minLength: 0)

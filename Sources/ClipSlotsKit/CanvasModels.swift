@@ -53,6 +53,11 @@ public enum CanvasNodeKind: String, Codable, Equatable {
     case slot
     case audio, threeD, timeline, stage
 
+    /// Retired raw values remain Codable so legacy nodes and their graph survive.
+    public var isRetired: Bool { self == .threeD || self == .stage }
+    public var isAvailableForCreation: Bool { !isRetired }
+    public var isEditableTool: Bool { self == .audio || self == .timeline }
+
     public var displayName: String {
         switch self {
         case .text: return "文本"
@@ -87,7 +92,8 @@ public enum CanvasNodeKind: String, Codable, Equatable {
         switch self {
         case .text: return false
         case .image, .video, .batchTemplate, .slot: return true
-        case .audio, .threeD, .timeline, .stage: return true
+        case .audio, .timeline: return true
+        case .threeD, .stage: return false
         }
     }
 
@@ -228,8 +234,36 @@ public struct CanvasNode: Codable, Identifiable, Equatable {
 
     /// nil 仅用于读取没有角色字段的旧文档，由文档层结合连线完成迁移。
     public var mediaRole: CanvasMediaRole?
+    public var retainsImportedMediaPreview: Bool?
     public var isMediaSource: Bool { kind.isMediaNode && mediaRole == .source }
     public var canGenerate: Bool { kind.producesAsset && kind.cardForm != .tool && !isMediaSource }
+    public var supportsCinemaGuidance: Bool { kind.isMediaNode && canGenerate }
+
+    public func cinemaTools(imageCameraSupported: Bool = false) -> [CanvasFilmTool] {
+        guard supportsCinemaGuidance else { return [] }
+        if kind == .video { return [.style, .palette, .composition, .rhythm, .camera] }
+        let standard: [CanvasFilmTool] = [.style, .palette, .composition]
+        // Preserve the ability to inspect and clear optics in older projects.
+        return imageCameraSupported || cinemaOptics != nil || libTVCamera != nil ? standard + [.camera] : standard
+    }
+
+    /// TapNow C8/VJe/mL/one/nE: tool ports are independent of Crate generation.
+    public var isUploadedAudio: Bool {
+        kind == .audio && (tools?.audioSource ?? (mediaRole == .source))
+    }
+    public var hasToolComposer: Bool {
+        kind == .audio && !isUploadedAudio
+    }
+    public var hasCanvasInputPort: Bool {
+        switch kind {
+        case .timeline, .threeD, .stage: return false
+        case .audio: return !isUploadedAudio
+        default: return true
+        }
+    }
+    public var hasCanvasOutputPort: Bool {
+        kind != .threeD && kind != .timeline && kind != .stage
+    }
     public var displayName: String {
         isMediaSource ? (kind == .video ? "视频" : "图片") : kind.displayName
     }
@@ -249,6 +283,9 @@ public struct CanvasNode: Codable, Identifiable, Equatable {
     public var generationProvider: GenerationProviderID = .crate
     /// API selection is independent of legacy CLI provider identity.
     public var modelProfileID: String?
+    /// The slot's text dialog chooses an LLM independently of its image model.
+    public var slotTextModelProfileID: String?
+    public var lastModelProfileID: String?
     public var modelEvaluationCellID: String?
     public var byteArtist = ByteArtistCanvasConfiguration()
     /// 比例，例如 `1:1`。
@@ -285,6 +322,16 @@ public struct CanvasNode: Codable, Identifiable, Equatable {
     /// 三态而不是 Bool：`generate_audio` 只有 Seedance 2.x 声明，对其他模型传它 CLI 当场拒收。
     /// 「没设过」必须与「显式关掉」区分开——后者要传 `false`（模型默认是开），前者不能传。
     public var generateAudio: Bool?
+    public var cinemaOptics: CanvasCinemaOptics?
+    public var libTVCamera: CanvasLibTVCamera?
+    public var filmDirection: CanvasFilmDirection?
+    public var filmGuideCollapsed: Bool?
+
+    public func guidedGenerationPrompt(_ prompt: String) -> String {
+        guard supportsCinemaGuidance else { return prompt }
+        let directed = filmDirection?.applying(to: prompt, video: kind == .video) ?? prompt
+        return libTVCamera?.applying(to: directed) ?? cinemaOptics?.applying(to: directed) ?? directed
+    }
 
     // MARK: 正文排版（v2.11.7 hotfix19）
     //
@@ -320,6 +367,11 @@ public struct CanvasNode: Codable, Identifiable, Equatable {
     public var needsGenerationRecovery: Bool {
         guard canGenerate, let taskId, !taskId.isEmpty else { return false }
         if case .succeeded = state { return false }
+        if case .failed = state, generationTask?.context.provider == .byteartist,
+           let remote = generationDiagnostic?.rawStatus?.lowercased(),
+           ["failed", "fail", "error", "canceled", "cancelled", "timeout", "expired"].contains(remote) {
+            return false
+        }
         return true
     }
     /// 随机种子。实测 `--count n` 的每个任务 seed 各不相同，固定 seed 重跑依赖它。
@@ -370,8 +422,10 @@ public struct CanvasNode: Codable, Identifiable, Equatable {
     /// 与其生下来就触发让位，不如一开始给足。
     public static func defaultSize(for kind: CanvasNodeKind) -> CGSize {
         if kind == .timeline { return CGSize(width: 960, height: 104) }
-        if kind == .audio { return CGSize(width: 480, height: 270) }
-        if kind == .threeD || kind == .stage { return CGSize(width: 480, height: 320) }
+        // TapNow 0.4.246: Rr uses a 250-unit short side and rounds
+        // the long side. Existing nodes retain their persisted dimensions.
+        if kind == .audio { return CGSize(width: 444, height: 250) }
+        if kind == .threeD || kind == .stage { return CGSize(width: 375, height: 250) }
         return kind.isMediaNode ? CanvasMediaCardLayout.defaultSize : defaultSize
     }
 
@@ -475,7 +529,7 @@ public struct CanvasNode: Codable, Identifiable, Equatable {
     public static func defaultModel(for kind: CanvasNodeKind) -> String {
         switch kind {
         case .video: return CrateGeneration.defaultVideoModel
-        case .audio: return "macos-speech"
+        case .audio: return ""
         case .threeD, .timeline, .stage: return ""
         default: return CrateGeneration.defaultModel
         }
@@ -497,12 +551,12 @@ public struct CanvasNode: Codable, Identifiable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case pageId, groupId, slot
-        case kind, mediaRole, x, y, width, height
+        case kind, mediaRole, x, y, width, height, retainsImportedMediaPreview
         case model, ratio, count, textGenerationPrompt, mediaLayoutAttachmentID
         case draftVideoID, draftReference
         case generationProvider, byteArtist, generationTask, generationRawOutput, generationDiagnostic
-        case modelProfileID, modelEvaluationCellID
-        case resolution, duration, generateAudio
+        case modelProfileID, slotTextModelProfileID, lastModelProfileID, modelEvaluationCellID
+        case resolution, duration, generateAudio, cinemaOptics, libTVCamera, filmDirection, filmGuideCollapsed
         case fontName, fontSize
         case state, taskId, seed
         case parentNodeId, generationSourceID
@@ -543,6 +597,7 @@ public struct CanvasNode: Codable, Identifiable, Equatable {
 
         kind = try c.decodeIfPresent(CanvasNodeKind.self, forKey: .kind) ?? .image
         mediaRole = try c.decodeIfPresent(CanvasMediaRole.self, forKey: .mediaRole)
+        retainsImportedMediaPreview = try c.decodeIfPresent(Bool.self, forKey: .retainsImportedMediaPreview)
         x = try c.decodeIfPresent(CGFloat.self, forKey: .x) ?? 0
         y = try c.decodeIfPresent(CGFloat.self, forKey: .y) ?? 0
         width = try c.decodeIfPresent(CGFloat.self, forKey: .width) ?? CanvasNode.defaultSize.width
@@ -553,6 +608,8 @@ public struct CanvasNode: Codable, Identifiable, Equatable {
         model = try c.decodeIfPresent(String.self, forKey: .model) ?? CanvasNode.defaultModel(for: kind)
         generationProvider = try c.decodeIfPresent(GenerationProviderID.self, forKey: .generationProvider) ?? .crate
         modelProfileID = try c.decodeIfPresent(String.self, forKey: .modelProfileID)
+        slotTextModelProfileID = try c.decodeIfPresent(String.self, forKey: .slotTextModelProfileID)
+        lastModelProfileID = try c.decodeIfPresent(String.self, forKey: .lastModelProfileID)
         modelEvaluationCellID = try c.decodeIfPresent(String.self, forKey: .modelEvaluationCellID)
         byteArtist = try c.decodeIfPresent(ByteArtistCanvasConfiguration.self, forKey: .byteArtist) ?? .init()
         generationTask = try c.decodeIfPresent(GenerationTaskHandle.self, forKey: .generationTask)
@@ -568,6 +625,13 @@ public struct CanvasNode: Codable, Identifiable, Equatable {
         resolution = try c.decodeIfPresent(String.self, forKey: .resolution) ?? ""
         duration = try c.decodeIfPresent(Int.self, forKey: .duration)
         generateAudio = try c.decodeIfPresent(Bool.self, forKey: .generateAudio)
+        cinemaOptics = (try? c.decodeIfPresent(CanvasCinemaOptics.self, forKey: .cinemaOptics))
+            .flatMap { $0.isAutomatic ? nil : $0 }
+        libTVCamera = (try? c.decodeIfPresent(CanvasLibTVCamera.self, forKey: .libTVCamera))
+            .flatMap { $0.isAutomatic ? nil : $0 }
+        filmDirection = (try? c.decodeIfPresent(CanvasFilmDirection.self, forKey: .filmDirection))
+            .flatMap { $0.isEmpty ? nil : $0 }
+        filmGuideCollapsed = try? c.decodeIfPresent(Bool.self, forKey: .filmGuideCollapsed)
         fontName = try c.decodeIfPresent(String.self, forKey: .fontName)
         fontSize = try c.decodeIfPresent(CGFloat.self, forKey: .fontSize)
         state = try c.decodeIfPresent(CanvasNodeState.self, forKey: .state) ?? .idle
@@ -599,6 +663,7 @@ public struct CanvasNode: Codable, Identifiable, Equatable {
         try c.encode(slot, forKey: .slot)
         try c.encode(kind, forKey: .kind)
         try c.encodeIfPresent(mediaRole, forKey: .mediaRole)
+        try c.encodeIfPresent(retainsImportedMediaPreview, forKey: .retainsImportedMediaPreview)
         try c.encodeIfPresent(tools, forKey: .tools)
         try c.encode(x, forKey: .x)
         try c.encode(y, forKey: .y)
@@ -607,8 +672,10 @@ public struct CanvasNode: Codable, Identifiable, Equatable {
         try c.encode(model, forKey: .model)
         if generationProvider != .crate { try c.encode(generationProvider, forKey: .generationProvider) }
         try c.encodeIfPresent(modelProfileID, forKey: .modelProfileID)
+        try c.encodeIfPresent(slotTextModelProfileID, forKey: .slotTextModelProfileID)
+        try c.encodeIfPresent(lastModelProfileID, forKey: .lastModelProfileID)
         try c.encodeIfPresent(modelEvaluationCellID, forKey: .modelEvaluationCellID)
-        if !byteArtist.workflowID.isEmpty { try c.encode(byteArtist, forKey: .byteArtist) }
+        if byteArtist != ByteArtistCanvasConfiguration() { try c.encode(byteArtist, forKey: .byteArtist) }
         try c.encodeIfPresent(generationTask, forKey: .generationTask)
         try c.encodeIfPresent(generationRawOutput, forKey: .generationRawOutput)
         try c.encodeIfPresent(generationDiagnostic, forKey: .generationDiagnostic)
@@ -627,6 +694,10 @@ public struct CanvasNode: Codable, Identifiable, Equatable {
         }
         try c.encodeIfPresent(duration, forKey: .duration)
         try c.encodeIfPresent(generateAudio, forKey: .generateAudio)
+        if let cinemaOptics, !cinemaOptics.isAutomatic { try c.encode(cinemaOptics, forKey: .cinemaOptics) }
+        if let libTVCamera, !libTVCamera.isAutomatic { try c.encode(libTVCamera, forKey: .libTVCamera) }
+        if let filmDirection, !filmDirection.isEmpty { try c.encode(filmDirection, forKey: .filmDirection) }
+        if filmGuideCollapsed == true { try c.encode(true, forKey: .filmGuideCollapsed) }
         try c.encodeIfPresent(fontName, forKey: .fontName)
         try c.encodeIfPresent(fontSize, forKey: .fontSize)
         try c.encode(state, forKey: .state)
@@ -777,11 +848,13 @@ public struct CanvasDocument: Codable, Equatable {
             edges: CanvasEdgeGraph.normalized(decodedEdges, nodeIds: Set(nodes.map(\.id)),
                                               preservingImageCycles: nodes))
         nodes = CanvasEdgeGraph.reconcilingDraftReferences(nodes: nodes, edges: edges)
+        nodes = CanvasEdgeGraph.enablingTextMediaGenerators(nodes: nodes, edges: edges)
         groups = CanvasNodeGroup.normalized(
             (try c.decodeIfPresent([LenientGroup].self, forKey: .groups) ?? []).compactMap(\.group),
             nodeIDs: Set(nodes.map(\.id)))
         piles = CanvasPile.normalized(
             (try c.decodeIfPresent([LenientPile].self, forKey: .piles) ?? []).compactMap(\.pile), nodes: nodes)
+        CanvasNodeSizing.upgradeSlotPosters(nodes: &nodes, groups: &groups, piles: piles)
         appliedAgentMutationIDs = Array((try c.decodeIfPresent([String].self, forKey: .appliedAgentMutationIDs) ?? []).suffix(1000))
         let groupIDs = Set(groups.map(\.id))
         for index in piles.indices where piles[index].groupID.map({ !groupIDs.contains($0) }) == true {

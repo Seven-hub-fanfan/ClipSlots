@@ -1,0 +1,14 @@
+/* The pinned monitor loads this stylesheet when its multicamera button
+   mounts. Constrain the original ink glyph separately from the control. */
+.mc-scr button.d5w-btn {
+  block-size: var(--cm-h-sm);
+  min-inline-size: var(--cm-h-sm);
+  justify-content: center;
+}
+.mc-scr button.d5w-btn[hidden] { display: none; }
+.mc-scr .d5w-btn > img {
+  flex: none;
+  inline-size: var(--cm-s8);
+  block-size: var(--cm-s8);
+  object-fit: contain;
+}

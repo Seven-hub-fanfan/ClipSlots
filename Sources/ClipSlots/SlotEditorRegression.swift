@@ -37,6 +37,13 @@ enum SlotEditorRegression {
                 if condition { passes += 1 } else { failures.append(label) }
             }
             do {
+                if env["SLOT_HTML_PREVIEW_ONLY"] == "1" {
+                    try await SlotHTMLPreviewRegression.run(root: root, check: check)
+                    let report: [String: Any] = ["passed": failures.isEmpty, "passes": passes, "failures": failures]
+                    try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+                        .write(to: root.appendingPathComponent("app-regression.json"))
+                    exit(failures.isEmpty ? 0 : 1)
+                }
                 if env["BATCH_STORAGE_PERF_ONLY"] == "1" {
                     try await BatchStoragePerformanceRegression.run(root: root)
                     exit(0)

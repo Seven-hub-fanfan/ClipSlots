@@ -35,7 +35,7 @@ struct SlotCardView: View {
     var onClearManualThumbnail: (() -> Void)? = nil
 
     // v2.9.36: when true, this slot was the most recent paste target and shows a
-    // persistent "上次粘贴" badge in the top-right corner until another slot is pasted.
+    // Persistent "上次粘贴" badge at the card's upper-right edge.
     var isLastPasted: Bool = false
 
     // v2.9.37: transient flash highlight triggered by tapping the footer "上次粘贴"
@@ -59,9 +59,15 @@ struct SlotCardView: View {
     @State private var isHovering = false
     @State private var showingPreview = false
     @State private var isDropTargeted = false
+    @State private var attachmentButtonAnchor = AttachmentButtonScreenAnchor()
+
+    private var isOverAttachmentButton: Bool {
+        attachmentButtonAnchor.screenRect()?.contains(NSEvent.mouseLocation) == true
+    }
     // v2.11.0: 缩略图入口图标的悬停高亮。
     @State private var isHoveringThumbnailEntry = false
     @AppStorage(AppInterfaceLanguage.preferenceKey) private var languageRaw = AppInterfaceLanguage.chinese.rawValue
+    @AppStorage(SlotNumberStyle.preferenceKey) private var slotNumberStyleRaw = SlotNumberStyle.defaultStyle.rawValue
 
     // v2.10.70: 拖拽 live-resize 期间去掉卡片软阴影——resize 时 N 张可见卡片的软阴影每帧重合成开销很大。
     @ObservedObject private var liveResize = LiveResizeMonitor.shared
@@ -71,10 +77,10 @@ struct SlotCardView: View {
     }
 
     /// 简洁模式（v2.11.7）。卡片里一共有 4 处彩色装饰，简洁模式各自的去向：
-    ///   • 顶部槽位色横线 → 整条去掉（它是纯装饰，不携带任何状态）
+    ///   • 顶部横线 → 跟随编号样式：原版槽位色，点阵浅黑深白。
     ///   • 悬停 / 拖入 / 闪烁描边 → 统一换成紫色选中描边（仍然要有「选中」反馈，只是不再五色轮播）
     ///   • 闪烁时的彩色外发光 → 去掉（描边已经够，外发光是这套界面里最"多彩"的一笔）
-    ///   • 槽位编号 → **保留**槽位色，并收进一个圆形角标里。这是简洁模式唯一的彩色出口。
+    ///   • 槽位编号 → 独立外观设置控制原版槽位色或点阵浅黑深白。
     /// 简洁模式下描边的高亮色：不跟槽位色，统一紫色（浅色淡紫 / 深色霓虹紫）。
     /// 注意这条只管**闪烁定位 / 拖入目标**这两种真状态；鼠标悬停走下面中性的
     /// `hoverOutlineColor`（v2.11.7 hotfix15）。
@@ -143,11 +149,12 @@ struct SlotCardView: View {
                                 showingPreview = true
                             }
                         }
-                        .localizedHelp(content.canPreview ? "点击查看大图（当前显示的是手动设置的缩略图）" : "当前显示的是手动设置的缩略图")
+                        .localizedHelp(content.htmlFilePreviewURL != nil ? "点击预览网页" :
+                            content.canPreview ? "点击查看大图（当前显示的是手动设置的缩略图）" : "当前显示的是手动设置的缩略图")
                 } else if content.isEmpty {
                     EmptySlotThumbnailView()
                 } else if content.isVideoFile, let url = content.primaryFileURL {
-                    InlineSlotVideoPreview(url: url)
+                    InlineSlotVideoPreview(url: url, contentKey: content.thumbnailKey(specialSlotId: specialSlotId, slot: slot))
                         .clipShape(RoundedRectangle(cornerRadius: AppTheme.slotPreviewCornerRadius, style: .continuous))
                         .contentShape(RoundedRectangle(cornerRadius: AppTheme.slotPreviewCornerRadius, style: .continuous))
                         .overlay(
@@ -170,7 +177,8 @@ struct SlotCardView: View {
                                 showingPreview = true
                             }
                         }
-                        .localizedHelp(content.canPreview ? "点击查看大图" : "")
+                        .localizedHelp(content.htmlFilePreviewURL != nil ? "点击预览网页" :
+                            content.canPreview ? "点击查看大图" : "")
                 }
             }
             .modifier(SlotBodyDragModifier(content: content, groupID: specialSlotId, slot: slot, store: store,
@@ -178,7 +186,7 @@ struct SlotCardView: View {
             // v2.10.20: 「删除主体文本」叉号位于内容预览框左上角，
             // 避开右上角卡片级「上次粘贴」角标；仅当槽位有主体内容时显示。
             .overlay(alignment: .topLeading) {
-                if let onClearBody, (!content.items.isEmpty || content.htmlSource != nil) {
+                if isHovering, let onClearBody, !content.items.isEmpty || content.htmlSource != nil {
                     Button(action: onClearBody) {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 15))
@@ -190,8 +198,11 @@ struct SlotCardView: View {
                             )
                     }
                     .buttonStyle(.plain)
+                    .localizedAccessibilityLabel("删除此槽位的文本内容（保留附件）")
+                    .accessibilityIdentifier("slot-preview-clear-body-\(slot)")
                     .localizedHelp("删除此槽位的文本内容（保留附件）")
                     .padding(6)
+                    .transition(.identity)
                 }
             }
             // v2.11.0「槽位缩略图手动上传」：缩略图入口图标钉在**预览框**右上角。
@@ -199,9 +210,10 @@ struct SlotCardView: View {
             // 附件角标在预览框下方的 metadata 行，删除主体文本的叉号在预览框 .topLeading —— 本图标落在
             // 预览框 .topTrailing，与三者均无重叠。
             .overlay(alignment: .topTrailing) {
-                if hasThumbnailActions {
+                if isHovering && hasThumbnailActions {
                     thumbnailEntryButton
                         .padding(6)
+                        .transition(.identity)
                 }
             }
 
@@ -238,7 +250,8 @@ struct SlotCardView: View {
                         slot: slot,
                         store: store,
                         attachmentCountOverride: content.attachments.count,
-                        groupId: specialSlotId
+                        groupId: specialSlotId,
+                        sharedDropAnchor: attachmentButtonAnchor
                     )
                 }
             }
@@ -262,7 +275,9 @@ struct SlotCardView: View {
         // v2.10.73（方案③）：缩略图刷新不再依赖任何 `.id`。SlotThumbnailView 已去掉内部
         // `.id(currentKey)`，改为观察 ThumbnailProvider（keyed 共享缓存单一数据源）——currentKey
         // 变化即读新 key、命中秒出/未命中异步填充，卡片编辑态得以在切换/复用中存活。
-        .padding(AppTheme.slotCardPadding)
+        .padding(.horizontal, AppTheme.slotCardPadding)
+        .padding(.bottom, AppTheme.slotCardPadding)
+        .padding(.top, 10)
         .background(
             WorkspaceContentBoundary {
                 if WorkspaceCardBackground.useNativeSurface {
@@ -287,7 +302,7 @@ struct SlotCardView: View {
                 .strokeBorder(cardOutlineColor, lineWidth: cardOutlineWidth)
                 .allowsHitTesting(false)
         )
-        // 卡片顶部的槽位配色装饰横线。
+        // 卡片顶部横线与槽位编号共用配色。
         //
         // v2.10.94 (bugfix · 拖入文件时横线左端露出方块): 原实现是 `.overlay(alignment: .topLeading)`
         // 直接摆一条 34×3 的 Capsule，**没有做任何裁剪**。它的 y 范围是 0...3（贴着卡片上沿），而卡片
@@ -302,25 +317,41 @@ struct SlotCardView: View {
         // 修复：把横线放进一个与卡片等大的容器并按卡片圆角 clip，横线永远不可能画到卡片形状之外。
         // 位置、尺寸、配色一律不变（不动任何胶囊坐标），只是左端会被圆角自然切齐。
         .overlay {
-            // v2.11.7 hotfix2: 这条横线**两种皮肤完全一致**，不做任何差异化。
-            //
-            // 上一轮做简洁模式时把它当成「纯装饰」整条去掉了，这是判断错误：它的颜色跟着
-            // 槽位编号走，和编号是同一个身份标识的两次表达（一次在角上、一次在顶边），不是装饰。
-            // 简洁模式收的是**不携带信息**的品牌色，槽位身份色从来不在收编范围内。
+            // 原版保留槽位色；点阵与数字统一为浅色黑、深色白。
             Capsule()
-                .fill(slotAccent)
+                .fill(SlotNumberStyle.resolve(slotNumberStyleRaw) == .dotMatrix
+                      ? SlotNumberPalette.monochrome : slotAccent)
                 .frame(width: 34, height: 3)
                 .padding(.leading, AppTheme.slotCardPadding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .clipShape(RoundedRectangle(cornerRadius: AppTheme.slotCardCornerRadius, style: .continuous))
                 .allowsHitTesting(false)
         }
+        .overlay(alignment: .topTrailing) {
+            if isLastPasted {
+                lastPasteBadge
+                    .padding(.trailing, AppTheme.slotCardPadding)
+                    .offset(y: -7)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            }
+        }
         // Hover state only; the composed-card transform is applied after every visual overlay.
         .onHover { hovering in
             isHovering = hovering
         }
-        .onDrop(of: [AttachmentTransfer.bodyType, .fileURL], delegate: FileTransferDropDelegate(
-            isTargeted: $isDropTargeted, types: [AttachmentTransfer.bodyType, .fileURL], receive: { providers in
+        .onDrop(of: [AttachmentTransfer.bodyType, AttachmentTransfer.bundleType, .fileURL], delegate: FileTransferDropDelegate(
+            isTargeted: $isDropTargeted, types: [AttachmentTransfer.bodyType, AttachmentTransfer.bundleType, .fileURL],
+            canReceiveHere: { AttachmentTransfer.localSlotType != AttachmentTransfer.bundleType || isOverAttachmentButton },
+            receive: { providers in
+            // SwiftUI may dispatch the drop to the card around the attachment
+            // button. Use the button's native bounds to keep the same target.
+            if providers.contains(where: { $0.hasItemConformingToTypeIdentifier(AttachmentTransfer.bundleType.identifier) }) {
+                guard isOverAttachmentButton, let store else { return false }
+                return AttachmentTransfer.receive(providers) {
+                    store.acceptTransferInBackground($0, groupID: specialSlotId, slot: slot, destination: .attachments)
+                }
+            }
             if providers.contains(where: { $0.hasItemConformingToTypeIdentifier(AttachmentTransfer.bodyType.identifier) }),
                let store {
                 return AttachmentTransfer.receive(providers) {
@@ -337,17 +368,6 @@ struct SlotCardView: View {
             }
         }
         .animation(Anim.status, value: isFlashHighlighted)
-        // v2.9.36: persistent "上次粘贴" corner badge, lightweight so it doesn't
-        // cover the card's main content.
-        .overlay(alignment: .topTrailing) {
-            if isLastPasted {
-                lastPasteBadge
-                    .padding(.top, 6)
-                    .padding(.trailing, 42)
-                    .transition(.opacity.combined(with: .scale(scale: 0.85)))
-                    .allowsHitTesting(false)
-            }
-        }
         .animation(Anim.transition, value: isLastPasted)
         // Apply one transform to the fully composed card. The outline is already unified,
         // so scaling cannot reveal multiple independently rasterized hard edges.
@@ -397,7 +417,7 @@ struct SlotCardView: View {
         .perfCount("SlotCardView.body")
     }
 
-    // v2.9.36: lightweight "上次粘贴" badge shown in the card's top-right corner.
+    // Lightweight badge kept clear of the title menu and thumbnail controls.
     private var lastPasteBadge: some View {
         HStack(spacing: 3) {
             Image(systemName: "checkmark.circle.fill")
@@ -413,29 +433,14 @@ struct SlotCardView: View {
         .background(
             Capsule().fill(AppTheme.minimalCTAFill)
         )
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("slot-last-paste-badge")
         .localizedHelp("这是最近一次粘贴的槽位")
     }
 
-    /// 槽位编号。两种皮肤**共用同一套几何**：30pt 圆形角标 + 34pt 的左对齐占位宽。
-    ///
-    /// v2.11.7 hotfix2d：以前多彩模式是一个 26pt 的裸黑体数字，靠字号占视觉重心，而简洁模式
-    /// 是 30pt 圆形角标——两者的墨迹宽度不同（"1" 和 "10" 差别还很大），导致卡片标题
-    /// 在两种皮肤下的水平起点不一致，切皮肤时整行文字会左右跳。现在统一成圆形角标：
-    /// 编号宽度不再随位数变化，标题起点在两种皮肤下严格相同。
-    ///
-    /// 皮肤差异只留在**质感**上：多彩模式底色更饱和、描边更实、外加一层同色投影，
-    /// 保住原来那种「彩色卡片」的分量；简洁模式是淡淡的一小块色，不带投影。
-    @ViewBuilder
+    /// Both styles reserve the same width so titles stay put during live preview.
     private var slotNumberBadge: some View {
-        Text(String(format: "%02d", slot))
-            .font(Font(SlotTypography.numberFont))
-            .foregroundColor(slotAccent)
-            .frame(width: 30, height: 30)
-            .background(Circle().fill(slotAccent.opacity(0.14)))
-            .overlay(Circle().strokeBorder(slotAccent.opacity(0.34), lineWidth: 1))
-            .modifier(StaticSlotDrawing(eligible: true))
-            .frame(minWidth: 34, alignment: .leading)
-            .localizedAccessibilityLabel("槽位 %ld", slot)
+        SlotNumberBadge(slot: slot, style: SlotNumberStyle.resolve(slotNumberStyleRaw))
     }
 
     private var headerRow: some View {
@@ -465,8 +470,6 @@ struct SlotCardView: View {
 
             moreActionsMenu
         }
-        // v2.9.18: header 顶部留出呼吸空间，数字气泡不再紧贴卡片大圆角上沿（截图问题①）。
-        .padding(.top, AppTheme.spacingTight)
     }
 
     // MARK: - v2.11.0 手动缩略图入口
@@ -500,6 +503,8 @@ struct SlotCardView: View {
         .menuIndicator(.hidden)
         .frame(width: 24, height: 24)
         .onHover { isHoveringThumbnailEntry = $0 }
+        .localizedAccessibilityLabel("设置缩略图")
+        .accessibilityIdentifier("slot-preview-thumbnail-\(slot)")
         .localizedHelp(content.hasManualThumbnail
               ? "已设置手动缩略图 · 点击可更换或移除"
               : "设置槽位缩略图（截图 / 上传图片）")
@@ -583,7 +588,7 @@ struct SlotCardView: View {
                         Label(localized: editActionTitle, systemImage: "pencil")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(SlotActionButtonStyle(kind: .accent(AppTheme.slotActionAccent(slot))))
+                    .buttonStyle(SlotActionButtonStyle(kind: .editable))
                     .disabled(!canEditContent)
                     .localizedHelp(editActionHelp)
                     .frame(maxWidth: .infinity)
@@ -795,33 +800,34 @@ struct SlotCardView: View {
         // 无锁 append——多文件同时拖入时，数组扩容 / copy-on-write 与 retain/release 在多线程下
         // 竞争，会偶发丢文件甚至崩溃。改用专用串行队列串行化所有 append，并在主线程 notify 中
         // 同样经该队列读取以保证内存可见性。
-        var urls: [URL] = []
+        var urls = Array<URL?>(repeating: nil, count: providers.count)
         let collectQueue = DispatchQueue(label: "com.clipslots.filedrop.collect")
         let group = DispatchGroup()
 
-        for provider in providers {
+        for (index, provider) in providers.enumerated() {
             group.enter()
             provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
                 defer { group.leave() }
                 let resolved: URL?
-                if let data = item as? Data,
-                   let string = String(data: data, encoding: .utf8),
-                   let url = URL(string: string) {
-                    resolved = url
+                if let data = item as? Data {
+                    resolved = URL(dataRepresentation: data, relativeTo: nil)
                 } else if let url = item as? URL {
                     resolved = url
+                } else if let raw = item as? String {
+                    resolved = URL(string: raw)
                 } else {
                     resolved = nil
                 }
-                if let resolved {
-                    collectQueue.sync { urls.append(resolved) }
+                if let resolved, resolved.isFileURL {
+                    collectQueue.sync { urls[index] = resolved }
                 }
             }
         }
 
         group.notify(queue: .main) {
             collectQueue.sync {
-                if !urls.isEmpty { onDropFiles(urls) }
+                let resolved = urls.compactMap { $0 }
+                if !resolved.isEmpty { onDropFiles(resolved) }
             }
         }
         return true
@@ -878,6 +884,7 @@ private struct SlotActionButtonStyle: ButtonStyle {
     /// **配色**语义。
     enum Kind {
         case accent(Color)
+        case editable
         case destructive
         /// 简洁模式空槽的主行动按钮配色：反相（浅色近黑底白字 / 深色白底黑字）。
         case cta
@@ -914,6 +921,7 @@ private struct SlotActionButtonBody: View {
     let layout: SlotActionButtonStyle.Layout
 
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovering = false
 
     private var isDangerActive: Bool {
@@ -934,6 +942,8 @@ private struct SlotActionButtonBody: View {
             return AppTheme.actionButtonDisabledBackground
         }
         switch kind {
+        case .editable:
+            return isHovering || configuration.isPressed ? AppTheme.minimalCTAFill : AppTheme.softButtonBackground
         case .accent(let color):
             return color
         case .cta:
@@ -949,6 +959,8 @@ private struct SlotActionButtonBody: View {
     private var foregroundColor: Color {
         guard isEnabled else { return .secondary }
         switch kind {
+        case .editable:
+            return isHovering || configuration.isPressed ? AppTheme.minimalCTAInk : AppTheme.minimalControlInk
         case .accent:
             // Both themes use dark ink to preserve contrast over the vivid slot colors.
             return AppTheme.actionButtonAccentText
@@ -1018,8 +1030,8 @@ private struct SlotActionButtonBody: View {
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .opacity(isEnabled ? 1 : 0.68)
             .offset(y: configuration.isPressed ? 1 : 0)
-            .animation(Anim.interactive, value: configuration.isPressed)
-            .animation(Anim.interactive, value: isHovering)
+            .animation(reduceMotion ? nil : Anim.interactive, value: configuration.isPressed)
+            .animation(reduceMotion ? nil : Anim.interactive, value: isHovering)
             .onHover { isHovering = $0 }
     }
 }
@@ -1075,19 +1087,26 @@ private extension SlotContent {
 
 private struct InlineSlotVideoPreview: View {
     let url: URL
+    let contentKey: String
     @State private var player: AVPlayer?
-    @State private var poster: NSImage?
+    @State private var poster: (key: String, image: NSImage)?
+    @State private var playerKey: String?
+    @State private var requestedPosterKey: String?
 
     var body: some View {
         ZStack {
             // v2.7.35: match image thumbnail background instead of hard black.
             Color(NSColor.controlBackgroundColor).opacity(0.55)
 
-            if let player {
+            if let poster, poster.key == contentKey {
+                SlotThumbnailAmbient(image: poster.image, contentKey: contentKey)
+            }
+
+            if let player, playerKey == contentKey {
                 SafeInlineAVPlayerView(player: player)
                     .padding(0)
-            } else if let poster {
-                Image(nsImage: poster)
+            } else if let poster, poster.key == contentKey {
+                Image(nsImage: poster.image)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1120,7 +1139,12 @@ private struct InlineSlotVideoPreview: View {
         .frame(maxWidth: .infinity)
         // v2.9.18: 与图片/文本缩略图一致，视频预览也改自适应高度填满灰框。
         .frame(minHeight: 120, idealHeight: 160, maxHeight: .infinity)
-        .task(id: url) {
+        .task(id: contentKey) {
+            if playerKey != contentKey {
+                player?.pause()
+                player = nil
+                playerKey = nil
+            }
             do {
                 try await Task.sleep(nanoseconds: 180_000_000)
                 try Task.checkCancellation()
@@ -1129,6 +1153,7 @@ private struct InlineSlotVideoPreview: View {
                 let p = AVPlayer(url: url)
                 p.isMuted = true
                 player = p
+                playerKey = contentKey
                 p.play()
             } catch is CancellationError {
                 return
@@ -1139,17 +1164,21 @@ private struct InlineSlotVideoPreview: View {
         .onDisappear {
             player?.pause()
             player = nil
+            playerKey = nil
+            requestedPosterKey = nil
         }
     }
 
     private func loadPosterIfNeeded() {
-        guard poster == nil else { return }
+        let key = contentKey
+        guard poster?.key != key else { return }
+        requestedPosterKey = key
         ThumbnailProvider.shared.thumbnail(
             for: url,
-            cacheKey: "video-card-poster-\(url.absoluteString)",
+            cacheKey: key + "::video-card-poster",
             size: CGSize(width: 420, height: 240)
         ) { image, _ in
-            poster = image
+            if requestedPosterKey == key, let image { poster = (key, image) }
         }
     }
 }
@@ -1190,17 +1219,17 @@ private struct DropImportOverlay: View {
                 .fill(.ultraThinMaterial)
                 .overlay(
                     RoundedRectangle(cornerRadius: AppTheme.slotCardCornerRadius, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.08))
+                        .fill(AppTheme.minimalControlInk.opacity(0.08))
                 )
 
             VStack(spacing: 10) {
                 ZStack {
                     Circle()
-                        .fill(Color.accentColor.opacity(0.16))
+                        .fill(AppTheme.minimalControlInk.opacity(0.16))
                         .frame(width: 46, height: 46)
                     Image(systemName: "tray.and.arrow.down.fill")
                         .font(.system(size: 20, weight: .semibold))
-                        .foregroundColor(.accentColor)
+                        .foregroundColor(AppTheme.minimalControlInk)
                 }
 
                 VStack(spacing: 3) {

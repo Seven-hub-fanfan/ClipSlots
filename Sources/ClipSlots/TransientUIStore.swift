@@ -5,6 +5,7 @@ import ClipSlotsKit
 final class SlotNavigationGate: ObservableObject {
     @Published var isPending = false
     @Published var requestedGroupID: String?
+    @Published var requestedPageID: String?
 }
 
 /// Grid opacity must not subscribe to cursor, toast or import notifications.
@@ -30,6 +31,7 @@ final class SlotGroupTransition: ObservableObject {
 /// 一致；`ContentView` 通过 `store.transientUI`（普通引用读取，不建立 @Published 依赖）拿到它，
 /// 再单独交给 `TransientOverlayView` 观察。
 final class TransientUIStore: ObservableObject {
+    @Published var settingsDestination: SettingsCategory?
     /// 顶部短暂 Toast 文案；`nil` 表示不显示。默认约 1.2s 自动消失（见 `showToast`）。
     @Published var toastMessage: String?
 
@@ -64,6 +66,7 @@ final class TransientUIStore: ObservableObject {
         get { navigationGate.isPending }
         set {
             if !newValue, navigationGate.requestedGroupID != nil { navigationGate.requestedGroupID = nil }
+            if !newValue, navigationGate.requestedPageID != nil { navigationGate.requestedPageID = nil }
             if navigationGate.isPending != newValue { navigationGate.isPending = newValue }
         }
     }

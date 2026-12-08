@@ -1,12 +1,78 @@
 import SwiftUI
 import ClipSlotsKit
 
+enum ClipSlotsMCPConfiguration {
+    static func executableURL(bundleURL: URL = Bundle.main.bundleURL) -> URL {
+        bundleURL.appendingPathComponent("Contents/MacOS/clipflow-mcp")
+    }
+
+    static func json(bundleURL: URL = Bundle.main.bundleURL) throws -> String {
+        let configuration: [String: Any] = [
+            "mcpServers": [
+                "clipflow-slots": [
+                    "command": executableURL(bundleURL: bundleURL).path,
+                    "args": ["--slots"]
+                ]
+            ]
+        ]
+        let data = try JSONSerialization.data(withJSONObject: configuration,
+            options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case appearance, slot, shortcut, permission, notification, connection, advanced, cli
+    case profile, appearance, teams, slot, shortcut, permission, notification, connection, advanced, cli
+    case usageOverview, usageActivity, usageRanking, storage
+    case defaultModels, apiProfiles, credentials, catalog, services
+
+    static let groups: [(String, [Self])] = [
+        ("账户", [.profile, .appearance]),
+        ("团队", [.teams]),
+        ("工作区", [.slot, .connection]),
+        ("模型与服务", [.defaultModels, .apiProfiles, .credentials, .catalog, .services]),
+        ("用量与存储", [.usageOverview, .usageActivity, .usageRanking, .storage]),
+        ("本机", [.permission, .shortcut, .notification, .cli, .advanced]),
+    ]
+
+    var overview: ForgeOverviewSection? {
+        switch self {
+        case .usageOverview: return .dashboard
+        case .usageActivity: return .activity
+        case .usageRanking: return .ranking
+        case .storage: return .storage
+        default: return nil
+        }
+    }
+
+    var configuration: ForgeConfigSection? {
+        switch self {
+        case .defaultModels: return .defaults
+        case .apiProfiles: return .profiles
+        case .credentials: return .credentials
+        case .catalog: return .catalog
+        case .services: return .services
+        default: return nil
+        }
+    }
+
+    var hasPreferenceDraft: Bool {
+        switch self {
+        case .appearance, .slot, .shortcut, .notification, .connection, .advanced: return true
+        default: return false
+        }
+    }
+
+    func open() { NotificationCenter.default.post(name: .openInAppSettings, object: self) }
+
     var id: String { rawValue }
     var title: String {
+        if let overview { return overview == .dashboard ? "用量总览" : overview.rawValue }
+        if let configuration { return configuration.rawValue }
         switch self {
-        case .appearance: return "外观"
+        case .profile: return "个人资料"
+        case .appearance: return "偏好设置"
+        case .teams: return "团队空间"
         case .slot: return "槽位"
         case .shortcut: return "快捷键"
         case .permission: return "系统权限"
@@ -14,11 +80,16 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .connection: return "槽位连接"
         case .advanced: return "高级"
         case .cli: return "命令行工具"
+        default: return ""
         }
     }
     var icon: String {
+        if let overview { return overview.icon }
+        if let configuration { return configuration.icon }
         switch self {
+        case .profile: return "person.crop.circle"
         case .appearance: return "paintpalette"
+        case .teams: return "person.2"
         case .slot: return "square.stack"
         case .shortcut: return "keyboard"
         case .permission: return "lock.shield"
@@ -26,17 +97,21 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .connection: return "point.3.connected.trianglepath.dotted"
         case .advanced: return "slider.horizontal.3"
         case .cli: return "terminal"
+        default: return ""
         }
     }
 }
 
-/// All editable preferences are a draft. Appearance and language preview live,
+/// All editable preferences are a draft. Appearance, numbering and language preview live,
 /// then roll back on every dismissal path unless the user saves.
 struct SettingsView: View {
     @State var config: AppConfig
     var onSave: (AppConfig) -> Void
     var onClose: (() -> Void)?
     var onOpenPlugins: (() -> Void)?
+    private let requestedCategory: SettingsCategory?
+    private let models: ModelWorkspaceStore?
+    @State private var usageDays = 30
     @State private var selectedCategory: SettingsCategory
     @State private var slots: Int
     @State private var saveKey: String
@@ -48,6 +123,8 @@ struct SettingsView: View {
     @State private var attachmentWarningCount: Int
     @State private var undoDiskBytes: Int64?
     @State private var hotkeyTemplateKind: HotkeyTemplateKind
+    @State private var hotkeyCustomKeys: [String]
+    @State private var showingSlotMapping = false
     @State private var skipOverwriteConfirmation: Bool
     @State private var skipBatchSaveConfirmation: Bool
     @State private var showSaveToast: Bool
@@ -56,26 +133,34 @@ struct SettingsView: View {
     @State private var saved = false
     @State private var originalAppearance: String
     @State private var originalLanguage: String
+    @State private var originalSlotNumberStyle: String
+    @State private var originalGroupTabAppearance: String
     @StateObject private var cliManager = CLIInstallManager()
     @StateObject private var skillManager = AgentSkillInstallManager()
     @StateObject private var appUninstaller = AppUninstaller()
+    @State private var mcpMessage: String?
+    @State private var mcpMessageIsError = false
     @State private var showUninstallSheet = false
     @State private var uninstallDeleteData = false
     @State private var uninstallRemoveCLI = true
     @State private var uninstallRemoveSkills = true
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
-    @AppStorage("appearanceMode") private var appearanceRaw = ThemeMode.light.rawValue
+    @AppStorage(AppearanceDefaults.key) private var appearanceRaw = AppearanceDefaults.theme.rawValue
     @AppStorage(AppInterfaceLanguage.preferenceKey) private var languageRaw = AppInterfaceLanguage.chinese.rawValue
+    @AppStorage(SlotNumberStyle.preferenceKey) private var slotNumberStyleRaw = SlotNumberStyle.defaultStyle.rawValue
+    @AppStorage(GroupTabAppearance.preferenceKey) private var groupTabAppearanceRaw = GroupTabAppearance.defaultStyle.rawValue
 
     init(config: AppConfig, onSave: @escaping (AppConfig) -> Void,
          onClose: (() -> Void)? = nil, onOpenPlugins: (() -> Void)? = nil,
-         initialCategory: SettingsCategory = .appearance) {
-        AppearanceDefaults.ensureDefaultLightIfNeeded()
+         initialCategory: SettingsCategory = .appearance, requestedCategory: SettingsCategory? = nil,
+         models: ModelWorkspaceStore? = nil) {
         self.config = config
         self.onSave = onSave
         self.onClose = onClose
         self.onOpenPlugins = onOpenPlugins
+        self.requestedCategory = requestedCategory
+        self.models = models
         _selectedCategory = State(initialValue: initialCategory)
         _slots = State(initialValue: config.slots)
         _saveKey = State(initialValue: config.saveKey)
@@ -86,6 +171,7 @@ struct SettingsView: View {
         _cacheBudgetMiB = State(initialValue: config.cacheBudgetMiB)
         _attachmentWarningCount = State(initialValue: config.attachmentWarningCount)
         _hotkeyTemplateKind = State(initialValue: config.hotkeyTemplate.kind)
+        _hotkeyCustomKeys = State(initialValue: config.hotkeyTemplate.customKeys)
         let defaults = UserDefaults.standard
         _skipOverwriteConfirmation = State(initialValue: defaults.skipOverwriteConfirmation)
         _skipBatchSaveConfirmation = State(initialValue: defaults.skipBatchSaveConfirmation)
@@ -93,9 +179,13 @@ struct SettingsView: View {
         _showCopyToast = State(initialValue: defaults.showCopyToast)
         _enableSlotConnection = State(initialValue: defaults.object(forKey: UserPreferenceKeys.enableSlotConnection) == nil
             || defaults.bool(forKey: UserPreferenceKeys.enableSlotConnection))
-        _originalAppearance = State(initialValue: defaults.string(forKey: "appearanceMode") ?? ThemeMode.light.rawValue)
+        _originalAppearance = State(initialValue: AppearanceDefaults.currentRawValue)
         _originalLanguage = State(initialValue: defaults.string(forKey: AppInterfaceLanguage.preferenceKey)
             ?? AppInterfaceLanguage.chinese.rawValue)
+        _originalSlotNumberStyle = State(initialValue: defaults.string(forKey: SlotNumberStyle.preferenceKey)
+            ?? SlotNumberStyle.defaultStyle.rawValue)
+        _originalGroupTabAppearance = State(initialValue: defaults.string(forKey: GroupTabAppearance.preferenceKey)
+            ?? GroupTabAppearance.defaultStyle.rawValue)
     }
 
     private var hasChanges: Bool {
@@ -104,7 +194,10 @@ struct SettingsView: View {
             || undoSteps != config.undoSteps || cacheBudgetMiB != config.cacheBudgetMiB
             || attachmentWarningCount != config.attachmentWarningCount
             || hotkeyTemplateKind != config.hotkeyTemplate.kind
+            || hotkeyCustomKeys != config.hotkeyTemplate.customKeys
             || appearanceRaw != originalAppearance || languageRaw != originalLanguage
+            || slotNumberStyleRaw != originalSlotNumberStyle
+            || groupTabAppearanceRaw != originalGroupTabAppearance
             || skipOverwriteConfirmation != UserDefaults.standard.skipOverwriteConfirmation
             || skipBatchSaveConfirmation != UserDefaults.standard.skipBatchSaveConfirmation
             || showSaveToast != UserDefaults.standard.showSaveToast
@@ -116,30 +209,43 @@ struct SettingsView: View {
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-            Divider()
             VStack(spacing: 0) {
-                HStack {
-                    AppLocalizedText(selectedCategory.title).font(.system(size: 20, weight: .semibold))
-                    Spacer()
-                    Button(action: closeAction) {
-                        Image(systemName: "xmark").font(.system(size: 12, weight: .medium))
-                            .frame(width: 28, height: 28).contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundColor(.secondary)
-                    .localizedAccessibilityLabel("关闭")
-                    .accessibilityIdentifier("settings-close")
-                }
-                .padding(.horizontal, 28).frame(height: 76)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 24) { sectionContent }
-                        .frame(maxWidth: 680, alignment: .leading)
+                GeometryReader { geometry in
+                    let inset: CGFloat = geometry.size.width < 480 ? 18 : 34
+                    let width = min(920, max(0, geometry.size.width - inset * 2))
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 22) {
+                            AppLocalizedText(selectedCategory.title)
+                                .font(.system(size: 24, weight: .semibold))
+                                .padding(.trailing, 24)
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("settings-section-title")
+                            sectionContent(width: width)
+                        }
+                        .frame(width: width, alignment: .leading)
                         .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.horizontal, 28).padding(.bottom, 28).padding(.top, 2)
+                        .padding(.top, 34).padding(.bottom, 26)
+                    }
+                    .id(selectedCategory)
                 }
-                .id(selectedCategory)
-                Divider()
-                footer
+                if hasChanges {
+                    Divider()
+                    footer
+                } else if selectedCategory.hasPreferenceDraft {
+                    footer
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                Button(action: closeAction) {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .medium))
+                        .frame(width: 30, height: 30).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.escape)
+                .foregroundStyle(WorkspaceSidebarStyle.secondary)
+                .localizedAccessibilityLabel("关闭")
+                .accessibilityIdentifier("settings-close")
+                .padding(15)
             }
         }
         .font(.system(size: 13))
@@ -149,54 +255,69 @@ struct SettingsView: View {
         .background(AppTheme.windowBackground(scheme))
         .clipShape(RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(AppTheme.subtleBorder(scheme), lineWidth: 1))
+        .onChange(of: requestedCategory) { if let category = $0 { selectedCategory = category } }
         .onDisappear { restorePreview() }
         .sheet(isPresented: $showUninstallSheet) { uninstallConfirmSheet }
         .perfCount("SettingsView.body")
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 0) {
             AppLocalizedText("设置").font(.system(size: 20, weight: .semibold))
-                .padding(.horizontal, 22).padding(.top, 26).padding(.bottom, 22)
-            ForEach(SettingsCategory.allCases) { category in
-                Button {
-                    NSApp.keyWindow?.makeFirstResponder(nil)
-                    selectedCategory = category
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: category.icon).font(.system(size: 14, weight: .medium)).frame(width: 20)
-                        AppLocalizedText(category == .permission ? "权限" : category.title)
-                            .font(.system(size: 13, weight: selectedCategory == category ? .semibold : .regular))
-                        Spacer(minLength: 0)
+                .foregroundStyle(WorkspaceSidebarStyle.foreground)
+                .padding(.horizontal, 20).padding(.top, 23).padding(.bottom, 17)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(SettingsCategory.groups, id: \.0) { group in
+                            VStack(alignment: .leading, spacing: WorkspaceSidebarStyle.rowGap) {
+                                AppLocalizedText(group.0).font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(WorkspaceSidebarStyle.secondary)
+                                    .padding(.horizontal, 10).padding(.bottom, 3)
+                                    .accessibilityAddTraits(.isHeader)
+                                ForEach(group.1) { category in
+                                    WorkspaceSidebarRow(title: category == .permission ? "权限" : category.title,
+                                                        icon: category.icon, selected: selectedCategory == category) {
+                                        selectedCategory = category
+                                    }
+                                    .accessibilityIdentifier("settings-category-\(category.rawValue)")
+                                    .id(category)
+                                }
+                            }
+                        }
+                        if let onOpenPlugins {
+                            WorkspaceSidebarRow(title: "插件", icon: "square.grid.2x2",
+                                                trailingIcon: "arrow.up.right", action: onOpenPlugins)
+                            .accessibilityIdentifier("settings-open-plugins")
+                        }
                     }
-                    .padding(.horizontal, 12).frame(height: 38)
-                    .background(Color.primary.opacity(selectedCategory == category ? 0.07 : 0),
-                                in: RoundedRectangle(cornerRadius: 8))
-                    .contentShape(Rectangle())
+                    .padding(.horizontal, 10).padding(.bottom, 12)
                 }
-                .buttonStyle(.plain).padding(.horizontal, 10)
-                .accessibilityIdentifier("settings-category-\(category.rawValue)")
-                .accessibilityAddTraits(selectedCategory == category ? [.isSelected] : [])
+                .onAppear {
+                    if selectedCategory != .appearance && selectedCategory != .profile {
+                        proxy.scrollTo(selectedCategory, anchor: .center)
+                    }
+                }
+                .onChange(of: requestedCategory) { if let target = $0 { proxy.scrollTo(target, anchor: .center) } }
             }
-            Divider().padding(.horizontal, 22).padding(.vertical, 12)
-            Button { onOpenPlugins?() } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "square.grid.2x2").frame(width: 20)
-                    AppLocalizedText("插件")
-                    Spacer(minLength: 0)
-                    Image(systemName: "arrow.up.right").font(.system(size: 10))
-                }
-                .padding(.horizontal, 22).frame(height: 34).contentShape(Rectangle())
-            }.buttonStyle(.plain).foregroundColor(.secondary)
-            Spacer()
-            Text("ClipSlots  \(AppVersion.current)").font(.system(size: 12)).foregroundColor(.secondary).padding(22)
+            VStack(alignment: .leading, spacing: 6) {
+                SettingsUpdateButton()
+                Text("ClipFlow  \(AppVersion.current)").font(.system(size: 12))
+                    .foregroundStyle(WorkspaceSidebarStyle.secondary)
+                WorkspaceSettingsSignOutRow()
+            }
+            .padding(.horizontal, 20).padding(.vertical, 14)
         }
         .frame(width: 188).frame(maxHeight: .infinity)
-        .background(AppTheme.elevatedBackground(scheme))
+        .background(WorkspaceSidebarStyle.background)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings-sidebar")
     }
 
-    @ViewBuilder private var sectionContent: some View {
+    @ViewBuilder private func sectionContent(width: CGFloat) -> some View {
         switch selectedCategory {
+        case .profile: ClipFlowAccountDetails(store: .shared)
+        case .teams: WorkspaceTeamsSettings()
         case .appearance: appearanceSection
         case .slot: slotSection
         case .shortcut: shortcutSection
@@ -205,6 +326,9 @@ struct SettingsView: View {
         case .connection: connectionSection
         case .advanced: advancedSection
         case .cli: cliSection
+        default:
+            SettingsModelSection(models: models ?? .shared, category: selectedCategory, days: $usageDays,
+                                 width: width, openActivity: { selectedCategory = .usageActivity })
         }
     }
 
@@ -215,17 +339,75 @@ struct SettingsView: View {
                     ForEach(ThemeMode.allCases) { mode in appearanceChoice(mode) }
                 }.padding(16)
             }
+            SettingsGroup(title: "槽位数字") {
+                HStack(spacing: 12) {
+                    ForEach(SlotNumberStyle.allCases) { style in slotNumberChoice(style) }
+                }.padding(16)
+            }
+            SettingsGroup(title: "槽位组切换") {
+                HStack(spacing: 12) {
+                    ForEach(GroupTabAppearance.allCases) { appearance in
+                        groupTabAppearanceChoice(appearance)
+                    }
+                }.padding(16)
+            }
             SettingsGroup(title: "语言") {
                 SettingsRow("界面语言") {
-                    Picker(localized: "界面语言", selection: $languageRaw) {
-                        ForEach(AppInterfaceLanguage.allCases) { language in
-                            Text(verbatim: language.nativeTitle).tag(language.rawValue)
-                        }
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 208)
-                        .accessibilityIdentifier("settings-interface-language")
+                    InterfaceLanguageSelector(selection: $languageRaw)
                 }
             }
         }
+    }
+
+    private func groupTabAppearanceChoice(_ appearance: GroupTabAppearance) -> some View {
+        let selected = GroupTabAppearance.resolve(groupTabAppearanceRaw) == appearance
+        return Button { groupTabAppearanceRaw = appearance.rawValue } label: {
+            VStack(spacing: 12) {
+                HStack(spacing: appearance.spacing / 2) {
+                    RoundedRectangle(cornerRadius: appearance.radius, style: .continuous)
+                        .fill(Color.primary.opacity(0.82)).frame(width: 42, height: 24)
+                    RoundedRectangle(cornerRadius: appearance.radius, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.18), lineWidth: 1).frame(width: 30, height: 24)
+                }.frame(height: 30).accessibilityHidden(true)
+                HStack(spacing: 6) {
+                    AppLocalizedText(appearance.title).font(.system(size: 12, weight: .medium))
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .foregroundColor(selected ? .primary : .secondary)
+                }
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 14)
+            .background(Color.primary.opacity(selected ? 0.035 : 0), in: RoundedRectangle(cornerRadius: 11))
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(
+                Color.primary.opacity(selected ? 0.45 : 0.08), lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .localizedAccessibilityLabel(appearance.title)
+        .accessibilityIdentifier("settings-group-tabs-\(appearance.rawValue)")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+
+    private func slotNumberChoice(_ style: SlotNumberStyle) -> some View {
+        let selected = SlotNumberStyle.resolve(slotNumberStyleRaw) == style
+        return Button { slotNumberStyleRaw = style.rawValue } label: {
+            HStack(spacing: 12) {
+                SlotNumberBadge(slot: 1, style: style).accessibilityHidden(true)
+                AppLocalizedText(style.title)
+                    .font(.system(size: 13, weight: selected ? .medium : .regular))
+                Spacer(minLength: 0)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundColor(selected ? .primary : .secondary)
+            }
+            .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 58)
+            .background(Color.primary.opacity(selected ? 0.035 : 0), in: RoundedRectangle(cornerRadius: 11))
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(
+                Color.primary.opacity(selected ? 0.45 : 0.08), lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .localizedAccessibilityLabel(style.title)
+        .accessibilityIdentifier("settings-slot-number-\(style.rawValue)")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
     private func appearanceChoice(_ mode: ThemeMode) -> some View {
@@ -328,14 +510,41 @@ struct SettingsView: View {
                     }.labelsHidden().frame(width: 208)
                 }
                 SettingsDivider()
+                SettingsRow("槽位映射") {
+                    Button(localized: "编辑槽位映射") { showingSlotMapping.toggle() }
+                        .accessibilityIdentifier("settings-slot-key-mapping")
+                        .popover(isPresented: $showingSlotMapping) {
+                            HotkeyTemplatePopover(config: shortcutDraft) { draft in
+                                hotkeyTemplateKind = draft.hotkeyTemplate.kind
+                                hotkeyCustomKeys = draft.hotkeyTemplate.customKeys
+                                showingSlotMapping = false
+                            }.frame(width: 360)
+                        }
+                }
+                SettingsDivider()
                 shortcutRow("保存快捷键", key: $saveKey, slots: true, id: "save")
                 SettingsDivider()
                 shortcutRow("粘贴快捷键", key: $pasteKey, slots: true, id: "paste")
                 SettingsDivider()
                 shortcutRow("圆盘菜单快捷键", key: $radialKey, slots: false, id: "radial")
             }
+            HStack {
+                Button(localized: "互换保存与粘贴") {
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                    let previousSave = saveKey
+                    saveKey = pasteKey
+                    pasteKey = previousSave
+                }
+                .accessibilityIdentifier("settings-shortcut-swap")
+                Spacer()
+            }
+            if let shortcutConflict {
+                Text(shortcutConflict).foregroundColor(.red).font(.system(size: 12))
+                    .accessibilityIdentifier("settings-shortcut-conflict")
+            }
             SettingsDisclosure(title: "快捷键使用帮助") {
                 AppLocalizedText("点击快捷键后按下新组合；保存与粘贴中的数字键代表全部槽位。Esc 取消录入，Tab 切换。")
+                AppLocalizedText("录入时会临时释放原快捷键。Scrollapp 在前台配置时也会暂停接管，切回目标应用后自动恢复。")
                 HStack {
                     AppLocalizedText("槽位组切换")
                     Spacer()
@@ -343,6 +552,20 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private var shortcutDraft: AppConfig {
+        var next = config
+        next.slots = slots
+        next.saveKey = HotkeyTemplateNormalizer.normalizedShortcut(saveKey, allowsSlotPlaceholder: true)
+        next.pasteKey = HotkeyTemplateNormalizer.normalizedShortcut(pasteKey, allowsSlotPlaceholder: true)
+        next.radialKey = HotkeyTemplateNormalizer.normalizedShortcut(radialKey, allowsSlotPlaceholder: false)
+        next.hotkeyTemplate.kind = hotkeyTemplateKind
+        next.hotkeyTemplate.customKeys = hotkeyCustomKeys
+        return next
+    }
+    private var shortcutConflict: String? {
+        HotKeyManager.shared.shortcutConflict(in: shortcutDraft)
     }
 
     private func shortcutRow(_ title: String, key: Binding<String>, slots: Bool, id: String) -> some View {
@@ -433,7 +656,7 @@ struct SettingsView: View {
     private var cliSection: some View {
         VStack(alignment: .leading, spacing: 24) {
             SettingsGroup(title: "CLI") {
-                SettingsRow("clipslots") {
+                SettingsRow("clipflow") {
                     SettingsStatus(title: cliStatusTitle, color: cliStatusColor)
                     Button(localized: cliPrimaryButtonTitle) { cliManager.install() }
                         .disabled(cliManager.isBusy)
@@ -442,6 +665,7 @@ struct SettingsView: View {
                 SettingsDivider()
                 SettingsDisclosure(title: "安装详情", inset: true) {
                     Text(CLIInstallManager.targetPath).textSelection(.enabled)
+                    AppLocalizedText("兼容命令：clipslots，共用同一份数据。")
                     if case .broken = cliManager.state {
                         AppLocalizedText("命令行软链已失效（目标不存在），请点击重新安装以修复。")
                     }
@@ -454,8 +678,29 @@ struct SettingsView: View {
                     }
                 }
             }
+            SettingsGroup(title: "MCP") {
+                SettingsRow("ClipFlow MCP") {
+                    SettingsStatus(title: mcpIsAvailable ? "已内置" : "不可用",
+                        color: mcpIsAvailable ? .green : .secondary)
+                    Button(localized: "复制配置") { copyMCPConfiguration() }
+                        .disabled(!mcpIsAvailable)
+                        .accessibilityIdentifier("settings-mcp-copy")
+                }
+                if let message = mcpMessage { operationMessage(message, error: mcpMessageIsError) }
+                SettingsDivider()
+                SettingsDisclosure(title: "连接详情", inset: true) {
+                    AppLocalizedText("连接全局槽位，无需启动应用。将配置添加到支持 stdio 的 MCP 客户端。")
+                    if let configuration = try? ClipSlotsMCPConfiguration.json() {
+                        Text(configuration).font(.system(size: 11, design: .monospaced))
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    AppLocalizedText("当前画布的 MCP 配置请从外接 Agent 入口复制，按项目授权连接。")
+                    AppLocalizedText("已有 ClipSlots MCP 配置可继续使用；更新已有服务即可，无需重复添加。")
+                }
+            }
             SettingsGroup(title: "Agent Skill") {
-                SettingsRow("ClipSlots Skill") {
+                SettingsRow("ClipFlow") {
                     SettingsStatus(title: skillManager.agentsWithSkillInstalled.isEmpty ? "未安装" :
                         AppInterfaceStrings.format("已安装 · %ld 个 Agent", arguments: [skillManager.agentsWithSkillInstalled.count]),
                         color: skillManager.agentsWithSkillInstalled.isEmpty ? .secondary : .green)
@@ -467,7 +712,7 @@ struct SettingsView: View {
                 SettingsDivider()
                 SettingsDisclosure(title: "已连接的 Agent", inset: true) {
                     if skillManager.agentsWithSkillInstalled.isEmpty {
-                        AppLocalizedText("安装后，Agent 可读取 ClipSlots 的使用说明。")
+                        AppLocalizedText("安装后，Agent 可读取 ClipFlow 的使用说明。")
                     }
                     ForEach(skillManager.agentsWithSkillInstalled) { agent in
                         HStack {
@@ -486,7 +731,7 @@ struct SettingsView: View {
                 }
             }
             SettingsGroup(title: "应用管理") {
-                SettingsRow("卸载 ClipSlots") {
+                SettingsRow("卸载 ClipFlow") {
                     Button(localized: "卸载…", role: .destructive) { showUninstallSheet = true }
                         .buttonStyle(CompactActionStyle(destructive: true)).disabled(appUninstaller.isBusy)
                 }
@@ -501,6 +746,20 @@ struct SettingsView: View {
     private func operationMessage(_ text: String, error: Bool) -> some View {
         Text(text).font(.system(size: 12)).foregroundColor(error ? .red : .secondary)
             .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 18).padding(.bottom, 14)
+    }
+    private var mcpIsAvailable: Bool {
+        FileManager.default.isExecutableFile(atPath: ClipSlotsMCPConfiguration.executableURL().path)
+    }
+    private func copyMCPConfiguration() {
+        do {
+            let configuration = try ClipSlotsMCPConfiguration.json()
+            NSPasteboard.general.clearContents()
+            mcpMessageIsError = !NSPasteboard.general.setString(configuration, forType: .string)
+            mcpMessage = AppInterfaceStrings.text(mcpMessageIsError ? "复制失败，请重试。" : "MCP 配置已复制")
+        } catch {
+            mcpMessageIsError = true
+            mcpMessage = AppInterfaceStrings.text("无法生成 MCP 配置。")
+        }
     }
     private var cliIsInstalled: Bool {
         if case .notInstalled = cliManager.state { return false }
@@ -533,7 +792,7 @@ struct SettingsView: View {
 
     private var uninstallConfirmSheet: some View {
         VStack(alignment: .leading, spacing: 22) {
-            AppLocalizedText("确认卸载 ClipSlots？").font(.system(size: 20, weight: .semibold))
+            AppLocalizedText("确认卸载 ClipFlow？").font(.system(size: 20, weight: .semibold))
             AppLocalizedText("应用将移入废纸篓。选中删除的数据无法恢复。")
                 .font(.system(size: 13)).foregroundColor(.secondary)
             VStack(alignment: .leading, spacing: 14) {
@@ -555,9 +814,13 @@ struct SettingsView: View {
 
     private var footer: some View {
         HStack(spacing: 10) {
-            if selectedCategory != .permission && selectedCategory != .cli {
+            if selectedCategory.hasPreferenceDraft {
                 Button(localized: "恢复默认", action: resetCurrentPage)
                     .accessibilityIdentifier("settings-reset")
+            }
+            if selectedCategory != .shortcut, shortcutConflict != nil {
+                Button(localized: "请先解决快捷键冲突") { selectedCategory = .shortcut }
+                    .foregroundColor(.red)
             }
             Spacer()
             if hasChanges {
@@ -565,9 +828,9 @@ struct SettingsView: View {
                     .localizedAccessibilityLabel("未保存")
             }
             Button(localized: hasChanges ? "取消" : "完成", action: closeAction)
-                .keyboardShortcut(.escape).accessibilityIdentifier("settings-cancel")
+                .accessibilityIdentifier("settings-cancel")
             Button(localized: "保存", action: save)
-                .buttonStyle(CompactActionStyle(selected: true)).disabled(!hasChanges)
+                .buttonStyle(CompactActionStyle(selected: true)).disabled(!hasChanges || shortcutConflict != nil)
                 .keyboardShortcut(.return).accessibilityIdentifier("settings-save")
         }
         .padding(.horizontal, 28).frame(height: 68)
@@ -577,8 +840,10 @@ struct SettingsView: View {
     private func resetCurrentPage() {
         switch selectedCategory {
         case .appearance:
-            appearanceRaw = ThemeMode.light.rawValue
+            appearanceRaw = AppearanceDefaults.theme.rawValue
             languageRaw = AppInterfaceLanguage.chinese.rawValue
+            slotNumberStyleRaw = SlotNumberStyle.defaultStyle.rawValue
+            groupTabAppearanceRaw = GroupTabAppearance.defaultStyle.rawValue
         case .slot: slots = 10; cacheBudgetMiB = 0; attachmentWarningCount = 50
         case .shortcut:
             saveKey = "option+{n}"; pasteKey = "cmd+{n}"; radialKey = "ctrl+space"; hotkeyTemplateKind = .numeric
@@ -587,24 +852,23 @@ struct SettingsView: View {
             showSaveToast = true; showCopyToast = true
         case .connection: enableSlotConnection = true
         case .advanced: verbose = true; undoSteps = SlotUndoStack.defaultLimitPerGroup
-        case .permission, .cli: break
+        default: break
         }
     }
     private func restorePreview() {
         guard !saved else { return }
         appearanceRaw = originalAppearance
         languageRaw = originalLanguage
+        slotNumberStyleRaw = originalSlotNumberStyle
+        groupTabAppearanceRaw = originalGroupTabAppearance
     }
     private func closeAction() {
         restorePreview()
         if let onClose { onClose() } else { dismiss() }
     }
     private func save() {
-        var next = config
-        next.slots = slots
-        next.saveKey = HotkeyTemplateNormalizer.normalizedShortcut(saveKey, allowsSlotPlaceholder: true)
-        next.pasteKey = HotkeyTemplateNormalizer.normalizedShortcut(pasteKey, allowsSlotPlaceholder: true)
-        next.radialKey = HotkeyTemplateNormalizer.normalizedShortcut(radialKey, allowsSlotPlaceholder: false)
+        guard shortcutConflict == nil else { return }
+        var next = shortcutDraft
         next.verbose = verbose
         next.undoSteps = SlotUndoStack.clampLimit(undoSteps)
         next.cacheBudgetMiB = cacheBudgetMiB
@@ -620,6 +884,64 @@ struct SettingsView: View {
         saved = true
         onSave(next)
         closeAction()
+    }
+}
+
+private struct SettingsUpdateButton: View {
+    @ObservedObject private var checker = UpdateChecker.shared
+
+    var body: some View {
+        Button { checker.checkForUpdates() } label: {
+            HStack(spacing: 6) {
+                if checker.isChecking {
+                    ProgressView().controlSize(.small).scaleEffect(0.7)
+                } else {
+                    Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 11))
+                }
+                AppLocalizedText(checker.isChecking ? "检查中…" : "检查更新")
+                    .font(.system(size: 12, weight: .medium))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(checker.isChecking)
+        .accessibilityIdentifier("settings-check-for-updates")
+    }
+}
+
+struct InterfaceLanguageSelector: View {
+    @Binding var selection: String
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(AppInterfaceLanguage.allCases) { language in
+                let selected = selection == language.rawValue
+                Button { selection = language.rawValue } label: {
+                    HStack(spacing: 6) {
+                        Text(verbatim: language.nativeTitle)
+                            .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 9, weight: .bold))
+                            .opacity(selected ? 1 : 0)
+                    }
+                    .frame(width: 100, height: 32)
+                    .foregroundStyle(selected ? AppTheme.minimalControlInk : .secondary)
+                    .background(selected ? AppTheme.elevatedBackground(scheme) : .clear,
+                                in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(language.nativeTitle)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("settings-language-\(language.rawValue)")
+            }
+        }
+        .padding(4)
+        .background(AppTheme.chipBackground(scheme), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppTheme.subtleBorder(scheme), lineWidth: 0.5))
+        .accessibilityElement(children: .contain)
+        .localizedAccessibilityLabel("界面语言")
+        .accessibilityIdentifier("settings-interface-language")
     }
 }
 
@@ -653,7 +975,7 @@ struct SettingsRow<Content: View>: View {
 }
 
 struct SettingsDivider: View {
-    var body: some View { Divider().padding(.horizontal, 18) }
+    var body: some View { DotMatrixDivider().padding(.horizontal, 18) }
 }
 
 struct SettingsToggleRow: View {
@@ -673,15 +995,58 @@ struct SettingsDisclosure<Content: View>: View {
     @ViewBuilder var content: Content
     @State private var expanded = false
     var body: some View {
+        disclosure.disclosureGroupStyle(SettingsDisclosureStyle(identifier: title, inset: inset))
+    }
+    private var disclosure: some View {
         DisclosureGroup(isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: 14) { content }
                 .font(.system(size: 12)).foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 12).padding(.bottom, 4)
+                .accessibilityIdentifier("settings-disclosure-body-\(title)")
         } label: {
             AppLocalizedText(title).font(.system(size: 13)).foregroundColor(.secondary)
         }
-        .padding(inset ? 18 : 2)
+    }
+}
+
+/// All help headers share a full-width, 44pt minimum target. Standalone headers
+/// borrow the surrounding 24pt gaps, preserving their original text position.
+/// Expanded content stays outside the button and keeps its own interactions.
+private struct SettingsDisclosureStyle: DisclosureGroupStyle {
+    var identifier: String
+    var inset: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                configuration.isExpanded.toggle()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+                        .frame(width: 8)
+                    configuration.label
+                    Spacer(minLength: 0)
+                }
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, inset ? 18 : 2)
+                .padding(.top, inset ? 18 : 0)
+                .padding(.bottom, inset && !configuration.isExpanded ? 18 : 0)
+                .frame(minHeight: 44, alignment: inset ? .top : .center)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings-disclosure-\(identifier)")
+            .padding(.vertical, inset ? 0 : -8)
+            if configuration.isExpanded {
+                configuration.content
+                    .padding(.top, inset ? 8 : 2)
+                    .padding(.horizontal, inset ? 18 : 2)
+                    .padding(.bottom, inset ? 18 : 2)
+            }
+        }
     }
 }
 
@@ -690,7 +1055,7 @@ struct SettingsStatus: View {
     var color: Color
     var body: some View {
         HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 5, height: 5)
+            DotMatrixIcon(glyph: .status, size: 10).foregroundColor(color)
             AppLocalizedText(title).font(.system(size: 12)).foregroundColor(.secondary)
         }.fixedSize()
     }

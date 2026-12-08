@@ -91,7 +91,7 @@ final class UpdateInstaller {
         UpdateInstallGuardStore.recordAttempt(targetTag: version)
         NSLog("[ClipSlots][Update] 开始安装")
 
-        let appName = "ClipSlots.app"
+        let appName = "ClipFlow.app"
         let targetApp = "/Applications/\(appName)"
         // UP-4 (v2.10.15): 用 FileManager.temporaryDirectory + appendingPathComponent 拼路径，
         // 避免直接字符串拼接 NSTemporaryDirectory()（可能缺/多尾部斜杠、含特殊字符）导致的脆弱路径。
@@ -231,7 +231,7 @@ final class UpdateInstaller {
                 // /Applications/ClipSlots.app 永久删除的致命风险。改为：先 ditto 到隐藏 staging，
                 // 校验 staging 完整性，再用 replaceItemAt（原子）/moveItem 落到目标；任意步骤抛错
                 // 都会移除 staging（原 App 原样保留）并转入管理员分支。
-                let staging = "/Applications/.ClipSlots.app.new-\(UUID().uuidString)"
+                let staging = "/Applications/.ClipFlow.app.new-\(UUID().uuidString)"
                 defer { try? FileManager.default.removeItem(atPath: staging) }
                 // (1) ditto 到 staging，先清理可能残留的同名 staging。
                 try? FileManager.default.removeItem(atPath: staging)
@@ -256,8 +256,8 @@ final class UpdateInstaller {
                 // 用 /bin/sh 脚本：ditto 到隐藏 staging → 校验 [ -x staging/主可执行 ] →（目标存在则）
                 // mv 目标→backup → mv staging→目标；成功则 rm backup；最后一步 mv 失败则回滚
                 // (mv backup→目标) 并 rm staging，非零退出。所有路径用 shellSingleQuoteEscape 转义。
-                let adminStaging = "/Applications/.ClipSlots.app.new-\(UUID().uuidString)"
-                let adminBackup = "/Applications/.ClipSlots.app.bak-\(UUID().uuidString)"
+                let adminStaging = "/Applications/.ClipFlow.app.new-\(UUID().uuidString)"
+                let adminBackup = "/Applications/.ClipFlow.app.bak-\(UUID().uuidString)"
                 let qMounted = Self.shellSingleQuoteEscape(mountedApp)
                 let qTarget = Self.shellSingleQuoteEscape(targetApp)
                 let qStaging = Self.shellSingleQuoteEscape(adminStaging)

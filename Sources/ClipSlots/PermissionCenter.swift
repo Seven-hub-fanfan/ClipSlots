@@ -454,14 +454,15 @@ struct PermissionCenterCard: View {
                     .accessibilityIdentifier("permission-close").keyboardShortcut(.cancelAction)
             }.padding(.top, 12).padding(.trailing, 12)
             HStack(spacing: 18) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+                Image(nsImage: ClipFlowAppArtwork.image(isDark: scheme == .dark,
+                    fallback: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)))
                     .resizable().frame(width: 46, height: 46)
                 Image(systemName: "link").font(.system(size: 17)).foregroundColor(.secondary)
                 Image(systemName: "desktopcomputer").font(.system(size: 29))
                     .foregroundColor(AppTheme.chromeAccentInk).frame(width: 50, height: 50)
                     .background(ink.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
             }.accessibilityHidden(true).padding(.top, 4)
-            AppLocalizedText("连接 ClipSlots").font(.system(size: 21, weight: .semibold)).padding(.top, 18)
+                AppLocalizedText("连接 ClipFlow").font(.system(size: 21, weight: .semibold)).padding(.top, 18)
             AppLocalizedText("系统权限").font(.system(size: 12)).foregroundColor(.secondary).padding(.top, 6)
             AppLocalizedText(description).font(.system(size: 12)).lineSpacing(5).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -571,7 +572,7 @@ struct PermissionSettingsSection: View {
             }
             SettingsDisclosure(title: "授权帮助与修复") {
                 PermissionApplicationDragSection(model: model)
-                AppLocalizedText("开关已开启但功能不可用时，可修复此项授权。修复会清除 ClipSlots 此项现有记录并重新申请，需要系统确认。")
+                    AppLocalizedText("开关已开启但功能不可用时，可修复此项授权。修复会清除 ClipFlow 此项现有记录并重新申请，需要系统确认。")
                 HStack {
                     Button(localized: "打开权限面板") { PermissionCenter.present() }
                         .accessibilityIdentifier("permission-center-open")
@@ -628,7 +629,7 @@ struct PermissionDragHelper: View {
             if let url = PermissionApplicationFile.currentURL {
                 PermissionAppDragView(url: url, enabled: model.repairing == nil).frame(height: 39)
             } else {
-                AppLocalizedText("请从访达中拖入当前运行的 ClipSlots.app").font(.system(size: 12))
+                AppLocalizedText("请从访达中拖入当前运行的 ClipFlow.app").font(.system(size: 12))
             }
             HStack {
                 Button(localized: model.repairing == permission ? "正在清除旧记录…" : "清除旧记录并重新授权") {
@@ -637,8 +638,8 @@ struct PermissionDragHelper: View {
                     .foregroundColor(accent)
                     .disabled(model.repairing != nil || model.requestingScreenCapture
                               || model.authorized.contains(permission))
-                    .localizedHelp("仅清除 ClipSlots 此项权限记录，然后重新申请；需要系统确认。")
-                    .localizedAccessibilityLabel("清除 ClipSlots 的%@旧记录并重新授权，需要系统确认", AppInterfaceStrings.text(permission.title, language: AppInterfaceLanguage.resolve(languageRaw)))
+                .localizedHelp("仅清除 ClipFlow 此项权限记录，然后重新申请；需要系统确认。")
+                .localizedAccessibilityLabel("清除 ClipFlow 的%@旧记录并重新授权，需要系统确认", AppInterfaceStrings.text(permission.title, language: AppInterfaceLanguage.resolve(languageRaw)))
                     .accessibilityIdentifier("permission-helper-repair-\(permission.rawValue)")
                 Spacer()
                 Button(localized: "在访达中显示") { PermissionCenter.revealApplication() }
@@ -678,7 +679,7 @@ struct PermissionAppDragView: NSViewRepresentable {
     }
     func updateNSView(_ view: PermissionFileDragView, context: Context) {
         view.dragEnabled = enabled
-        view.setAccessibilityLabel(AppInterfaceStrings.text("拖动 ClipSlots 应用到系统权限列表；也可在访达中显示", language: AppInterfaceLanguage.resolve(languageRaw)))
+        view.setAccessibilityLabel(AppInterfaceStrings.text("拖动 ClipFlow 应用到系统权限列表；也可在访达中显示", language: AppInterfaceLanguage.resolve(languageRaw)))
     }
 }
 
@@ -694,14 +695,13 @@ final class PermissionFileDragView: NSView, NSDraggingSource {
         }
     }
     private var down: NSPoint?
-    private let icon: NSImage
+    private lazy var workspaceIcon = NSWorkspace.shared.icon(forFile: url.path)
     init(url: URL) {
         self.url = url
-        self.icon = NSWorkspace.shared.icon(forFile: url.path)
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel("拖动 ClipSlots 应用到系统权限列表；也可在访达中显示")
+        setAccessibilityLabel("拖动 ClipFlow 应用到系统权限列表；也可在访达中显示")
         setAccessibilityIdentifier("permission-app-drag")
         toolTip = url.path
     }
@@ -709,6 +709,10 @@ final class PermissionFileDragView: NSView, NSDraggingSource {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil { endPress() }
         super.viewWillMove(toWindow: newWindow)
@@ -723,9 +727,11 @@ final class PermissionFileDragView: NSView, NSDraggingSource {
         rounded.fill()
         NSColor.separatorColor.withAlphaComponent(0.4).setStroke()
         rounded.stroke()
+        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let icon = ClipFlowAppArtwork.image(isDark: isDark, fallback: workspaceIcon)
         icon.draw(in: NSRect(x: 10, y: 7, width: 25, height: 25),
                   from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        ("ClipSlots" as NSString).draw(at: NSPoint(x: 44, y: 11), withAttributes: [
+        ("ClipFlow" as NSString).draw(at: NSPoint(x: 44, y: 11), withAttributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.labelColor
         ])
         ((dragEnabled ? "（按住拖入系统列表）" : "（正在清除旧记录…）") as NSString).draw(at: NSPoint(x: 108, y: 12), withAttributes: [

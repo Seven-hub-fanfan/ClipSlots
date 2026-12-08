@@ -162,7 +162,7 @@ final class UpdateDownloader: NSObject {
                             styleMask: [.titled, .closable],
                             backing: .buffered,
                             defer: false)
-        panel.title = "ClipSlots 更新"
+        panel.title = "ClipFlow 更新"
         panel.contentView = content
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
@@ -219,7 +219,7 @@ final class UpdateDownloader: NSObject {
         // 目录分量，再按白名单（数字 / 字母 / `.` / `-`）逐字符过滤，彻底去除 `/`、`..` 等分隔符；结果为空
         // 时回退占位符，保证 dest 始终落在 temporaryDirectory 内。
         let safeVersion = Self.sanitizeVersionForPath(version)
-        let dest = fm.temporaryDirectory.appendingPathComponent("ClipSlots-\(safeVersion).dmg")
+        let dest = fm.temporaryDirectory.appendingPathComponent("ClipFlow-\(safeVersion).dmg")
         try? fm.removeItem(at: dest)
         do {
             try fm.moveItem(at: tempURL, to: dest)
@@ -331,7 +331,7 @@ final class UpdateDownloader: NSObject {
         dismissPanel()
         let alert = NSAlert()
         alert.messageText = "自动安装失败"
-        alert.informativeText = message + "\n\n可改用手动安装：打开磁盘映像后，将 ClipSlots.app 拖入「应用程序」文件夹。"
+        alert.informativeText = message + "\n\n可改用手动安装：打开磁盘映像后，将 ClipFlow.app 拖入「应用程序」文件夹。"
         alert.alertStyle = .warning
         alert.addButton(withTitle: "手动安装")
         alert.addButton(withTitle: "取消")

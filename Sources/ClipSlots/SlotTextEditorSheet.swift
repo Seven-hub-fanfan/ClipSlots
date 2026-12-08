@@ -115,7 +115,7 @@ struct SlotTextEditorSheet: View {
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(10)
                                 .background(model.selectedRange.location >= item.range.location
                                     && model.selectedRange.location < NSMaxRange(item.range)
-                                    ? Color.blue.opacity(0.08) : .clear,
+                                    ? AppTheme.minimalControlInk.opacity(0.08) : .clear,
                                     in: RoundedRectangle(cornerRadius: 7))
                         }.buttonStyle(.plain)
                     }
@@ -207,7 +207,7 @@ struct SlotTextEditorSheet: View {
                     Text("修改后").font(.system(size: 11)).foregroundColor(.secondary)
                     Text(proposal.replacement).textSelection(.enabled).lineSpacing(7)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(14)
-                        .background(Color.blue.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                        .background(AppTheme.minimalControlInk.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
                 }
             }
         }.padding(24)
@@ -241,7 +241,7 @@ struct SlotTextEditorSheet: View {
                                 Text("或拖放文件到这里").font(.system(size: 10)).foregroundColor(.secondary)
                             }.frame(maxWidth: .infinity).padding(.vertical, 16)
                         }.buttonStyle(.plain)
-                            .background(dropTarget ? Color.blue.opacity(0.05) : .clear)
+                            .background(dropTarget ? AppTheme.minimalControlInk.opacity(0.05) : .clear)
                             .overlay(RoundedRectangle(cornerRadius: 8).stroke(hairline,
                                 style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
                             .accessibilityIdentifier("slot-editor-add-attachment")
@@ -289,7 +289,7 @@ struct SlotTextEditorSheet: View {
                         .disabled(model.selectedRange.length == 0)
                 } label: {
                     Label(model.quoteSelection && model.selectedRange.length > 0 ? "引用：选中内容" : "引用：全文", systemImage: "sparkles")
-                        .font(.system(size: 11)).foregroundColor(.blue)
+                        .font(.system(size: 11)).foregroundColor(AppTheme.minimalControlInk)
                 }.menuStyle(.borderlessButton).fixedSize()
                 Spacer(minLength: 0)
                 Button { model.showHistory.toggle() } label: {

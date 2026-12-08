@@ -1,0 +1,1 @@
+import{_ as l}from"./c-gu6yfben.js";function p(e=8192){let t={list:[],epoch:0,push(s){t.list.length>=e&&(t.list.length=0,t.epoch++),t.list.push(s)},reset(){t.list.length=0,t.epoch++}};return t}var o=l({"dist/app/procgen/perf/wake-log.js"(){}});export{p as c,o as i};

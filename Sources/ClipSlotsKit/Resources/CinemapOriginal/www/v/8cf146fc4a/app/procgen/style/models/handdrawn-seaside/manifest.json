@@ -1,0 +1,1488 @@
+{
+ "made": "2026-10-13T07:53:16.810Z",
+ "size": 1024,
+ "types": {
+  "wooden-house": {
+   "match": {
+    "kind": "kit:sc_jp_wooden_house"
+   },
+   "kit": true,
+   "g": {
+    "file": "g/wooden-house.glb",
+    "rule": null,
+    "refBox": null,
+    "fit": {
+     "deg": 180,
+     "s": [
+      4.247092765129071,
+      4.233473080753517,
+      4.0077547867643375
+     ],
+     "t": [
+      -0.0014907794769909444,
+      3.7584523279100335,
+      0.018696603046242988
+     ],
+     "iou": 0.922,
+     "cdiff": 0.306,
+     "top": [
+      {
+       "deg": 180,
+       "iou": 0.922,
+       "cdiff": 0.306,
+       "score": 0.768
+      },
+      {
+       "deg": 175,
+       "iou": 0.888,
+       "cdiff": 0.307,
+       "score": 0.734
+      },
+      {
+       "deg": 185,
+       "iou": 0.888,
+       "cdiff": 0.308,
+       "score": 0.734
+      },
+      {
+       "deg": 0,
+       "iou": 0.886,
+       "cdiff": 0.322,
+       "score": 0.725
+      },
+      {
+       "deg": 355,
+       "iou": 0.864,
+       "cdiff": 0.317,
+       "score": 0.706
+      }
+     ]
+    },
+    "raw": {
+     "bytes": 10086764,
+     "server_s": 192.9
+    },
+    "lib": {
+     "bytes": 228260,
+     "texBytes": 142282,
+     "textures": [
+      1024
+     ],
+     "tris": 4923,
+     "packed": {
+      "by": "scripts/style-houses/pack-models.mjs",
+      "from": 505204,
+      "quantized": "pos+uv",
+      "meshopt": "filter",
+      "texq": 80
+     }
+    }
+   }
+  },
+  "machiya": {
+   "match": {
+    "kind": "kit:machiya"
+   },
+   "kit": true,
+   "g": {
+    "file": "g/machiya.glb",
+    "rule": null,
+    "refBox": null,
+    "fit": {
+     "deg": 0,
+     "s": [
+      4.268988663036454,
+      3.6898678348767464,
+      3.861675057198132
+     ],
+     "t": [
+      0.015564801485415725,
+      3.5129568182720052,
+      -0.006775164920605814
+     ],
+     "iou": 0.945,
+     "cdiff": 0.309,
+     "top": [
+      {
+       "deg": 0,
+       "iou": 0.945,
+       "cdiff": 0.309,
+       "score": 0.79
+      },
+      {
+       "deg": 355,
+       "iou": 0.94,
+       "cdiff": 0.305,
+       "score": 0.787
+      },
+      {
+       "deg": 5,
+       "iou": 0.923,
+       "cdiff": 0.31,
+       "score": 0.768
+      },
+      {
+       "deg": 265,
+       "iou": 0.878,
+       "cdiff": 0.318,
+       "score": 0.719
+      },
+      {
+       "deg": 180,
+       "iou": 0.86,
+       "cdiff": 0.284,
+       "score": 0.718
+      }
+     ]
+    },
+    "raw": {
+     "bytes": 8243788,
+     "server_s": 136.3
+    },
+    "lib": {
+     "bytes": 193628,
+     "texBytes": 89458,
+     "textures": [
+      1024
+     ],
+     "tris": 5627,
+     "packed": {
+      "by": "scripts/style-houses/pack-models.mjs",
+      "from": 509340,
+      "quantized": "pos+uv",
+      "meshopt": "filter",
+      "texq": 80
+     }
+    }
+   }
+  },
+  "house-2f-hip": {
+   "match": {
+    "kind": "house",
+    "p": {
+     "floors": 2,
+     "roof": "hip",
+     "porch": [
+      "canopy",
+      "none"
+     ]
+    }
+   },
+   "kit": false,
+   "g": {
+    "file": "g/house-2f-hip.glb",
+    "rule": "clip",
+    "refBox": [
+     [
+      -3.819999933242798,
+      2.0799999713897703,
+      -4.50499963760376
+     ],
+     [
+      3.819999933242798,
+      9.919114112854004,
+      5.704999923706055
+     ]
+    ],
+    "fit": {
+     "deg": 0,
+     "s": [
+      4.718096467234116,
+      4.76194758184862,
+      5.37471037199367
+     ],
+     "t": [
+      -0.0013421246641796003,
+      6.001678560805352,
+      0.602899540437563
+     ],
+     "iou": 0.796,
+     "cdiff": 0.324,
+     "top": [
+      {
+       "deg": 0,
+       "iou": 0.796,
+       "cdiff": 0.324,
+       "score": 0.634
+      },
+      {
+       "deg": 180,
+       "iou": 0.793,
+       "cdiff": 0.321,
+       "score": 0.633
+      },
+      {
+       "deg": 355,
+       "iou": 0.791,
+       "cdiff": 0.322,
+       "score": 0.63
+      },
+      {
+       "deg": 175,
+       "iou": 0.789,
+       "cdiff": 0.319,
+       "score": 0.629
+      },
+      {
+       "deg": 5,
+       "iou": 0.782,
+       "cdiff": 0.315,
+       "score": 0.625
+      }
+     ]
+    },
+    "raw": {
+     "bytes": 10553036,
+     "server_s": 94.4
+    },
+    "lib": {
+     "bytes": 253400,
+     "texBytes": 149672,
+     "textures": [
+      1024
+     ],
+     "tris": 5553,
+     "packed": {
+      "by": "scripts/style-houses/pack-models.mjs",
+      "from": 582200,
+      "quantized": "pos+uv",
+      "meshopt": "filter",
+      "texq": 80
+     }
+    }
+   }
+  },
+  "house-1f-hip": {
+   "match": {
+    "kind": "house",
+    "p": {
+     "floors": 1,
+     "roof": "hip",
+     "porch": [
+      "canopy",
+      "none"
+     ]
+    }
+   },
+   "kit": false,
+   "g": {
+    "file": "g/house-1f-hip.glb",
+    "rule": "clip",
+    "refBox": [
+     [
+      -3.744999885559082,
+      -1.1920925413466676e-08,
+      -4.609999656677246
+     ],
+     [
+      3.744999885559082,
+      4.869906902313236,
+      4.610000133514404
+     ]
+    ],
+    "fit": {
+     "deg": 0,
+     "s": [
+      4.532880218496485,
+      4.748233752622677,
+      4.79265491505292
+     ],
+     "t": [
+      0.0008952437999236729,
+      2.4438918228442823,
+      -0.01786950398749898
+     ],
+     "iou": 0.957,
+     "cdiff": 0.328,
+     "top": [
+      {
+       "deg": 0,
+       "iou": 0.957,
+       "cdiff": 0.328,
+       "score": 0.792
+      },
+      {
+       "deg": 270,
+       "iou": 0.868,
+       "cdiff": 0.305,
+       "score": 0.715
+      },
+      {
+       "deg": 355,
+       "iou": 0.873,
+       "cdiff": 0.327,
+       "score": 0.71
+      },
+      {
+       "deg": 5,
+       "iou": 0.87,
+       "cdiff": 0.33,
+       "score": 0.705
+      },
+      {
+       "deg": 275,
+       "iou": 0.856,
+       "cdiff": 0.303,
+       "score": 0.705
+      }
+     ]
+    },
+    "raw": {
+     "bytes": 11590048,
+     "server_s": 103
+    },
+    "lib": {
+     "bytes": 255272,
+     "texBytes": 167344,
+     "textures": [
+      1024
+     ],
+     "tris": 5172,
+     "packed": {
+      "by": "scripts/style-houses/pack-models.mjs",
+      "from": 546188,
+      "quantized": "pos+uv",
+      "meshopt": "filter",
+      "texq": 80
+     }
+    }
+   }
+  },
+  "house-2f-gable": {
+   "match": {
+    "kind": "house",
+    "p": {
+     "floors": 2,
+     "roof": "gable",
+     "porch": [
+      "canopy",
+      "none"
+     ]
+    }
+   },
+   "kit": false,
+   "g": {
+    "file": "g/house-2f-gable.glb",
+    "rule": "clip",
+    "refBox": [
+     [
+      -3.849999904632568,
+      3.0799999713897703,
+      -5.194999694824211
+     ],
+     [
+      3.849999904632568,
+      11.486000061035156,
+      6.39499998092652
+     ]
+    ],
+    "fit": {
+     "deg": 355,
+     "s": [
+      5.155800532506604,
+      5.615478780246314,
+      5.764277954127266
+     ],
+     "t": [
+      0.0031004912987797617,
+      7.284689960024443,
+      0.6083288355755521
+     ],
+     "iou": 0.873,
+     "cdiff": 0.301,
+     "top": [
+      {
+       "deg": 355,
+       "iou": 0.873,
+       "cdiff": 0.301,
+       "score": 0.723
+      },
+      {
+       "deg": 0,
+       "iou": 0.865,
+       "cdiff": 0.292,
+       "score": 0.719
+      },
+      {
+       "deg": 5,
+       "iou": 0.858,
+       "cdiff": 0.29,
+       "score": 0.713
+      },
+      {
+       "deg": 350,
+       "iou": 0.861,
+       "cdiff": 0.297,
+       "score": 0.713
+      },
+      {
+       "deg": 10,
+       "iou": 0.833,
+       "cdiff": 0.297,
+       "score": 0.685
+      }
+     ]
+    },
+    "raw": {
+     "bytes": 8678956,
+     "server_s": 108
+    },
+    "lib": {
+     "bytes": 195936,
+     "texBytes": 104054,
+     "textures": [
+      1024
+     ],
+     "tris": 5593,
+     "packed": {
+      "by": "scripts/style-houses/pack-models.mjs",
+      "from": 493408,
+      "quantized": "pos+uv",
+      "meshopt": "filter",
+      "texq": 80
+     }
+    }
+   }
+  },
+  "tall-pine": {
+   "group": "props",
+   "match": {
+    "kind": "kit:tall_pine"
+   },
+   "kit": true,
+   "scatter": null,
+   "p": {
+    "file": "props/tall-pine.glb",
+    "far": "props/tall-pine-far.glb",
+    "rule": null,
+    "refBox": null,
+    "fit": {
+     "deg": 355,
+     "s": [
+      7.895814429987212,
+      8.409774614287793,
+      8.053655878543218
+     ],
+     "t": [
+      -0.14582772817449774,
+      8.003582266228259,
+      -0.12602146575108586
+     ],
+     "iou": 0.887,
+     "cdiff": 0.244,
+     "top": [
+      {
+       "deg": 355,
+       "iou": 0.887,
+       "cdiff": 0.244,
+       "score": 0.765
+      },
+      {
+       "deg": 350,
+       "iou": 0.885,
+       "cdiff": 0.246,
+       "score": 0.762
+      },
+      {
+       "deg": 5,
+       "iou": 0.881,
+       "cdiff": 0.243,
+       "score": 0.76
+      },
+      {
+       "deg": 10,
+       "iou": 0.879,
+       "cdiff": 0.245,
+       "score": 0.757
+      },
+      {
+       "deg": 0,
+       "iou": 0.877,
+       "cdiff": 0.242,
+       "score": 0.756
+      }
+     ]
+    },
+    "lib": {
+     "bytes": 184396,
+     "texBytes": 129754,
+     "textures": [
+      1024
+     ],
+     "tris": 2983,
+     "packed": {
+      "by": "scripts/style-houses/pack-models.mjs",
+      "from": 371588,
+      "quantized": "pos+uv",
+      "meshopt": "filter",
+      "texq": 80
+     }
+    },
+    "libFar": {
+     "bytes": 108084,
+     "texBytes": 65606,
+     "textures": [
+      512
+     ],
+     "tris": 618
+    },
+    "src": {
+     "near": "gen/trees/tall-pine/meshy/near-3000/model.glb",
+     "far": "gen/trees/tall-pine/meshy/far-600/model.glb"
+    },
+    "farPacked": {
+     "from": 108084,
+     "to": 65936
+    }
+   }
+  },
+  "windswept-pine": {
+   "group": "props",
+   "match": {
+    "kind": "kit:windswept_pine"
+   },
+   "kit": true,
+   "scatter": null,
+   "p": {
+    "file": "props/windswept-pine.glb",
+    "far": "props/windswept-pine-far.glb",
+    "rule": null,
+    "refBox": null,
+    "fit": {
+     "deg": 5,
+     "s": [
+      6.7503331793843255,
+      7.017389114800616,
+      6.163632674697135
+     ],
+     "t": [
+      0.0002894579730590152,
+      3.508694557400308,
+      0.003020962080932721
+     ],
+     "iou": 0.477,
+     "cdiff": 0.292,
+     "top": [
+      {
+       "deg": 5,
+       "iou": 0.477,
+       "cdiff": 0.292,
+       "score": 0.331
+      },
+      {
+       "deg": 10,
+       "iou": 0.476,
+       "cdiff": 0.292,
+       "score": 0.33
+      },
+      {
+       "deg": 15,
+       "iou": 0.473,
+       "cdiff": 0.292,
+       "score": 0.328
+      },
+      {
+       "deg": 20,
+       "iou": 0.473,
+       "cdiff": 0.292,
+       "score": 0.327
+      },
+      {
+       "deg": 25,
+       "iou": 0.472,
+       "cdiff": 0.292,
+       "score": 0.326
+      }
+     ]
+    },
+    "lib": {
+     "bytes": 99636,
+     "texBytes": 52822,
+     "textures": [
+      1024
+     ],
+     "tris": 2458,
+     "packed": {
+      "by": "scripts/style-houses/pack-models.mjs",
+      "from": 244716,
+      "quantized": "pos+uv",
+      "meshopt": "filter",
+      "texq": 80
+     }
+    },
+    "libFar": {
+     "bytes": 69484,
+     "texBytes": 30884,
+     "textures": [
+      512
+     ],
+     "tris": 600
+    },
+    "src": {
+     "near": "gen/trees/windswept-pine/meshy/near-3000/model.glb",
+     "far": "gen/trees/windswept-pine/meshy/far-600/model.glb"
+    },
+    "farPacked": {
+     "from": 69484,
+     "to": 37372
+    }
+   }
+  },
+  "maple": {
+   "group": "props",
+   "match": {
+    "kind": "kit:maple_tree"
+   },
+   "kit": true,
+   "scatter": null,
+   "p": {
+    "file": "props/maple.glb",
+    "far": "props/maple-far.glb",
+    "rule": null,
+    "refBox": null,
+    "fit": {
+     "deg": 10,
+     "s": [
+      8.037583966957687,
+      9,
+      7.820497905655173
+     ],
+     "t": [
+      0.013960144543508246,
+      4.5,
+      -0.02056048411137068
+     ],
+     "iou": 0.925,
+     "cdiff": 0.266,
+     "top": [
+      {
+       "deg": 10,
+       "iou": 0.925,
+       "cdiff": 0.266,
+       "score": 0.792
+      },
+      {
+       "deg": 5,
+       "iou": 0.925,
+       "cdiff": 0.267,
+       "score": 0.791
+      },
+      {
+       "deg": 0,
+       "iou": 0.908,
+       "cdiff": 0.267,
+       "score": 0.774
+      },
+      {
+       "deg": 15,
+       "iou": 0.897,
+       "cdiff": 0.268,
+       "score": 0.763
+      },
+      {
+       "deg": 355,
+       "iou": 0.879,
+       "cdiff": 0.27,
+       "score": 0.744
+      }
+     ]
+    },
+    "lib": {
+     "bytes": 108096,
+     "texBytes": 70108,
+     "textures": [
+      1024
+     ],
+     "tris": 1928,
+     "packed": {
+      "by": "scripts/style-houses/pack-models.mjs",
+      "from": 228160,
+      "quantized": "pos+uv",
+      "meshopt": "filter",
+      "texq": 80
+     }
+    },
+    "libFar": {
+     "bytes": 93440,
+     "texBytes": 37232,
+     "textures": [
+      512
+     ],
+     "tris": 680
+    },
+    "src": {
+     "near": "gen/trees/maple/meshy/near-3000/model.glb",
+     "far": "gen/trees/maple/meshy/far-600/model.glb"
+    },
+    "farPacked": {
+     "from": 93440,
+     "to": 47764
+    }
+   }
+  },
+  "pine-cluster": {
+   "group": "props",
+   "match": {
+    "kind": "kit:pine_cluster"
+   },
+   "kit": true,
+   "scatter": null,
+   "p": {
+    "file": "props/pine-cluster.glb",
+    "far": "props/pine-cluster-far.glb",
+    "rule": null,
+    "refBox": null,
+    "fit": {
+     "deg": 25,
+     "s": [
+      6.405637693906373,
+      10,
+      6.250412488028119
+     ],
+     "t": [
+      -0.012442311187317756,
+      5,
+      -0.010366273177083052
+     ],
+     "iou": 0.774,
+     "cdiff": 0.27,
+     "top": [
+      {
+       "deg": 25,
+       "iou": 0.774,
+       "cdiff": 0.27,
+       "score": 0.639
+      },
+      {
+       "deg": 30,
+       "iou": 0.77,
+       "cdiff": 0.272,
+       "score": 0.634
+      },
+      {
+       "deg": 65,
+       "iou": 0.769,
+       "cdiff": 0.277,
+       "score": 0.63
+      },
+      {
+       "deg": 60,
+       "iou": 0.766,
+       "cdiff": 0.277,
+       "score": 0.627
+      },
+      {
+       "deg": 295,
+       "iou": 0.753,
+       "cdiff": 0.278,
+       "score": 0.614
+      }
+     ]
+    },
+    "lib": {
+     "bytes": 132176,
+     "texBytes": 94670,
+     "textures": [
+      1024
+     ],
+     "tris": 2760,
+     "packed": {
+      "by": "scripts/style-houses/pack-models.mjs",
+      "from": 267576,
+      "quantized": "pos+uv",
+      "meshopt": "filter",
+      "texq": 80
+     }
+    },
+    "libFar": {
+     "bytes": 87808,
+     "texBytes": 47670,
+     "textures": [
+      512
+     ],
+     "tris": 614
+    },
+    "src": {
+     "near": "gen/trees/pine-cluster/meshy/near-3000/model.glb",
+     "far": "gen/trees/pine-cluster/meshy/far-600/model.glb"
+    },
+    "farPacked": {
+     "from": 87808,
+     "to": 50300
+    }
+   }
+  },
+  "shop-sign": {
+   "group": "props",
+   "match": {
+    "kind": "kit:shop_fascia_vertical_blade"
+   },
+   "kit": true,
+   "scatter": null,
+   "p": {
+    "file": "props/shop-sign.glb",
+    "far": null,
+    "rule": null,
+    "refBox": null,
+    "fit": {
+     "deg": 90,
+     "s": [
+      1.4405484652082108,
+      1.3160928255767146,
+      1.3432440333196847
+     ],
+     "t": [
+      0.0006857908124695972,
+      1.2504409015015456,
+      -0.014801214561626419
+     ],
+     "iou": 0.96,
+     "cdiff": 0.257,
+     "top": [
+      {
+       "deg": 90,
+       "iou": 0.96,
+       "cdiff": 0.257,
+       "score": 0.831
+      },
+      {
+       "deg": 85,
+       "iou": 0.917,
+       "cdiff": 0.251,
+       "score": 0.791
+      },
+      {
+       "deg": 35,
+       "iou": 0.91,
+       "cdiff": 0.329,
+       "score": 0.746
+      },
+      {
+       "deg": 40,
+       "iou": 0.903,
+       "cdiff": 0.323,
+       "score": 0.741
+      },
+      {
+       "deg": 30,
+       "iou": 0.904,
+       "cdiff": 0.337,
+       "score": 0.735
+      }
+     ]
+    },
+    "lib": {
+     "bytes": 175772,
+     "texBytes": 136964,
+     "textures": [
+      1024
+     ],
+     "tris": 2577,
+     "packed": {
+      "by": "scripts/style-houses/pack-models.mjs",
+      "from": 338752,
+      "quantized": "pos+uv",
+      "meshopt": "filter",
+      "texq": 80
+     }
+    },
+    "libFar": null,
+    "src": {
+     "near": "gen/props/shop-sign/meshy/model-3000faces.glb",
+     "far": null
+    }
+   }
+  },
+  "vending-machine": {
+   "group": "props",
+   "match": {
+    "kind": "kit:vending_machine"
+   },
+   "kit": true,
+   "scatter": null,
+   "p": {
+    "file": "props/vending-machine.glb",
+    "far": null,
+    "rule": null,
+    "refBox": null,
+    "fit": {
+     "deg": 0,
+     "s": [
+      0.8658598031052142,
+      1.0001185018021403,
+      0.898241873307189
+     ],
+     "t": [
+      0.0004060875094373806,
+      0.9502655284325049,
+      0.0007536204224033449
+     ],
+     "iou": 0.964,
+     "cdiff": 0.27,
+     "top": [
+      {
+       "deg": 0,
+       "iou": 0.964,
+       "cdiff": 0.27,
+       "score": 0.829
+      },
+      {
+       "deg": 270,
+       "iou": 0.973,
+       "cdiff": 0.296,
+       "score": 0.825
+      },
+      {
+       "deg": 180,
+       "iou": 0.97,
+       "cdiff": 0.293,
+       "score": 0.823
+      },
+      {
+       "deg": 5,
+       "iou": 0.948,
+       "cdiff": 0.259,
+       "score": 0.819
+      },
+      {
+       "deg": 265,
+       "iou": 0.965,
+       "cdiff": 0.294,
+       "score": 0.817
+      }
+     ]
+    },
+    "lib": {
+     "bytes": 108512,
+     "texBytes": 73436,
+     "textures": [
+      1024
+     ],
+     "tris": 2473,
+     "packed": {
+      "by": "scripts/style-houses/pack-models.mjs",
+      "from": 237608,
+      "quantized": "pos+uv",
+      "meshopt": "filter",
+      "texq": 80
+     }
+    },
+    "libFar": null,
+    "src": {
+     "near": "gen/props/vending-machine/meshy/model-3000faces.glb",
+     "far": null
+    }
+   }
+  },
+  "utility-pole": {
+   "group": "props",
+   "match": {
+    "kind": "kit:utility_pole"
+   },
+   "kit": true,
+   "scatter": "utility_pole",
+   "p": {
+    "file": "props/utility-pole.glb",
+    "far": null,
+    "rule": null,
+    "refBox": null,
+    "fit": {
+     "deg": 0,
+     "s": [
+      6.503515328812059,
+      5.262310423449786,
+      6.350869544353626
+     ],
+     "t": [
+      0.003150929471865238,
+      5.001515596149332,
+      0.007360972618068562
+     ],
+     "iou": 0.801,
+     "cdiff": 0.284,
+     "top": [
+      {
+       "deg": 0,
+       "iou": 0.801,
+       "cdiff": 0.284,
+       "score": 0.659
+      },
+      {
+       "deg": 355,
+       "iou": 0.792,
+       "cdiff": 0.28,
+       "score": 0.652
+      },
+      {
+       "deg": 5,
+       "iou": 0.78,
+       "cdiff": 0.287,
+       "score": 0.636
+      },
+      {
+       "deg": 10,
+       "iou": 0.744,
+       "cdiff": 0.289,
+       "score": 0.6
+      },
+      {
+       "deg": 350,
+       "iou": 0.738,
+       "cdiff": 0.277,
+       "score": 0.599
+      }
+     ]
+    },
+    "lib": {
+     "bytes": 148836,
+     "texBytes": 102186,
+     "textures": [
+      1024
+     ],
+     "tris": 2915,
+     "packed": {
+      "by": "scripts/style-houses/pack-models.mjs",
+      "from": 314888,
+      "quantized": "pos+uv",
+      "meshopt": "filter",
+      "texq": 80
+     }
+    },
+    "libFar": null,
+    "src": {
+     "near": "gen/props/utility-pole/meshy/model-3000faces.glb",
+     "far": null
+    }
+   }
+  },
+  "pagoda": {
+   "group": "props",
+   "match": {
+    "kind": "kit:pagoda"
+   },
+   "kit": true,
+   "scatter": null,
+   "p": {
+    "file": "props/pagoda.glb",
+    "far": null,
+    "rule": null,
+    "refBox": null,
+    "fit": {
+     "deg": 0,
+     "s": [
+      14.741058709915567,
+      13.267940686797404,
+      14.84170529998099
+     ],
+     "t": [
+      0.006036226352281737,
+      12.421805409352892,
+      0.0032870809118987765
+     ],
+     "iou": 0.813,
+     "cdiff": 0.284,
+     "top": [
+      {
+       "deg": 0,
+       "iou": 0.813,
+       "cdiff": 0.284,
+       "score": 0.671
+      },
+      {
+       "deg": 180,
+       "iou": 0.812,
+       "cdiff": 0.283,
+       "score": 0.671
+      },
+      {
+       "deg": 90,
+       "iou": 0.812,
+       "cdiff": 0.288,
+       "score": 0.668
+      },
+      {
+       "deg": 270,
+       "iou": 0.813,
+       "cdiff": 0.296,
+       "score": 0.665
+      },
+      {
+       "deg": 175,
+       "iou": 0.783,
+       "cdiff": 0.292,
+       "score": 0.637
+      }
+     ]
+    },
+    "lib": {
+     "bytes": 373440,
+     "texBytes": 183608,
+     "textures": [
+      1024
+     ],
+     "tris": 9827,
+     "packed": {
+      "by": "scripts/style-houses/pack-models.mjs",
+      "from": 946196,
+      "quantized": "pos+uv",
+      "meshopt": "filter",
+      "texq": 80
+     }
+    },
+    "libFar": null,
+    "src": {
+     "near": "gen/props/pagoda/meshy/model-10000faces.glb",
+     "far": null
+    }
+   }
+  },
+  "temple-hall": {
+   "group": "props",
+   "match": {
+    "kind": "asian_hall"
+   },
+   "kit": false,
+   "scatter": null,
+   "p": {
+    "file": "props/temple-hall.glb",
+    "far": null,
+    "rule": "all",
+    "refBox": [
+     [
+      -12.378999710083008,
+      -2.3841858265427618e-08,
+      -9.609500885009766
+     ],
+     [
+      12.378999710083008,
+      13.026800155639648,
+      9.60949993133545
+     ]
+    ],
+    "fit": {
+     "deg": 0,
+     "s": [
+      13.036851417352066,
+      13.357531571912856,
+      13.222083379892421
+     ],
+     "t": [
+      0.0050842832817874495,
+      6.416504671097871,
+      0.1178937989526947
+     ],
+     "iou": 0.973,
+     "cdiff": 0.326,
+     "top": [
+      {
+       "deg": 0,
+       "iou": 0.973,
+       "cdiff": 0.326,
+       "score": 0.81
+      },
+      {
+       "deg": 5,
+       "iou": 0.896,
+       "cdiff": 0.336,
+       "score": 0.728
+      },
+      {
+       "deg": 180,
+       "iou": 0.884,
+       "cdiff": 0.329,
+       "score": 0.719
+      },
+      {
+       "deg": 355,
+       "iou": 0.873,
+       "cdiff": 0.34,
+       "score": 0.703
+      },
+      {
+       "deg": 185,
+       "iou": 0.864,
+       "cdiff": 0.336,
+       "score": 0.696
+      }
+     ]
+    },
+    "lib": {
+     "bytes": 331652,
+     "texBytes": 162850,
+     "textures": [
+      1024
+     ],
+     "tris": 9345,
+     "packed": {
+      "by": "scripts/style-houses/pack-models.mjs",
+      "from": 874804,
+      "quantized": "pos+uv",
+      "meshopt": "filter",
+      "texq": 80
+     }
+    },
+    "libFar": null,
+    "src": {
+     "near": "gen/props/temple-hall/meshy/model-10000faces.glb",
+     "far": null
+    }
+   }
+  },
+  "harbor-warehouse-wide": {
+   "group": "props",
+   "match": {
+    "kind": "warehouse",
+    "p": {
+     "bays": 5,
+     "roof": "gable"
+    }
+   },
+   "kit": false,
+   "p": {
+    "file": "props/harbor-warehouse-wide.glb",
+    "rule": "all",
+    "refBox": [
+     [
+      -15.399999618530273,
+      0,
+      -9.25
+     ],
+     [
+      15.399999618530273,
+      8.934467315673828,
+      9.25
+     ]
+    ],
+    "fit": {
+     "deg": 0
+    },
+    "lib": {
+     "bytes": 691364,
+     "tris": 45120,
+     "texBytes": 235956
+    },
+    "source": {
+     "pipeline": "GPT Image → Meshy high → UV-preserving local simplification",
+     "sourceSHA256": "7aade0dab10edc411b9083d4fc782eae222828ed217bc149cd3d5fe83f4aed22",
+     "outputSHA256": "1dbe6b142a7ba22bc199b0b0a217ac013cfe9367fff6892d5e7bb7499abb36da",
+     "highTriangles": 479608,
+     "relativeErrorLimit": 0.002
+    }
+   }
+  },
+  "harbor-warehouse-small": {
+   "group": "props",
+   "match": {
+    "kind": "warehouse",
+    "p": {
+     "bays": 3,
+     "roof": "gable"
+    }
+   },
+   "kit": false,
+   "p": {
+    "file": "props/harbor-warehouse-small.glb",
+    "rule": "all",
+    "refBox": [
+     [
+      -9.399999618530273,
+      0,
+      -8.25
+     ],
+     [
+      9.399999618530273,
+      7.519530773162842,
+      8.25
+     ]
+    ],
+    "fit": {
+     "deg": 270
+    },
+    "lib": {
+     "bytes": 661380,
+     "tris": 39642,
+     "texBytes": 243402
+    },
+    "source": {
+     "pipeline": "GPT Image → Meshy high → UV-preserving local simplification",
+     "sourceSHA256": "5738fe863af050d242c0aadd5442f5d4298f91623b8bfa0f23e654b445272dd1",
+     "outputSHA256": "37f80588b3292b256043f860970f8d1bc5011fe3f62dcdaee784f23a2aab125f",
+     "highTriangles": 321166,
+     "relativeErrorLimit": 0.002
+    }
+   }
+  },
+  "beach-shop": {
+   "group": "props",
+   "match": {
+    "kind": "shop",
+    "p": {
+     "floors": 1,
+     "roof": "flat",
+     "awning": "flat"
+    }
+   },
+   "kit": false,
+   "p": {
+    "file": "props/beach-shop.glb",
+    "rule": "all",
+    "refBox": [
+     [
+      -6.150000095367432,
+      0,
+      -3.1500000953674316
+     ],
+     [
+      6.150000095367432,
+      5.869999885559082,
+      3.1500000953674316
+     ]
+    ],
+    "fit": {
+     "deg": 0
+    },
+    "lib": {
+     "bytes": 489392,
+     "tris": 27410,
+     "texBytes": 188702
+    },
+    "source": {
+     "pipeline": "GPT Image → Meshy high → UV-preserving local simplification",
+     "sourceSHA256": "70d2b6b6d6761d868fdbc382d3831cc569130b8dc903f4b0f7d66a1f7d6e4790",
+     "outputSHA256": "fa14aa754778ad9ad3f7bcef61c4e58b2be2a87039ad5cde78fb87c16853f0f1",
+     "highTriangles": 152764,
+     "relativeErrorLimit": 0.002
+    }
+   }
+  },
+  "house-1f-gable": {
+   "match": {
+    "kind": "house",
+    "p": {
+     "floors": 1,
+     "roof": "gable",
+     "porch": [
+      "canopy",
+      "none"
+     ]
+    }
+   },
+   "kit": false,
+   "g": {
+    "file": "g/house-1f-gable.glb",
+    "rule": "all",
+    "refBox": [
+     [
+      -4.150000095367432,
+      -3.552713678800501e-15,
+      -4.864999771118164
+     ],
+     [
+      4.150000095367432,
+      6.094445705413815,
+      4.864999771118164
+     ]
+    ],
+    "fit": {
+     "deg": 90
+    },
+    "lib": {
+     "bytes": 674296,
+     "tris": 51132,
+     "texBytes": 150572
+    },
+    "source": {
+     "pipeline": "Nano Banana → Meshy high → UV-preserving local simplification",
+     "sourceSHA256": "efda08597c4fb004d741fea3929a92b7a7d7ed4c3567ec728a4d096f7e1c4bd8",
+     "outputSHA256": "8f04fa7f3b4f048c2b0882ee4098465ab39746b98af2ff8bfa068c7586337efc",
+     "highTriangles": 523082,
+     "relativeErrorLimit": 0.002
+    }
+   }
+  },
+  "coastal-fishing-boat": {
+   "group": "props",
+   "match": {
+    "kind": "lt_fishing_boat",
+    "p": {
+     "type": "coastal"
+    }
+   },
+   "kit": false,
+   "p": {
+    "file": "props/coastal-fishing-boat.glb",
+    "rule": "all",
+    "refBox": [
+     [
+      -2.0999999046325684,
+      4.440892098500626e-16,
+      -5.025000095367432
+     ],
+     [
+      2.0999999046325684,
+      4.559999942779541,
+      5.025000095367432
+     ]
+    ],
+    "fit": {
+     "deg": 90,
+     "horizontalFit": "contain"
+    },
+    "lib": {
+     "bytes": 509296,
+     "tris": 39718,
+     "texBytes": 113030
+    },
+    "source": {
+     "pipeline": "Nano Banana -> Meshy high -> UV-preserving local simplification",
+     "sourceSHA256": "e5ea87c1f71b3fd6178c731b8b960db3d5e1cc55b81477c3ced09b54b05815bb",
+     "outputSHA256": "cbe39036a44d8f0b92050a9004a28179c2ccd98b2ea4358a04204acb00f4d913",
+     "highTriangles": 400338,
+     "relativeErrorLimit": 0.002
+    }
+   }
+  },
+  "trawler": {
+   "group": "props",
+   "match": {
+    "kind": "lt_fishing_boat",
+    "p": {
+     "type": "trawler"
+    }
+   },
+   "kit": false,
+   "p": {
+    "file": "props/trawler.glb",
+    "rule": "all",
+    "refBox": [
+     [
+      -7.816100597381591,
+      -4.440892098500626e-16,
+      -9.110412597656234
+     ],
+     [
+      7.816100597381591,
+      9.22022819519043,
+      9.110412597656262
+     ]
+    ],
+    "fit": {
+     "deg": 90,
+     "horizontalFit": "contain"
+    },
+    "lib": {
+     "bytes": 1033276,
+     "tris": 89022,
+     "texBytes": 189898
+    },
+    "source": {
+     "pipeline": "Nano Banana → Meshy high → artifact cleanup → UV-preserving local simplification",
+     "sourceSHA256": "1b0b6607562281760a1cbd44439f89af17dfd63255fef60cd1d4059a3a4b9e48",
+     "outputSHA256": "e69e6daac56c14a71ee88841cbfd3946924f9487a504712ec1c34b487d207518",
+     "highTriangles": 815486,
+     "relativeErrorLimit": 0.002
+    }
+   }
+  }
+ }
+}

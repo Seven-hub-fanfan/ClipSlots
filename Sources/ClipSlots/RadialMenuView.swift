@@ -822,7 +822,7 @@ struct RadialMenuView: View {
                     } else {
                         Image(systemName: "arrow.uturn.backward")
                             .font(.system(size: 18, weight: .semibold))
-                            .foregroundColor(.accentColor)
+                            .foregroundColor(AppTheme.minimalControlInk)
 
                         Text("返回")
                             .font(.system(size: 10, weight: .semibold))

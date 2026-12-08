@@ -9,6 +9,8 @@ Task.detached {
             await AgentMCPServer.serve(tools: AgentNativeSlotTools())
         } else if arguments == ["--slots", "--read-only"] {
             await AgentMCPServer.serve(tools: AgentAccessTools(base: AgentNativeSlotTools(), mode: .allDirectoriesReadOnly))
+        } else if arguments == ["--cinemap"] || arguments == ["--cinemap", "--read-only"] {
+            await AgentMCPServer.serve(tools: CinemapMCPTools(readOnly: arguments.contains("--read-only")))
         } else {
             let flags = arguments.first == "--mcp" ? Array(arguments.dropFirst()) : arguments
             let config = try AgentExternalReadOnlyMCPConfiguration.parse(arguments: flags)
@@ -23,7 +25,7 @@ Task.detached {
         }
         exit(0)
     } catch {
-        FileHandle.standardError.write(Data("ClipSlots MCP：\(error.localizedDescription)\n".utf8))
+        FileHandle.standardError.write(Data("ClipFlow MCP：\(error.localizedDescription)\n".utf8))
         exit(2)
     }
 }

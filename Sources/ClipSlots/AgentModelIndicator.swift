@@ -8,15 +8,14 @@ struct AgentModelPresentation: Equatable {
         name.lowercased().contains("deepseek") ? "deepseek" : backend == .gateway ? "cpu" : "circle.hexagongrid"
     }
     static func current(scope: AgentBackendScope, defaults: UserDefaults = .standard) -> Self {
-        let backend = AgentBackendCoordinator.kind(for: scope, defaults: defaults)
+        let backend = AgentBackendCoordinator.kind(for: scope, defaults: defaults, purpose: .agent)
         let name: String
         switch backend {
         case .tika: name = "Tika Agent"
         case .gateway:
-            name = defaults.string(forKey: AgentGatewayPreferences.modelKey) ?? AgentGatewayPreferences.defaultModel
+            name = ModelConfigurationBridge.gatewayProfile(.agent)?.name ?? "尚未配置网关"
         case .deepseek:
-            name = AgentBackendCoordinator.directProfile(for: scope, defaults: defaults)?.model
-                ?? defaults.string(forKey: AgentPreferences.modelKey) ?? AgentConfig.defaultModel
+            name = AgentBackendCoordinator.directProfile(for: scope, defaults: defaults)?.name ?? "尚未配置"
         }
         return .init(name: name, backend: backend)
     }

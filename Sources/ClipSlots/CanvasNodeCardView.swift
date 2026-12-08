@@ -52,6 +52,7 @@ struct CanvasNodeCardView: View {
     let isSelected: Bool
     /// 正文实时值 = 该槽位的主体文本。
     let text: String
+    var textDocument: CanvasTextDocument? = nil
     /// 顶部居中的路径标识：`页面 - 槽位组 - 槽位`（由上层用 `CanvasCardText.pathLabel` 拼好）。
     ///
     /// ★ 二轮新增，替换掉原来的「图像生成」类型胶囊。上层拼而不是卡片自己拼：页面名和组名要查
@@ -61,6 +62,7 @@ struct CanvasNodeCardView: View {
     ///
     /// 与 `text` 同源同理：真相在槽位数据里，卡片只负责展示，取数留在上层。
     let attachments: [SlotContent.SlotAttachment]
+    var posterBodyFiles: [SlotContent.SlotAttachment] = []
     /// 当前画布缩放。见类型注释：卡片按它**重新布局**，不靠位图缩放。
     let renderScale: CGFloat
     /// 文字的反向缩放（★ 九轮需求 1 的收口）= `CanvasZoomLayout.textCounterScale(zoom:layoutZoom:)`。
@@ -82,11 +84,12 @@ struct CanvasNodeCardView: View {
     /// 点「入参文件 N」按钮。弹层由上层（`CanvasWorkspaceView`）呈现 —— 它需要 `SlotStoreObservable`
     /// 才能增删改附件，而卡片刻意不认识主 store（见上面那段注释）。
     let onOpenInputFiles: () -> Void
+    let onOpenAttachment: (SlotContent.SlotAttachment) -> Void
     /// 把第 N 个附件挪到入参列表首位（堆叠卡片的「设为入参」）。写数据同样上抛。
-    let onPromoteInput: (Int) -> Void
+    let onPromoteInput: (UUID) -> Void
     /// 删掉第 N 个入参文件（堆叠卡片气泡里的「删除」）。★ v2.11.8 三轮：只动附件列表，
     /// **不删节点** —— 用户明确要求单张图片可以直接删掉且不影响节点本身。
-    let onDeleteInput: (Int) -> Void
+    let onDeleteInput: (UUID) -> Void
     /// 选中本节点。★ 六轮：堆叠卡片的命中层升级成 `highPriorityGesture` 独占点击后，祖先那条
     /// `onTapGesture { canvas.select(...) }` 不再触发，"点卡片顺带选中节点"必须由卡片自己补上。
     let onActivateNode: () -> Void
@@ -132,7 +135,8 @@ struct CanvasNodeCardView: View {
         CanvasCardLayout.verticalPlan(nodeHeight: node.height,
                                       renderScale: 1,
                                       headerFontSize: 9.5,
-                                      footerFontSize: 9.5)
+                                      footerFontSize: 9.5,
+                                      reservesHeader: isTextNode, reservesPreview: showsPreview)
     }
 
     /// 正文文本块（**不是**正文区盒子）的 1x 高度。
@@ -157,7 +161,14 @@ struct CanvasNodeCardView: View {
         CanvasCardLayout.verticalPlan(nodeHeight: node.height,
                                       renderScale: renderScale,
                                       headerFontSize: 9.5,
-                                      footerFontSize: 9.5)
+                                      footerFontSize: 9.5,
+                                      reservesHeader: isTextNode, reservesPreview: showsPreview)
+    }
+
+    private var showsPreview: Bool {
+        if case .succeeded(let path) = node.state, !path.isEmpty { return true }
+        return node.kind != .slot || !attachments.isEmpty
+            || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// **整卡**文字可见性（★ 九轮，用户明确要求"整体 opacity = 0，不是逐行隐藏"）。
@@ -221,7 +232,7 @@ struct CanvasNodeCardView: View {
     /// **全量**卡片来源（不截断）。`CanvasSlotFanStack` 自己决定扇形截到 5 张、多出来的怎么翻页 ——
     /// 在这里就截断会让"总共有几张"丢失，`+N` 灰卡和翻页窗口都算不出来。
     private var fanSources: [CanvasFanGeometry.CardSource] {
-        CanvasFanGeometry.allCardSources(attachmentIndices: attachmentCardIndices, text: text)
+        return CanvasFanGeometry.allCardSources(attachmentIndices: attachmentCardIndices, text: text)
     }
 
     /// 正文预览（行数自适应，已剥掉 Markdown 原始标记）。几何/字符串加工在 Kit 里，可被 smoke 断言。
@@ -300,7 +311,9 @@ struct CanvasNodeCardView: View {
 
     var body: some View {
         Group {
-            if isTextNode {
+            if node.kind == .slot {
+                slotPoster
+            } else if isTextNode {
                 // ★ 九轮（用户问题 2）：文本节点单独走一套**按实测容器高度**分配的布局。
                 // 以前它和出图节点共用同一个 VStack，文本框写 `maxHeight: .infinity`：
                 // 路径行/入参文件行的高度不随缩放收缩（固定字号），文本框又要"吃掉全部剩余"，
@@ -311,17 +324,16 @@ struct CanvasNodeCardView: View {
                 imageNodeStack
             }
         }
-        .padding(s(12))
+        .padding(node.kind == .slot ? 0 : s(CanvasCardLayout.cardPadding))
         .frame(width: s(node.width), height: s(node.height), alignment: .top)
         // V2.17.4：表面和固定细边分层，选中只改颜色，不再叠黑色阴影。
         .background(
             RoundedRectangle(cornerRadius: s(TapSkin.cardRadius), style: .continuous)
-                .fill(isSelected ? TapSkin.cardEmptySelectedFill : TapSkin.cardEmptyFill)
+                .fill(TapSkin.cardEmptyFill)
         )
         .overlay(
             RoundedRectangle(cornerRadius: s(TapSkin.cardRadius), style: .continuous)
-                .strokeBorder(isSelected ? TapSkin.accent.opacity(0.65) : TapSkin.border.opacity(0.65),
-                              lineWidth: s(1))
+                .strokeBorder(borderColor, lineWidth: s(1))
                 .allowsHitTesting(false)
         )
         // v2.16.0：卡外名签。与 `CanvasTapNodeCard` 共用同一个视图，两张卡的名签必须逐像素一致 ——
@@ -349,26 +361,81 @@ struct CanvasNodeCardView: View {
         }
     }
 
+    private var slotPoster: some View {
+        let caption = CanvasCardText.previewText(text, limit: 3)
+        let shape = RoundedRectangle(cornerRadius: s(TapSkin.cardRadius), style: .continuous)
+        let files = posterBodyFiles + attachments
+        return ZStack(alignment: .bottom) {
+            if isEditing {
+                editor.padding(s(14)).frame(maxHeight: .infinity, alignment: .top)
+            } else if !files.isEmpty {
+                CanvasSlotAttachmentGallery(nodeID: node.id, attachments: files,
+                    bodyFileIDs: Set(posterBodyFiles.map(\.id)), caption: caption,
+                    textVisible: textVisible, renderScale: renderScale, onEdit: onBeginEdit,
+                    onOpen: onOpenAttachment, onManage: onOpenInputFiles,
+                    onPromote: onPromoteInput, onRemove: onDeleteInput, onToast: onToast,
+                    onDragChanged: onPreviewDragChanged, onDragEnded: onPreviewDragEnded)
+                    .canvasControlRegion("slot-gallery-\(node.id)")
+            } else if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Color.clear
+                    .overlay {
+                        Image(systemName: "text.alignleft")
+                            .font(.system(size: s(26), weight: .light))
+                            .foregroundStyle(TapSkin.secondaryInk)
+                            .accessibilityHidden(true)
+                    }
+                    .overlay(alignment: .bottom) {
+                        if isHovering && textVisible && !caption.isEmpty {
+                            CanvasSlotPosterCaption(text: caption, scale: renderScale, overArtwork: false)
+                                .canvasControlRegion("slot-poster-caption-\(node.id)")
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .accessibilityLabel(Text(verbatim: caption))
+                    .accessibilityAction { onBeginEdit() }
+                    .canvasControlRegion("slot-prompt-\(node.id)")
+            } else {
+                Button(action: onOpenInputFiles) {
+                    Image(systemName: "plus")
+                        .font(.system(size: s(25), weight: .light))
+                        .foregroundStyle(TapSkin.secondaryInk)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .localizedAccessibilityLabel("添加参考文件")
+                .accessibilityIdentifier("slot-add-media-\(node.id)")
+                .canvasControlRegion("slot-add-media-\(node.id)")
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(TapSkin.cardEmptyFill)
+        .clipShape(shape)
+        .contentShape(shape)
+    }
+
     // MARK: - 两种节点的纵向骨架
 
     /// 出图节点：路径行 / 预览区（堆叠卡片）/ 正文区 / 入参文件行。
     private var imageNodeStack: some View {
         VStack(alignment: .leading, spacing: 0) {
-            headerRow
-                .frame(height: plan.headerHeight)
-            Color.clear.frame(height: s(8))
-
                 // ★ zIndex：堆叠卡片 hover 时会向两侧扇开、向上抬、还要浮出操作气泡和 `+N` 网格，
                 // 这些都溢出预览区。VStack 里**后声明的兄弟画在上面**，所以不置顶的话正文区（以及
                 // 编辑态那个带边框的输入框）会盖在飞出来的卡片上，把卡片下半截切掉一条 ——
                 // 用户反馈的"卡片被横线割裂"就是这个。预览区置顶后，卡片永远浮在正文区之上。
+            if showsPreview {
                 previewArea
+                    .overlay(alignment: .topLeading) {
+                        statusBadge.padding(s(6)).allowsHitTesting(false)
+                    }
                     .zIndex(10)
                 Color.clear.frame(height: s(previewToPromptGap))
+            }
                 promptArea
                 // Every section consumes its exact shared budget. The footer
                 // therefore remains at the same position in passive and active cards.
-                Color.clear.frame(height: s(8))
+                Color.clear.frame(height: s(CanvasCardLayout.rowSpacing))
 
             // ★ 二轮：入参文件从"参数栏旁边的小胶囊"改成**卡片最底部独立一行**（用户明确要求）。
             // 它是这张卡上唯一的写操作入口，之前挤在一排芯片中间，点击目标只有 60pt 宽。
@@ -414,10 +481,10 @@ struct CanvasNodeCardView: View {
     }
 
     private var borderColor: Color {
-        if isEditing { return AppTheme.chromeAccentInk }
-        if isSelected { return AppTheme.chromeAccentInk.opacity(0.85) }
-        if hoverActive { return AppTheme.minimalCardHoverBorder }
-        return AppTheme.subtleBorder
+        if isEditing { return TapSkin.ink.opacity(0.75) }
+        if isSelected { return TapSkin.ink.opacity(0.65) }
+        if hoverActive { return TapSkin.slotCardHoverBorder }
+        return TapSkin.slotCardBorder
     }
 
     // MARK: - 顶部：状态行（v2.16.0 起路径标识已移到卡外名签）
@@ -582,10 +649,10 @@ struct CanvasNodeCardView: View {
             // 挂外面的话这条 0.5pt 的线会画在所有卡片之上：扇开的卡片下半截被这条线横穿，
             // 观感就是用户说的"卡片被横线割裂"。放到底板层后，线永远在卡片之下。
             RoundedRectangle(cornerRadius: s(10), style: .continuous)
-                .fill(AppTheme.previewBackground)
+                .fill(TapSkin.slotPreviewFill)
                 .overlay(
                     RoundedRectangle(cornerRadius: s(10), style: .continuous)
-                        .stroke(AppTheme.subtleBorder.opacity(0.6), lineWidth: s(0.5))
+                        .strokeBorder(TapSkin.slotSectionBorder, lineWidth: s(0.5))
                 )
 
             if case .succeeded(let path) = node.state,
@@ -633,16 +700,23 @@ struct CanvasNodeCardView: View {
                 .foregroundColor(.red.opacity(0.75))
                 .padding(.horizontal, s(8))
             } else if attachments.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                VStack(spacing: s(8)) {
-                    Image(systemName: "tray")
-                        .font(.system(size: s(23), weight: .light))
-                    AppLocalizedText("添加素材，开始创作")
-                        .font(.system(size: fs(10)))
-                        .canvasScreenFixedText(textCounter)
-                        .opacity(textOpacity)
+                Button(action: onOpenInputFiles) {
+                    VStack(spacing: s(8)) {
+                        Image(systemName: "tray")
+                            .font(.system(size: s(23), weight: .light))
+                        AppLocalizedText("添加素材，开始创作")
+                            .font(.system(size: fs(10), weight: .medium))
+                            .canvasScreenFixedText(textCounter)
+                            .opacity(textOpacity)
+                    }
+                    .foregroundColor(TapSkin.secondaryInk)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(RoundedRectangle(cornerRadius: s(10), style: .continuous))
                 }
-                .foregroundColor(TapSkin.faintInk)
-                .allowsHitTesting(false)
+                .buttonStyle(CanvasSlotControlStyle(renderScale: renderScale, radius: 10))
+                .accessibilityIdentifier("slot-add-media-\(node.id)")
+                .localizedHelp("添加参考文件")
+                .canvasControlRegion("slot-add-media-\(node.id)")
             } else {
                 // ★ v2.11.8：入参不再只画"第一张图"，而是整叠可展开的卡片。见 CanvasSlotFanStack。
                 CanvasSlotFanStack(sources: fanSources,
@@ -666,8 +740,8 @@ struct CanvasNodeCardView: View {
                                    onEditText: onBeginEdit,
                                    onOpenInputFiles: onOpenInputFiles,
                                    onActivateNode: onActivateNode,
-                                   onPromoteInput: onPromoteInput,
-                                   onDeleteInput: onDeleteInput,
+                                   onPromoteInput: { if attachments.indices.contains($0) { onPromoteInput(attachments[$0].id) } },
+                                   onDeleteInput: { if attachments.indices.contains($0) { onDeleteInput(attachments[$0].id) } },
                                    onToast: onToast,
                                    onDragChanged: onPreviewDragChanged,
                                    onDragEnded: onPreviewDragEnded)
@@ -815,6 +889,7 @@ struct CanvasNodeCardView: View {
                         .canvasScreenFixedText(textCounter, anchor: .topLeading)
                 }
             }
+            .padding(.horizontal, s(9))
             .frame(maxWidth: .infinity, alignment: .topLeading)
             // ★ v2.11.11：`maxHeight` → **定高**。这是本轮的核心一行。
             //
@@ -835,6 +910,16 @@ struct CanvasNodeCardView: View {
             // ★ 三轮：正文区上下各留 8pt 呼吸（用户要求）。padding 必须在 contentShape **之前**，
             // 否则这 8pt 不算进命中区，等于白留。
             .padding(.vertical, s(CanvasCardLayout.promptVerticalPadding))
+            .background(
+                RoundedRectangle(cornerRadius: s(8), style: .continuous)
+                    .fill(TapSkin.slotPromptFill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: s(8), style: .continuous)
+                    .strokeBorder(TapSkin.slotSectionBorder.opacity(hoverActive ? 1 : 0.6),
+                                  lineWidth: s(0.5))
+                    .allowsHitTesting(false)
+            )
             // 命中区要盖满整行（含上面那 8pt padding），否则空节点只有那句灰字那么窄，点不中。
             .contentShape(Rectangle())
             // 路由在松手时分流：单击编辑，拖动移动节点，避免 SwiftUI 祖先手势互抢。
@@ -868,25 +953,34 @@ struct CanvasNodeCardView: View {
         // 一定要和非编辑态用**同一个**字号来源：两边不一致的表现是"点进编辑，字突然变大/变小一截"，
         // 而正文的字号在编辑态还决定光标高度与换行位置 —— 换行位置一变，用户就会以为自己的文本
         // 被改了。（此前这里乘 renderScale，是与旧的"文字跟随缩放"配套的。）
-        CanvasPromptEditor(text: $draft,
+        Group {
+            if let textDocument {
+                CanvasDocumentEditor(document: textDocument,
+                    font: CanvasFontCatalog.nsFont(family: node.fontName, size: fs(node.resolvedBodyFontSize)),
+                    placeholder: "输入文字…", onEnd: onCancelEdit)
+                    .frame(height: node.kind == .slot ? max(s(40), s(node.height - 44)) : promptBoxHeight)
+            } else {
+                CanvasPromptEditor(text: $draft,
                            font: CanvasFontCatalog.nsFont(family: node.fontName,
                                                           size: fs(node.resolvedBodyFontSize)),
                            onCommit: { onCommitEdit(draft) },
                            onCancel: onCancelEdit,
                            onBlur: { onCommitEdit(draft) })
-            .frame(minHeight: s(40))
-            .padding(.horizontal, s(4))
+                    .frame(minHeight: s(40))
+            }
+        }
+            .padding(.horizontal, s(9))
             // ★ 三轮：上下各 8pt 呼吸，与非编辑态的正文区对齐 —— 否则一进编辑文字就往上跳一截。
             .padding(.vertical, s(CanvasCardLayout.promptVerticalPadding))
             .background(
-                RoundedRectangle(cornerRadius: s(6), style: .continuous)
-                    .fill(AppTheme.previewBackground)
+                RoundedRectangle(cornerRadius: s(8), style: .continuous)
+                    .fill(TapSkin.slotPromptFill)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: s(6), style: .continuous)
+                RoundedRectangle(cornerRadius: s(8), style: .continuous)
                     .stroke(AppTheme.chromeAccentInk.opacity(0.5), lineWidth: s(1))
             )
-            .localizedHelp("回车保存 · ⇧回车换行 · Esc 放弃")
+            .localizedHelp(textDocument == nil ? "回车保存 · ⇧回车换行 · Esc 放弃" : "回车换行 · Esc 退出编辑")
             .canvasControlRegion("slot-editor-\(node.id)")
     }
 
@@ -906,12 +1000,22 @@ struct CanvasNodeCardView: View {
             HStack(spacing: s(5)) {
                 Image(systemName: attachments.isEmpty ? "tray" : "tray.full")
                     .font(.system(size: s(9), weight: .semibold))
-                AppLocalizedText(attachments.isEmpty ? "入参文件" : "入参文件 %ld", attachments.count)
+                AppLocalizedText("入参文件")
                     .font(.system(size: fs(9.5), weight: .medium))
                     .canvasStableLabel()
                     .canvasScreenFixedText(textCounter, anchor: .leading)
                     .opacity(textOpacity)
                 Spacer(minLength: 0)
+                if !attachments.isEmpty {
+                    Text("\(attachments.count)")
+                        .font(.system(size: fs(9), weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .canvasScreenFixedText(textCounter)
+                        .opacity(textOpacity)
+                        .padding(.horizontal, s(5))
+                        .padding(.vertical, s(2))
+                        .background(Capsule().fill(TapSkin.border.opacity(0.25)))
+                }
                 Image(systemName: "chevron.right")
                     .font(.system(size: s(7), weight: .bold))
                     .opacity(0.6)
@@ -925,21 +1029,37 @@ struct CanvasNodeCardView: View {
             .frame(height: plan.footerHeight)
             .background(
                 RoundedRectangle(cornerRadius: s(8), style: .continuous)
-                    .fill(attachments.isEmpty
-                          ? AppTheme.previewBackground
-                          : AppTheme.chromeAccentSoftFill)
+                    .fill(TapSkin.slotControlFill)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: s(8), style: .continuous)
-                    .stroke(AppTheme.subtleBorder.opacity(attachments.isEmpty ? 0.7 : 0),
-                            lineWidth: s(0.5))
+                    .strokeBorder(TapSkin.slotSectionBorder, lineWidth: s(0.5))
             )
             .contentShape(RoundedRectangle(cornerRadius: s(8), style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CanvasSlotControlStyle(renderScale: renderScale, radius: 8))
         .accessibilityIdentifier("slot-input-\(node.id)")
+        .accessibilityLabel(AppInterfaceStrings.text("入参文件"))
+        .accessibilityValue("\(attachments.count)")
         .localizedHelp("管理入参文件：增删、调整顺序（与该槽位的附件是同一份数据）")
         .canvasControlRegion("slot-input-\(node.id)")
+    }
+}
+
+/// Draw feedback without moving the control or changing its hit area.
+struct CanvasSlotControlStyle: ButtonStyle {
+    let renderScale: CGFloat
+    let radius: CGFloat
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .overlay(
+                RoundedRectangle(cornerRadius: radius * renderScale, style: .continuous)
+                    .fill(CanvasSkin.ink.opacity(configuration.isPressed ? 0.08 : (hovering ? 0.035 : 0)))
+                    .allowsHitTesting(false)
+            )
+            .onHover { hovering = $0 }
     }
 }
 

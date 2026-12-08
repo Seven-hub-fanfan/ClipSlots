@@ -11,7 +11,11 @@ struct PackExportView: View {
     let onExport: (PackExportSelection) -> Void
 
     @State private var selectedGroupIds: Set<String> = []
-    @State private var didInit = false
+    @AppStorage(PackCompressionLevel.preferenceKey) private var compressionRaw = PackCompressionLevel.maximum.rawValue
+
+    private var compression: PackCompressionLevel {
+        PackCompressionLevel(rawValue: compressionRaw) ?? .maximum
+    }
 
     // 页面（按 order） -> 该页槽位组（按 order）。
     private var pageGroups: [(page: SlotPage, groups: [SpecialSlot])] {
@@ -31,15 +35,19 @@ struct PackExportView: View {
             selectAllRow
             scopeList
             Divider()
+            compressionRow
             footer
         }
         .padding(AppTheme.sheetPadding)
         .frame(width: 460, height: 560)
+        .foregroundStyle(AppTheme.minimalControlInk)
+        .background(AppTheme.windowBackground)
+        .tint(AppTheme.minimalControlInk)
         .onAppear {
-            guard !didInit else { return }
-            // 默认全选所有组。
-            selectedGroupIds = Set(store.specialSlots.map { $0.id })
-            didInit = true
+            selectedGroupIds = []
+            if PackCompressionLevel(rawValue: compressionRaw) == nil {
+                compressionRaw = PackCompressionLevel.maximum.rawValue
+            }
         }
     }
 
@@ -49,7 +57,7 @@ struct PackExportView: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "shippingbox")
                 .font(.system(size: 26, weight: .semibold))
-                .foregroundColor(.accentColor)
+                .foregroundColor(AppTheme.minimalControlInk)
                 .frame(width: 34)
             VStack(alignment: .leading, spacing: 4) {
                 Text("打包导出")
@@ -84,7 +92,7 @@ struct PackExportView: View {
         Button(action: toggleSelectAll) {
             HStack(spacing: 8) {
                 checkboxIcon(state: overallState)
-                    .foregroundColor(.accentColor)
+                    .foregroundColor(AppTheme.minimalControlInk)
                 Text(overallState == .all ? "取消全选" : "全选")
                     .font(.system(size: 12.5, weight: .semibold))
                 Spacer()
@@ -94,14 +102,16 @@ struct PackExportView: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AppControlButtonStyle(role: .row))
+        .accessibilityIdentifier("pack-select-all")
+        .accessibilityValue(checkDescription(overallState))
         .disabled(allGroupIds.isEmpty)
         .opacity(allGroupIds.isEmpty ? 0.45 : 1)
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.accentColor.opacity(0.07))
+                .fill(AppTheme.chipBackground)
         )
     }
 
@@ -142,7 +152,7 @@ struct PackExportView: View {
             Button(action: { togglePage(groups: groups) }) {
                 HStack(spacing: 8) {
                     checkboxIcon(state: pageState(groups: groups))
-                        .foregroundColor(.accentColor)
+                        .foregroundColor(AppTheme.minimalControlInk)
                     Image(systemName: "doc.on.doc")
                         .font(.system(size: 12))
                         .foregroundColor(.secondary)
@@ -155,7 +165,10 @@ struct PackExportView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AppControlButtonStyle(role: .row))
+            .accessibilityIdentifier("pack-page-\(page.id)")
+            .accessibilityValue(checkDescription(pageState(groups: groups)))
+            .disabled(groups.isEmpty)
 
             // 组行（缩进）。
             if groups.isEmpty {
@@ -168,7 +181,7 @@ struct PackExportView: View {
                     Button(action: { toggleGroup(group.id) }) {
                         HStack(spacing: 8) {
                             checkboxIcon(state: selectedGroupIds.contains(group.id) ? .all : .none)
-                                .foregroundColor(.accentColor)
+                                .foregroundColor(AppTheme.minimalControlInk)
                             Image(systemName: group.icon.isEmpty ? "folder" : group.icon)
                                 .font(.system(size: 11))
                                 .foregroundColor(.secondary)
@@ -178,7 +191,8 @@ struct PackExportView: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(AppControlButtonStyle(role: .row))
+                    .accessibilityIdentifier("pack-group-\(group.id)")
                     .padding(.leading, 22)
                 }
             }
@@ -192,26 +206,51 @@ struct PackExportView: View {
 
     // MARK: 底部
 
+    private var compressionRow: some View {
+        HStack(spacing: 12) {
+            Text("无损压缩")
+                .font(.system(size: 12, weight: .medium))
+            Picker("无损压缩", selection: $compressionRaw) {
+                ForEach(PackCompressionLevel.allCases, id: \.rawValue) { level in
+                    Text(AppInterfaceStrings.text(level.title)).tag(level.rawValue)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("pack-compression")
+        }
+    }
+
     private var footer: some View {
         HStack {
             Text("已选 \(selectedCount) 个槽位组")
                 .font(.system(size: 12))
                 .foregroundColor(.secondary)
+                .accessibilityIdentifier("pack-selection-count")
             Spacer()
             Button("取消", action: onCancel)
+                .buttonStyle(AppControlButtonStyle())
                 .keyboardShortcut(.cancelAction)
             Button("导出") {
                 onExport(buildSelection())
             }
             .keyboardShortcut(.defaultAction)
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(AppControlButtonStyle(role: .primary))
             .disabled(selectedCount == 0)
+            .accessibilityIdentifier("pack-export")
         }
     }
 
     // MARK: 选择逻辑
 
     private enum CheckState { case all, partial, none }
+    private func checkDescription(_ state: CheckState) -> String {
+        switch state {
+        case .all: return "全部选择"
+        case .partial: return "部分选择"
+        case .none: return "未选择"
+        }
+    }
 
     private func pageState(groups: [SpecialSlot]) -> CheckState {
         guard !groups.isEmpty else { return .none }
@@ -255,6 +294,6 @@ struct PackExportView: View {
             guard !selected.isEmpty else { return nil }
             return PackExportSelection.PageSelection(page: entry.page, groups: selected)
         }
-        return PackExportSelection(pages: pages)
+        return PackExportSelection(pages: pages, compression: compression)
     }
 }

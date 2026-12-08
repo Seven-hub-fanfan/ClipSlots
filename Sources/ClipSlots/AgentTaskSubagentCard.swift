@@ -10,9 +10,9 @@ struct AgentTaskSubagentCard: View {
             switch entry.content {
             case .tasks(let snapshot):
                 HStack {
-                    Label("任务计划", systemImage: "list.bullet.clipboard")
+                    Label(localized: "任务计划", systemImage: "list.bullet.clipboard")
                     Spacer(minLength: 0)
-                    Text(snapshot.planReady ? "计划已就绪" : "规划中")
+                    AppLocalizedText(content: { language in snapshot.planReady ? AppInterfaceStrings.text("计划已就绪", language: language) : AppInterfaceStrings.text("规划中", language: language) })
                         .foregroundColor(TapSkin.secondaryInk)
                 }
                 ForEach(Array(snapshot.tasks.enumerated()), id: \.offset) { _, task in
@@ -43,13 +43,13 @@ struct AgentTaskSubagentCard: View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "person.crop.circle.badge.clock")
             VStack(alignment: .leading, spacing: 4) {
-                Text(state.agentType ?? "子任务").fontWeight(.medium)
+                AppLocalizedText(content: { language in state.agentType ?? AppInterfaceStrings.text("子任务", language: language) }).fontWeight(.medium)
                 if let description = state.taskDescription, !description.isEmpty {
                     Text(description).foregroundColor(TapSkin.secondaryInk).lineLimit(2)
                 }
             }
             Spacer(minLength: 0)
-            Text(state.status.label).foregroundColor(TapSkin.secondaryInk)
+            AppLocalizedText(state.status.label).foregroundColor(TapSkin.secondaryInk)
         }
     }
 
@@ -84,7 +84,7 @@ struct AgentTaskSubagentCard: View {
             }
         } label: {
             HStack {
-                Text(tool["tool"]?.stringValue ?? "工具")
+                AppLocalizedText(content: { language in tool["tool"]?.stringValue ?? AppInterfaceStrings.text("工具", language: language) })
                 Spacer(minLength: 0)
                 Text(toolStatus(tool["status"]?.stringValue ?? ""))
                     .foregroundColor(TapSkin.secondaryInk)

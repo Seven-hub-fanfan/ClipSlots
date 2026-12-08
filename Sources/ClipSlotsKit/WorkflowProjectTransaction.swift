@@ -29,13 +29,13 @@ public final class WorkflowProjectTransaction {
     private func stashGroup(_ project: CanvasProject) -> URL { projectDir(project).appendingPathComponent(".workflow-content") }
     private func journalURL(_ project: CanvasProject) -> URL { projectDir(project).appendingPathComponent(".workflow-exchange.json") }
 
-    public func prepare(name: String, instance: WorkflowSkill.Instance,
+    public func prepare(name: String, instance: WorkflowSkill.Instance, workspaceID: String? = nil,
                         checkpoint: ((Int) throws -> Void)? = nil) throws -> Prepared {
         guard !instance.nodes.isEmpty, instance.nodes.count <= SpecialSlotStorage.unfiledCapacity else {
             throw AgentOperationError("单个新项目最多容纳 \(SpecialSlotStorage.unfiledCapacity) 个私有节点，请保存较小的流程。")
         }
         guard Set(instance.nodes.map(\.id)).count == instance.nodes.count else { throw AgentOperationError("节点身份重复。") }
-        let project = CanvasProject(name: CanvasProject.sanitizedName(name))
+        let project = CanvasProject(name: CanvasProject.sanitizedName(name), workspaceID: workspaceID)
         let stage = canvas.appendingPathComponent(".workflow-stage-\(project.id)", isDirectory: true)
         let group = stage.appendingPathComponent("contents", isDirectory: true)
         try fm.createDirectory(at: group, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -96,7 +96,8 @@ public final class WorkflowProjectTransaction {
                 return CanvasEdge(fromNodeId: from, toNodeId: to, role: edge.role,
                     createdAt: timestamp.addingTimeInterval(Double(index) / 1000))
             }
-            let document = CanvasDocument(nodes: nodes, edges: edges)
+            let document = CanvasDocument(nodes: CanvasEdgeGraph.enablingTextMediaGenerators(nodes: nodes, edges: edges),
+                                          edges: edges)
             let docDir = stage.appendingPathComponent("project", isDirectory: true)
             try fm.createDirectory(at: docDir, withIntermediateDirectories: true)
             try CanvasWorkflowSnapshot.jsonData(document).write(to: docDir.appendingPathComponent("canvas.json"), options: .atomic)
@@ -104,6 +105,24 @@ public final class WorkflowProjectTransaction {
         } catch { try? fm.removeItem(at: stage); throw error }
     }
     public func discard(_ prepared: Prepared) { try? fm.removeItem(at: prepared.stage) }
+
+    /// Hydrate with the same validation as "new project", then feed the normal
+    /// graph-copy transaction without ever publishing the temporary project.
+    public func captureTemplate(name: String, instance: WorkflowSkill.Instance) throws -> CanvasStructureCapture {
+        let prepared = try prepare(name: name, instance: instance)
+        defer { discard(prepared) }
+        let storage = SlotStorage(slotsDir: prepared.group)
+        var document = prepared.document
+        let ids = document.nodes.map(\.id)
+        let group = CanvasNodeGroup(name: name, nodeIDs: ids)
+        document.groups = [group]
+        return try CanvasStructureCapture(projectID: prepared.project.id, document: document,
+            roots: [group.id], root: root) { node in
+                guard var body = storage.getOrUnknown(node.slot) else { throw AgentCanvasError.unavailable }
+                body.label = storage.getLabel(node.slot)
+                return body
+            }
+    }
 
     public func commit(_ prepared: Prepared, expected: CanvasProjectIndex,
                        privateStorage: SpecialSlotStorage,

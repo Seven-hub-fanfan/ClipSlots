@@ -51,7 +51,7 @@ struct CanvasToolSection<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(title, systemImage: symbol)
+            Label(localized: title, systemImage: symbol)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(CanvasSkin.secondaryInk)
                 .accessibilityIdentifier("tool-section-\(title)")
@@ -70,7 +70,7 @@ struct CanvasToolMenuLabel: View {
     var body: some View {
         HStack(spacing: 6) {
             if let symbol { Image(systemName: symbol).frame(width: 12) }
-            Text(title).lineLimit(1)
+            AppLocalizedText(title).lineLimit(1)
             Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
         }
         .font(.system(size: 11, weight: .medium))
@@ -93,9 +93,9 @@ struct CanvasToolChoice<Value: Hashable>: View {
                     selection = choices[index].0
                 } label: {
                     if selection == choices[index].0 {
-                        Label(choices[index].1, systemImage: "checkmark")
+                        Label(localized: choices[index].1, systemImage: "checkmark")
                     } else {
-                        Text(choices[index].1)
+                        AppLocalizedText(choices[index].1)
                     }
                 }
             }
@@ -103,7 +103,7 @@ struct CanvasToolChoice<Value: Hashable>: View {
             CanvasToolMenuLabel(title: selectedTitle.count > 18 ? String(selectedTitle.prefix(12)) + "…" : selectedTitle)
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .accessibilityLabel(title)
+        .localizedAccessibilityLabel(title)
         .help("\(title) · \(selectedTitle)")
     }
 }
@@ -112,17 +112,20 @@ struct CanvasToolPrompt: View {
     @Binding var text: String
     let placeholder: String
     var height: CGFloat = 88
+    var fontSize: CGFloat = 12
+    var hidesScrollIndicator = false
     var body: some View {
         ZStack(alignment: .topLeading) {
             if text.isEmpty {
-                Text(placeholder).foregroundColor(CanvasSkin.faintInk)
+                AppLocalizedText(placeholder).foregroundColor(CanvasSkin.faintInk)
                     .padding(.horizontal, 5).padding(.top, 7).allowsHitTesting(false)
             }
             TextEditor(text: $text)
                 .scrollContentBackground(.hidden).background(Color.clear)
-                .accessibilityLabel(placeholder)
+                .scrollIndicators(hidesScrollIndicator ? .hidden : .automatic)
+                .localizedAccessibilityLabel(placeholder)
         }
-        .font(.system(size: 12))
+        .font(.system(size: fontSize))
         .frame(height: height)
     }
 }
@@ -137,8 +140,8 @@ struct CanvasToolEmptyPreview: View {
                 .foregroundColor(CanvasSkin.faintInk)
                 .frame(width: 64, height: 64)
                 .background(RoundedRectangle(cornerRadius: 18).fill(CanvasSkin.subtleFill))
-            Text(title).font(.system(size: 13, weight: .medium))
-            Text(subtitle).font(.system(size: 11)).foregroundColor(CanvasSkin.secondaryInk)
+            AppLocalizedText(title).font(.system(size: 13, weight: .medium))
+            AppLocalizedText(subtitle).font(.system(size: 11)).foregroundColor(CanvasSkin.secondaryInk)
                 .multilineTextAlignment(.center)
         }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
     }

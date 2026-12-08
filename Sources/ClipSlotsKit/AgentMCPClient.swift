@@ -177,7 +177,7 @@ public actor AgentMCPClient {
         let task = Task {
             let response = try await self.rpc("initialize", params: [
                 "protocolVersion": "2025-03-26", "capabilities": [:],
-                "clientInfo": ["name": "ClipSlots", "version": "1.0"]
+                          "clientInfo": ["name": "ClipFlow", "version": "2.17.121"]
             ])
             guard let version = response["protocolVersion"]?.stringValue,
                   ["2024-11-05", "2025-03-26", "2025-06-18"].contains(version),

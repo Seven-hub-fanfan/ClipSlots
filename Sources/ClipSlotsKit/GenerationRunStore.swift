@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// This is the request sent to the local CLI, not an assertion about undocumented server defaults.
 public struct GenerationRequestRecord: Codable, Equatable {
@@ -25,10 +26,16 @@ public struct GenerationRequestRecord: Codable, Equatable {
         provider = request.capability.context
         let files = Set(request.inputFiles.map(\.path))
         references = request.inputFiles.map { resourceIDs[$0.path] ?? "local-file" }
-        providerInputs = request.input.values.mapValues { value in
-            guard let text = value.stringValue, files.contains(text) else { return value }
-            return .string(resourceIDs[text] ?? "local-file")
+        func scrub(_ value: JSONValue) -> JSONValue {
+            if let text = value.stringValue {
+                let path = URL(string: text).flatMap { $0.isFileURL ? $0.path : nil } ?? text
+                return files.contains(path) ? .string(resourceIDs[path] ?? "local-file") : value
+            }
+            if let array = value.arrayValue { return .array(array.map(scrub)) }
+            if let object = value.objectValue { return .object(object.mapValues(scrub)) }
+            return value
         }
+        providerInputs = request.input.values.mapValues(scrub)
     }
 
     public init(_ request: CrateImageRequest, resourceIDs: [String: String]) {
@@ -146,6 +153,17 @@ public enum GenerationRunStoreError: LocalizedError {
 /// Separate immutable identities per run/attempt. Atomic replacement keeps every observed transition.
 /// Missing history stays missing; task recovery only updates a record that already owns that task.
 public final class GenerationRunStore: @unchecked Sendable {
+    public struct HistoryOutput: Codable, Hashable, Sendable {
+        public let projectID: String
+        public let runID: UUID
+        public let attachmentID: UUID
+
+        public init(projectID: String, runID: UUID, attachmentID: UUID) {
+            self.projectID = projectID
+            self.runID = runID
+            self.attachmentID = attachmentID
+        }
+    }
     public static let shared = GenerationRunStore()
     private let root: URL
     private let lock = NSRecursiveLock()
@@ -180,6 +198,35 @@ public final class GenerationRunStore: @unchecked Sendable {
     }
     public func latest(project: String, node: CanvasNode) -> GenerationRun? {
         runs(project: project).first { $0.nodeID == node.id && $0.nodeCreatedAt == node.createdAt }
+    }
+
+    private var hiddenHistoryURL: URL { root.appendingPathComponent("hidden-history-outputs.json") }
+
+    public func hiddenHistoryOutputs() throws -> Set<HistoryOutput> {
+        do {
+            return try JSONDecoder().decode(Set<HistoryOutput>.self, from: Data(contentsOf: hiddenHistoryURL))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return []
+        }
+    }
+
+    /// History is a view over task receipts. Hide individual outputs atomically,
+    /// leaving their files, canvas references and recoverable task receipts alone.
+    public func hideHistoryOutputs(_ outputs: Set<HistoryOutput>) throws {
+        guard !outputs.isEmpty else { return }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
+                                               attributes: [.posixPermissions: 0o700])
+        let fd = open(root.appendingPathComponent(".history-lock").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(fd) }
+        while flock(fd, LOCK_EX) != 0 {
+            if errno != EINTR { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        }
+        defer { flock(fd, LOCK_UN) }
+        let hidden = try hiddenHistoryOutputs()
+        let updated = hidden.union(outputs)
+        guard updated != hidden else { return }
+        try CanvasWorkflowSnapshot.jsonData(updated).write(to: hiddenHistoryURL, options: .atomic)
     }
 
     @discardableResult

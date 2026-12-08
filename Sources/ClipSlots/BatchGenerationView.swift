@@ -46,7 +46,7 @@ struct BatchGenerationEntry: View {
     var body: some View {
         entry
         .accessibilityIdentifier("batch-generation-entry")
-        .help("选择页面和槽位组，逐槽位生成")
+        .localizedHelp("选择页面和槽位组，逐槽位生成")
     }
 
     @ViewBuilder private var entry: some View {
@@ -169,28 +169,28 @@ struct BatchGenerationView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: "square.stack.3d.up.fill").font(.system(size: 18))
-                    .foregroundColor(Color(red: 0.56, green: 0.77, blue: 0.90))
+                    .foregroundColor(AppTheme.minimalControlInk)
                     .frame(width: 32, height: 32).background(TapSkin.subtleFill)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                 Text(displayedBatch == nil ? "批量生成" : "批量任务")
                     .font(.system(size: compact ? 17 : 20, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 0)
                 Button { showingEnvironment = true } label: {
-                    Label("环境检测", systemImage: "wrench.and.screwdriver")
+                    Label(localized: "环境检测", systemImage: "wrench.and.screwdriver")
                 }
                 .accessibilityIdentifier("batch-environment")
                 Button { showingHistory.toggle() } label: {
-                    Label("批次记录", systemImage: "clock.arrow.circlepath")
+                    Label(localized: "批次记录", systemImage: "clock.arrow.circlepath")
                 }
                 .disabled(controller.batches.isEmpty)
                 .accessibilityIdentifier("batch-history")
                 .popover(isPresented: $showingHistory, arrowEdge: .bottom) { history }
                 Button { dismiss() } label: { Image(systemName: "xmark") }
                     .buttonStyle(BatchGenerationButtonStyle(iconOnly: true))
-                    .accessibilityLabel("关闭批量生成")
+                    .localizedAccessibilityLabel("关闭批量生成")
                     .accessibilityIdentifier("batch-close")
             }
-            Text("选择页面下的槽位组，每个非空槽位生成一份结果")
+            AppLocalizedText("选择页面下的槽位组，每个非空槽位生成一份结果")
                 .font(.system(size: 12)).foregroundColor(TapSkin.chromeInkDim)
         }
         .padding(16)
@@ -198,7 +198,7 @@ struct BatchGenerationView: View {
 
     private var history: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("批次记录").font(.system(size: 14, weight: .semibold))
+            AppLocalizedText("批次记录").font(.system(size: 14, weight: .semibold))
             ScrollView {
                 LazyVStack(spacing: 8) {
                     ForEach(controller.batches) { batch in
@@ -211,7 +211,7 @@ struct BatchGenerationView: View {
                                     Text(batch.outputNaming?.label ??
                                          batch.createdAt.formatted(date: .numeric, time: .shortened))
                                         .font(.system(size: 12, weight: .semibold))
-                                    Text("\(batch.createdAt.formatted(date: .omitted, time: .shortened)) · 已完成 \(batch.completedCount) / \(batch.items.count) 项")
+                                    AppLocalizedText("%@ · 已完成 %@ / %@ 项", localizedArguments: { language in [String(describing: (batch.createdAt.formatted(date: .omitted, time: .shortened))), String(describing: (batch.completedCount)), String(describing: (batch.items.count))] })
                                         .font(.system(size: 11))
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                                 Image(systemName: displayedBatch == batch.id ? "checkmark.circle.fill" : "chevron.right")
@@ -235,7 +235,7 @@ struct BatchGenerationView: View {
                 if controller.isLoading {
                     VStack(spacing: 12) {
                         CreativeLoadingMark().frame(width: 64, height: 64)
-                        Text("正在读取槽位库…").foregroundColor(TapSkin.chromeInkDim)
+                        AppLocalizedText("正在读取资产库…").foregroundColor(TapSkin.chromeInkDim)
                     }.frame(maxWidth: .infinity).padding(.vertical, 24)
                 } else if visibleGroups.isEmpty {
                     VStack(spacing: 10) {
@@ -255,17 +255,17 @@ struct BatchGenerationView: View {
         return layout {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundColor(TapSkin.chromeInkDim)
-                TextField("搜索页面或槽位组", text: $search).textFieldStyle(.plain)
+                TextField(localized: "搜索页面或槽位组", text: $search).textFieldStyle(.plain)
                     .accessibilityIdentifier("batch-search")
                 if !search.isEmpty {
                     Button { search = "" } label: { Image(systemName: "xmark") }
-                        .buttonStyle(BatchGenerationButtonStyle(iconOnly: true)).accessibilityLabel("清除搜索")
+                        .buttonStyle(BatchGenerationButtonStyle(iconOnly: true)).localizedAccessibilityLabel("清除搜索")
                 }
             }.frame(minHeight: 32)
             HStack(spacing: 8) {
                 Button(search.isEmpty ? "全选" : "全选搜索结果") { selected.formUnion(eligibleIDs) }
                     .disabled(eligibleIDs.isEmpty).accessibilityIdentifier("batch-select-all")
-                Button("取消全选") { selected.removeAll() }.disabled(selected.isEmpty)
+                Button(localized: "取消全选") { selected.removeAll() }.disabled(selected.isEmpty)
                     .accessibilityIdentifier("batch-deselect-all")
             }.fixedSize()
         }
@@ -278,15 +278,15 @@ struct BatchGenerationView: View {
             let layout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
                                  : AnyLayout(HStackLayout(spacing: 10))
             layout {
-                Picker("生成类型", selection: Binding(get: { configuration.kind }, set: { kind in
+                Picker(localized: "生成类型", selection: Binding(get: { configuration.kind }, set: { kind in
                     configuration.kind = kind
                     configuration.model = CanvasNode.defaultModel(for: kind)
                     configuration.ratio = CanvasNode.defaultRatio(for: kind)
                     configuration.resolution = ""; configuration.duration = nil; configuration.generateAudio = nil
                     normalizeModel()
                 })) {
-                    Text("图片").tag(CanvasNodeKind.image)
-                    Text("视频").tag(CanvasNodeKind.video)
+                    AppLocalizedText("图片").tag(CanvasNodeKind.image)
+                    AppLocalizedText("视频").tag(CanvasNodeKind.video)
                 }.pickerStyle(.segmented).frame(width: 136, height: 32).labelsHidden()
                 HStack(spacing: 8) {
                     Button {
@@ -331,8 +331,8 @@ struct BatchGenerationView: View {
                 }
             }
             if configuration.kind == .image, let model, model.supportsResolution {
-                Picker("分辨率", selection: $configuration.resolution) {
-                    Text("模型默认").tag("")
+                Picker(localized: "分辨率", selection: $configuration.resolution) {
+                    AppLocalizedText("模型默认").tag("")
                     ForEach(model.resolutionOptions, id: \.value) { Text($0.label).tag($0.value) }
                 }.font(.system(size: 11))
             }
@@ -341,22 +341,22 @@ struct BatchGenerationView: View {
                                      : AnyLayout(HStackLayout(spacing: 14))
                 layout {
                     if model.supportsResolution {
-                        Picker("分辨率", selection: $configuration.resolution) {
-                            Text("默认").tag("")
+                        Picker(localized: "分辨率", selection: $configuration.resolution) {
+                            AppLocalizedText("默认").tag("")
                             ForEach(model.resolutionOptions, id: \.value) { Text($0.label).tag($0.value) }
                         }
                     }
                     if model.supportsDuration {
-                        Picker("时长", selection: Binding(get: { configuration.duration ?? 0 },
+                        Picker(localized: "时长", selection: Binding(get: { configuration.duration ?? 0 },
                                                          set: { configuration.duration = $0 == 0 ? nil : $0 })) {
-                            Text("默认").tag(0)
+                            AppLocalizedText("默认").tag(0)
                             ForEach((1...60).filter { model.durationSpec?.allows($0) == true }, id: \.self) {
-                                Text("\($0) 秒").tag($0)
+                                AppLocalizedText("%@ 秒", String($0)).tag($0)
                             }
                         }
                     }
                     if model.supportsAudio {
-                        Toggle("生成音频", isOn: Binding(get: { configuration.generateAudio ?? false },
+                        Toggle(localized: "生成音频", isOn: Binding(get: { configuration.generateAudio ?? false },
                                                      set: { configuration.generateAudio = $0 }))
                     }
                 }.font(.system(size: 11))
@@ -364,21 +364,21 @@ struct BatchGenerationView: View {
             if case .failed(let reason) = catalog.state {
                 HStack {
                     Text(reason).foregroundColor(.orange).lineLimit(2)
-                    Button("重试") { catalog.reload() }
+                    Button(localized: "重试") { catalog.reload() }
                 }.font(.system(size: 11))
             }
-            Text("使用各槽位的正文与参考图，产物保存在批次文件夹。空槽位不参与。")
+            AppLocalizedText("使用各槽位的正文与参考图，产物保存在批次文件夹。空槽位不参与。")
                 .font(.system(size: 11)).foregroundColor(TapSkin.chromeInkDim)
             HStack {
-                Picker("同时处理", selection: $concurrency) {
+                Picker(localized: "同时处理", selection: $concurrency) {
                     ForEach([1, 2, 4, 8, 16, BatchGeneration.maximumConcurrency], id: \.self) {
-                        Text("\($0) 项").tag($0)
+                        AppLocalizedText("%@ 项", String($0)).tag($0)
                     }
                 }.frame(maxWidth: 240).accessibilityIdentifier("batch-concurrency")
                 Spacer()
-                Text("最高 \(BatchGeneration.maximumConcurrency) 项并发").font(.system(size: 11, weight: .medium))
+                AppLocalizedText("最高 %@ 项并发", localizedArguments: { language in [String(describing: (BatchGeneration.maximumConcurrency))] }).font(.system(size: 11, weight: .medium))
             }
-            Text("独立任务并行提交和取回，最多 4 个本机 CLI 进程；实际生成速度受账号配额和服务端排队影响。同一批次全部产物存放在一个文件夹。")
+            AppLocalizedText("独立任务并行提交和取回，最多 4 个本机 CLI 进程；实际生成速度受账号配额和服务端排队影响。同一批次全部产物存放在一个文件夹。")
                 .font(.system(size: 11)).foregroundColor(TapSkin.chromeInkDim)
         }
     }
@@ -394,10 +394,10 @@ struct BatchGenerationView: View {
                     checkbox(BatchGenerationSelection.state(ids: ids, selected: selected))
                     Text(page.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     Spacer()
-                    Text("\(groups.count) 个组").font(.system(size: 11)).foregroundColor(TapSkin.chromeInkDim)
+                    AppLocalizedText("%@ 个组", localizedArguments: { language in [String(describing: (groups.count))] }).font(.system(size: 11)).foregroundColor(TapSkin.chromeInkDim)
                 }.contentShape(Rectangle()).padding(.vertical, 6)
             }.buttonStyle(.plain).disabled(ids.isEmpty)
-                .accessibilityLabel("选择页面 \(page.name)")
+                .localizedAccessibilityLabel("选择页面 %@", localizedArguments: { language in [String(describing: (page.name))] })
                 .accessibilityIdentifier("batch-page-" + page.id)
             ForEach(groups) { group in
                 Button {
@@ -413,17 +413,17 @@ struct BatchGenerationView: View {
                         }
                         Spacer()
                         if group.eligibleCount < group.sources.count {
-                            Label("\(group.sources.count - group.eligibleCount) 项需补充输入", systemImage: "exclamationmark.circle")
+                            Label(localized: "%@ 项需补充输入", localizedArguments: { language in [String(describing: (group.sources.count - group.eligibleCount))] }, systemImage: "exclamationmark.circle")
                                 .font(.system(size: 10)).foregroundColor(.orange).lineLimit(2)
                         }
                     }
                     .padding(12).contentShape(Rectangle())
-                    .background(selected.contains(group.id) ? Color.blue.opacity(0.12) : TapSkin.subtleFill)
+                    .background(selected.contains(group.id) ? AppTheme.minimalControlInk.opacity(0.12) : TapSkin.subtleFill)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(
-                        selected.contains(group.id) ? Color(red: 0.56, green: 0.77, blue: 0.90).opacity(0.7) : .clear, lineWidth: 1))
+                         selected.contains(group.id) ? AppTheme.minimalControlInk.opacity(0.5) : .clear, lineWidth: 1))
                 }.buttonStyle(.plain).disabled(group.sources.isEmpty)
-                    .accessibilityLabel("槽位组 \(page.name) \(group.group.name)，\(selected.contains(group.id) ? "已选择" : "未选择")")
+                    .localizedAccessibilityLabel("槽位组 %@ %@，%@", localizedArguments: { language in [String(describing: (page.name)), String(describing: (group.group.name)), String(describing: (selected.contains(group.id) ? AppInterfaceStrings.text("已选择", language: language) : AppInterfaceStrings.text("未选择", language: language)))] })
                     .accessibilityValue(selected.contains(group.id) ? "已选择" : "未选择")
                     .accessibilityIdentifier("batch-group-" + group.id)
             }
@@ -433,18 +433,18 @@ struct BatchGenerationView: View {
     private func checkbox(_ state: BatchGenerationSelection.State) -> some View {
         Image(systemName: state == .all ? "checkmark.square.fill" : state == .mixed ? "minus.square.fill" : "square")
             .font(.system(size: 17, weight: .medium))
-            .foregroundColor(state == .none ? TapSkin.chromeInkDim : Color(red: 0.56, green: 0.77, blue: 0.90))
+            .foregroundColor(state == .none ? TapSkin.chromeInkDim : AppTheme.minimalControlInk)
     }
 
     private var footer: some View {
         Group {
             if displayedBatch != nil {
                 HStack(spacing: 10) {
-                    Button("新建批次") { displayedBatch = nil; selected = [] }
+                    Button(localized: "新建批次") { displayedBatch = nil; selected = [] }
                         .disabled(controller.runningID != nil)
                         .accessibilityIdentifier("batch-new")
                     Spacer()
-                    Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button(localized: "关闭") { dismiss() }.keyboardShortcut(.cancelAction)
                 }
             } else {
                 let plan = preview
@@ -454,16 +454,16 @@ struct BatchGenerationView: View {
                                      : AnyLayout(HStackLayout(spacing: 12))
                 layout {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("已选 \(selected.count) 个组 · 将生成 \(count) 项").font(.system(size: 13, weight: .medium))
+                        AppLocalizedText("已选 %@ 个组 · 将生成 %@ 项", localizedArguments: { language in [String(describing: (selected.count)), String(describing: (count))] }).font(.system(size: 13, weight: .medium))
                         if !skipped.isEmpty {
-                            Text("跳过 \(skipped.count) 项：\(Set(skipped.compactMap(\.detail)).sorted().joined(separator: "、"))")
+                            AppLocalizedText("跳过 %@ 项：%@", localizedArguments: { language in [String(describing: (skipped.count)), String(describing: (Set(skipped.compactMap(\.detail)).sorted().joined(separator: "、")))] })
                                 .font(.system(size: 10)).foregroundColor(.orange).lineLimit(2)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     HStack(spacing: 8) {
                         if compact { Spacer(minLength: 0) }
-                        Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                        Button("确认生成 \(count) 项") {
+                        Button(localized: "取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                        Button(localized: "确认生成 %@ 项", localizedArguments: { language in [String(describing: (count))] }) {
                             if controller.start(plan, store: store, model: model) { displayedBatch = plan.id }
                         }
                         .disabled(count == 0 || model == nil || controller.isLoading || controller.runningID != nil)
@@ -515,14 +515,14 @@ private struct BatchGenerationProgressView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(isRunning ? (batch.stopRequested ? "正在停止…" : "正在批量生成") : "批次记录")
                         .font(.system(size: 17, weight: .semibold))
-                    Text("已完成 \(batch.completedCount) / \(batch.items.count) 项")
+                    AppLocalizedText("已完成 %@ / %@ 项", localizedArguments: { language in [String(describing: (batch.completedCount)), String(describing: (batch.items.count))] })
                         .font(.system(size: 12)).foregroundColor(TapSkin.chromeInkDim)
                 }
                 Spacer()
                 if isRunning {
-                    Button("停止后续任务", action: onStop).disabled(batch.stopRequested)
+                    Button(localized: "停止后续任务", action: onStop).disabled(batch.stopRequested)
                 } else if batch.items.contains(where: \.canRecover) {
-                    Button("取回已提交结果", action: onRecover)
+                    Button(localized: "取回已提交结果", action: onRecover)
                         .disabled(!recoveryAvailable)
                 }
             }
@@ -532,15 +532,15 @@ private struct BatchGenerationProgressView: View {
                         .foregroundColor(TapSkin.chromeInkDim).textSelection(.enabled)
                     Spacer()
                     if let file = batch.items.compactMap(\.localFile).first {
-                        Button("打开批次文件夹") {
+                        Button(localized: "打开批次文件夹") {
                             NSWorkspace.shared.open(URL(fileURLWithPath: file).deletingLastPathComponent())
                         }.accessibilityIdentifier("batch-open-folder")
                     }
                 }
             }
-            Text("本批并发 \(batch.effectiveConcurrency) · 最高支持 \(BatchGeneration.maximumConcurrency)")
+            AppLocalizedText("本批并发 %@ · 最高支持 %@", localizedArguments: { language in [String(describing: (batch.effectiveConcurrency)), String(describing: (BatchGeneration.maximumConcurrency))] })
                 .font(.system(size: 11)).foregroundColor(TapSkin.chromeInkDim)
-            Text("停止后不再提交新任务。远端已提交任务仍可能继续，可在这里取回结果。")
+            AppLocalizedText("停止后不再提交新任务。远端已提交任务仍可能继续，可在这里取回结果。")
                 .font(.system(size: 11)).foregroundColor(TapSkin.chromeInkDim)
             ScrollView {
                 LazyVStack(spacing: 8) {
@@ -576,21 +576,21 @@ private struct BatchGenerationProgressView: View {
 
     private func itemActions(_ item: BatchGeneration.Item) -> some View {
         HStack(spacing: 10) {
-            Text(item.status.label).font(.system(size: 11))
+            AppLocalizedText(item.status.label).font(.system(size: 11))
                 .frame(width: 72, alignment: compact ? .leading : .trailing)
             if compact { Spacer(minLength: 0) }
             if let file = item.localFile {
-                Button("查看产物") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: file)]) }
+                Button(localized: "查看产物") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: file)]) }
                     .accessibilityIdentifier("batch-output-" + item.id.uuidString)
             } else if item.canRetry {
-                Button("重新生成") { onRetry(item.id) }
+                Button(localized: "重新生成") { onRetry(item.id) }
                     .disabled(!retryAvailable(item.id))
-                    .help("沿用本项提示词与参数，重新提交一项生成任务")
+                    .localizedHelp("沿用本项提示词与参数，重新提交一项生成任务")
                     .accessibilityIdentifier("batch-retry-" + item.id.uuidString)
             } else if item.canRecover {
-                Button("取回结果") { onRecoverItem(item.id) }
+                Button(localized: "取回结果") { onRecoverItem(item.id) }
                     .disabled(!recoveryAvailable)
-                    .help("继续查询已有任务")
+                    .localizedHelp("继续查询已有任务")
                     .accessibilityIdentifier("batch-recover-" + item.id.uuidString)
             } else if !compact {
                 Color.clear.frame(width: 72, height: 32)

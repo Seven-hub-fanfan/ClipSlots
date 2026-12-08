@@ -1,11 +1,13 @@
 import SwiftUI
 import ClipSlotsKit
+import CryptoKit
 
 /// Rendering never checks the filesystem. Unknown data stays unknown; this
 /// cache is deliberately not used to decide whether a slot can be overwritten.
 final class CanvasContentSnapshots: ObservableObject {
     struct Entry {
         let content: SlotContent
+        let posterBodyFiles: [SlotContent.SlotAttachment]
         let label: String?
         let revision: Int
         let existingPaths: Set<String>
@@ -31,6 +33,21 @@ final class CanvasContentSnapshots: ObservableObject {
     static func key(_ group: String, _ slot: Int) -> String { "\(group)#\(slot)" }
     func entry(_ node: CanvasNode) -> Entry? { entries[Self.key(node.groupId, node.slot)] }
 
+    /// A library slot can hold media as its primary body, independently of
+    /// its input attachments. Give those files a stable presentation identity.
+    private static func bodyFiles(_ content: SlotContent, key: String) -> [SlotContent.SlotAttachment] {
+        let attachmentPaths = Set(content.attachments.flatMap { [$0.path, $0.storagePath, $0.originalPath].compactMap { $0 } })
+        return SlotFileMove.files(in: content).enumerated().compactMap { index, file in
+            let paths = [file.path, file.storagePath, file.originalPath].compactMap { $0 }
+            guard attachmentPaths.isDisjoint(with: paths) else { return nil }
+            var viewFile = file
+            let bytes = Array(SHA256.hash(data: Data("slot-poster|\(key)|\(index)".utf8)).prefix(16))
+            viewFile.id = NSUUID(uuidBytes: bytes) as UUID
+            viewFile.createdAt = content.timestamp
+            return viewFile
+        }
+    }
+
     /// The batch loader already read these text slots off the main thread.
     /// Reuse them before the first card mounts; the normal refresh reconciles
     /// labels, subsequent writes and any draft owned by the document store.
@@ -39,8 +56,8 @@ final class CanvasContentSnapshots: ObservableObject {
         var changed = false
         for (slot, content) in contents {
             let key = Self.key(group, slot)
-            guard next[key] == nil, content.attachments.isEmpty else { continue }
-            next[key] = Entry(content: content, label: nil, revision: 1,
+            guard next[key] == nil, content.attachments.isEmpty, SlotFileMove.isTextBody(content) else { continue }
+            next[key] = Entry(content: content, posterBodyFiles: [], label: nil, revision: 1,
                               existingPaths: [], fileVersions: [:])
             changed = true
         }
@@ -63,21 +80,24 @@ final class CanvasContentSnapshots: ObservableObject {
         let ticket = request
         let reads = Dictionary(nodes.map { node in
             (Self.key(node.groupId, node.slot),
-             (node.groupId, node.slot, store.canvasStorage(groupId: node.groupId)))
+             (node.groupId, node.slot, node.kind, store.canvasStorage(groupId: node.groupId)))
         }, uniquingKeysWith: { first, _ in first })
         let current = store.currentSpecialSlotId, memory = store.slots, labels = store.labels
         queue.async { [weak self, weak store] in
-            var values: [String: (SlotContent, String?, Set<String>, [String: String])] = [:]
-            for (key, (group, slot, storage)) in reads {
+            typealias Read = (content: SlotContent, bodyFiles: [SlotContent.SlotAttachment],
+                label: String?, paths: Set<String>, versions: [String: String])
+            var values: [String: Read] = [:]
+            for (key, (group, slot, kind, storage)) in reads {
                 guard let content = group == current ? (memory[slot] ?? storage.getOrUnknown(slot, in: group))
                                                      : storage.getOrUnknown(slot, in: group) else { continue }
-                let paths = Set(content.attachments.flatMap { [$0.storagePath, $0.path, $0.originalPath].compactMap { $0 } }
+                let bodyFiles = kind == .slot ? Self.bodyFiles(content, key: key) : []
+                let paths = Set((content.attachments + bodyFiles).flatMap { [$0.storagePath, $0.path, $0.originalPath].compactMap { $0 } }
                     .filter { FileManager.default.fileExists(atPath: $0) })
                 let versions = Dictionary(paths.map { path in
                     let attrs = (try? FileManager.default.attributesOfItem(atPath: path)) ?? [:]
                     return (path, "\(attrs[.modificationDate] ?? "")|\(attrs[.size] ?? "")|\(attrs[.systemFileNumber] ?? "")")
                 }, uniquingKeysWith: { first, _ in first })
-                values[key] = (content, group == current ? (labels[slot] ?? storage.getLabel(slot, in: group))
+                values[key] = (content, bodyFiles, group == current ? (labels[slot] ?? storage.getLabel(slot, in: group))
                                                          : storage.getLabel(slot, in: group), paths, versions)
             }
             DispatchQueue.main.async {
@@ -95,14 +115,16 @@ final class CanvasContentSnapshots: ObservableObject {
                 var changed = false
                 for (key, value) in values {
                     let previous = next[key]
-                    if previous?.content.contentId != value.0.contentId
-                        || previous?.content.updatedAt != value.0.updatedAt || previous?.label != value.1
-                        || previous?.existingPaths != value.2 || previous?.fileVersions != value.3 {
-                        next[key] = Entry(content: value.0, label: value.1, revision: (previous?.revision ?? 0) + 1,
-                                          existingPaths: value.2, fileVersions: value.3)
+                    if previous?.content.contentId != value.content.contentId
+                        || previous?.content.updatedAt != value.content.updatedAt || previous?.label != value.label
+                        || previous?.existingPaths != value.paths || previous?.fileVersions != value.versions
+                        || previous?.posterBodyFiles.map(\.id) != value.bodyFiles.map(\.id) {
+                        next[key] = Entry(content: value.content, posterBodyFiles: value.bodyFiles, label: value.label,
+                                          revision: (previous?.revision ?? 0) + 1,
+                                          existingPaths: value.paths, fileVersions: value.versions)
                         changed = true
                     }
-                    store?.canvasTextDocuments[key]?.refreshFromStorage(value.0)
+                    store?.canvasTextDocuments[key]?.refreshFromStorage(value.content)
                 }
                 let retainedKeys = Set(reads.keys)
                 if !Set(next.keys).isSubset(of: retainedKeys) {

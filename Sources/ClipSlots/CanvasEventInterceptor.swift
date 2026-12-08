@@ -28,13 +28,26 @@ import ClipSlotsKit
 final class CanvasInputRouter: ObservableObject {
     /// (scrollDeltaX, scrollDeltaY, 是否精确滚动增量, 是否按下 Command, 光标在画布坐标系中的位置)
     var onScroll: ((CGFloat, CGFloat, Bool, Bool, CGPoint) -> Void)?
+    var galleryScrollTarget: ((CGPoint) -> String?)?
+    var galleryScrollHandlers: [String: CanvasGalleryWheelHandler] = [:]
+    private var hoveredGalleryID: String?
+    func updateGalleryHover(id: String? = nil, point: CGPoint? = nil, overCaption: Bool = false) {
+        if hoveredGalleryID != id, let previous = hoveredGalleryID {
+            galleryScrollHandlers[previous]?.hover(nil, false)
+        }
+        hoveredGalleryID = id
+        if let id { galleryScrollHandlers[id]?.hover(point, overCaption) }
+    }
     /// 中键拖动的**增量**位移（画布屏幕空间，y 向下为正）。
     var onMiddleDrag: ((CGSize) -> Void)?
     /// 中键松开。
     var onMiddleDragEnded: (() -> Void)?
     /// 键盘动作（Delete / Cmd+Z / Cmd+Shift+Z）。返回 true 表示已消费，事件不再下派。
     var onKeyAction: ((CanvasKeyBinding.Action) -> Bool)?
+    var onLibraryKey: ((NSEvent) -> Bool)?
     var blocksCanvasInput: (() -> Bool)?
+    /// A hosted project-home page owns its text input and keyboard navigation.
+    var passesBlockedKeyboard: (() -> Bool)?
     var usesHandTool: (() -> Bool)?
     var onPointer: ((NSEvent, CGPoint) -> Bool)?
     var onHover: ((CGPoint?) -> Void)?
@@ -42,6 +55,7 @@ final class CanvasInputRouter: ObservableObject {
     var onCancelPointer: (() -> Void)?
     var allowsEditorFocus: (() -> Bool)?
     var canFocusEditorAt: ((CGPoint) -> Bool)?
+    var isInsideStage: ((CGPoint) -> Bool)?
     /// 非发布属性：光标移动本身无需触发任何 SwiftUI 更新。
     var cursorPoint: CGPoint = .zero
 
@@ -76,8 +90,12 @@ final class CanvasInputRouter: ObservableObject {
     /// Figma / Freeform）更接近「手势开始归谁，结束前就一直归谁」；所以这里在画布消费首帧后锁定
     /// 本次滚动序列，直到系统发出 ended/cancelled，或一小段时间内没有后续滚轮事件。
     private var scrollLockedToCanvas = false
+    private var scrollGalleryID: String?
     private var scrollUnlockWork: DispatchWorkItem?
     private var spaceHeld = false
+    #if DEBUG
+    var regressionSpaceHeld: Bool { spaceHeld }
+    #endif
     private var spaceDragging = false
     private var resignObserver: NSObjectProtocol?
 
@@ -121,6 +139,7 @@ final class CanvasInputRouter: ObservableObject {
         monitor = nil
         scrollUnlockWork?.cancel()
         scrollLockedToCanvas = false
+        scrollGalleryID = nil
         middleDragging = false
         pointerOwned = false
         resetHand()
@@ -143,6 +162,9 @@ final class CanvasInputRouter: ObservableObject {
 
     #if DEBUG
     func routeForRegression(_ event: NSEvent) -> Bool { routeWithProbeEvidence(event) }
+    func routeScrollForRegression(_ event: NSEvent, at point: CGPoint) -> Bool {
+        scroll(event, at: point) { false }
+    }
     #endif
 
     private func routeWithProbeEvidence(_ event: NSEvent) -> Bool {
@@ -227,7 +249,7 @@ final class CanvasInputRouter: ObservableObject {
         if event.type == .mouseMoved {
             cursorPoint = local
             if !pointerOwned {
-                onHover?(anchor.bounds.contains(local) ? local : nil)
+                onHover?(anchor.bounds.contains(local) && isInsideStage?(local) != false ? local : nil)
             }
             return false
         }
@@ -242,8 +264,10 @@ final class CanvasInputRouter: ObservableObject {
             return consumed
         }
         guard window.attachedSheet == nil else { return false }
+        if event.type == .keyDown, onLibraryKey?(event) == true { return true }
         if blocksCanvasInput?() == true {
             resetHand()
+            if passesBlockedKeyboard?() == true { return false }
             if event.type == .keyDown, event.keyCode == 53 {
                 return onKeyAction?(.cancel) ?? false
             }
@@ -254,11 +278,11 @@ final class CanvasInputRouter: ObservableObject {
         switch event.type {
         case .rightMouseDown:
             cursorPoint = local
-            guard anchor.bounds.contains(local) else { return false }
+            guard anchor.bounds.contains(local), isInsideStage?(local) != false else { return false }
             return onPointer?(event, local) ?? false
         case .leftMouseDown:
             cursorPoint = local
-            if allowsEditorFocus?() != false,
+            if isInsideStage?(local) != false, allowsEditorFocus?() != false,
                canFocusEditorAt?(local) != false,
                let editor = editorUnderPointer(in: window.contentView, point: local, anchor: anchor) {
                 // SwiftUI 的浮层宿主有时先吃掉 first mouse；焦点按实际 NSTextView 几何补齐。
@@ -292,23 +316,12 @@ final class CanvasInputRouter: ObservableObject {
             NSCursor.openHand.set()
             return true
         case .scrollWheel:
-            guard anchor.bounds.contains(local) || scrollLockedToCanvas else { return false }
-            // 光标停在左侧槽位库上时，普通单次滚动应该滚那个列表而不是平移画布；
-            // 但如果这一串滚动手势已经由画布接手，就继续交给画布，避免长距离双指平移
-            // 扫过侧栏时突然中断。
-            if !scrollLockedToCanvas && pointerIsOverScrollView(event, window: window) { return false }
-            scrollLockedToCanvas = true
-            scheduleScrollUnlock(for: event)
-            onScroll?(event.scrollingDeltaX,
-                      event.scrollingDeltaY,
-                      event.hasPreciseScrollingDeltas,
-                      event.modifierFlags.contains(.command),
-                      local)
-            return true
+            return scroll(event, at: local) { pointerIsOverScrollView(event, window: window) }
 
         case .otherMouseDown:
             // buttonNumber 2 = 中键。侧键（3/4）不参与，免得误触发平移。
-            guard !pointerOwned, event.buttonNumber == 2, anchor.bounds.contains(local) else { return false }
+            guard !pointerOwned, event.buttonNumber == 2, anchor.bounds.contains(local),
+                  isInsideStage?(local) != false else { return false }
             middleDragging = true
             lastMiddlePoint = local
             return true
@@ -382,16 +395,51 @@ final class CanvasInputRouter: ObservableObject {
         return editor
     }
 
+    private func scroll(_ event: NSEvent, at point: CGPoint, overScrollView: () -> Bool) -> Bool {
+        let inside = anchorView?.bounds.contains(point) == true && isInsideStage?(point) != false
+        guard inside || scrollLockedToCanvas || scrollGalleryID != nil else { return false }
+        let zoom = event.modifierFlags.contains(.command)
+        if !scrollLockedToCanvas, !spaceHeld, !zoom {
+            // Preserve the owner when the cursor crosses the card's edge mid-gesture.
+            let id = scrollGalleryID ?? (!galleryScrollHandlers.isEmpty && inside ? galleryScrollTarget?(point) : nil)
+            if let id {
+                scrollGalleryID = id
+                galleryScrollHandlers[id]?.scroll(event)
+                scheduleScrollUnlock(for: event)
+                return true
+            }
+        }
+        // An ordinary scroll over a list belongs to AppKit unless the canvas
+        // already took the first tick.
+        if !scrollLockedToCanvas && overScrollView() { return false }
+        scrollGalleryID = nil
+        scrollLockedToCanvas = true
+        scheduleScrollUnlock(for: event)
+        onScroll?(event.scrollingDeltaX, event.scrollingDeltaY, event.hasPreciseScrollingDeltas, zoom, point)
+        return true
+    }
+
     private func scheduleScrollUnlock(for event: NSEvent) {
         scrollUnlockWork?.cancel()
         if event.phase.contains(.ended) || event.phase.contains(.cancelled)
             || event.momentumPhase.contains(.ended) || event.momentumPhase.contains(.cancelled) {
+            // The trackpad can send momentum after the touch phase has ended.
+            if scrollGalleryID != nil && event.phase.contains(.ended) {
+                armScrollUnlock()
+                return
+            }
             scrollLockedToCanvas = false
+            scrollGalleryID = nil
             scrollUnlockWork = nil
             return
         }
+        armScrollUnlock()
+    }
+
+    private func armScrollUnlock() {
         let work = DispatchWorkItem { [weak self] in
             self?.scrollLockedToCanvas = false
+            self?.scrollGalleryID = nil
             self?.scrollUnlockWork = nil
         }
         scrollUnlockWork = work

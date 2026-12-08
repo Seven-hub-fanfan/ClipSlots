@@ -46,11 +46,11 @@ struct AgentWorkspaceView: View {
                     Label(directory.sourceLabel(directory.selectedSource),
                           systemImage: directory.selectedSource.projectID == nil ? "bubble.left" : "rectangle.3.group")
                     if let reason = directory.readOnlyReason {
-                        Text("只读").foregroundColor(.orange).help(reason)
+                        AppLocalizedText("只读").foregroundColor(.orange).help(reason)
                     }
                     Spacer()
                     if let canvas, let store, directory.selectedSource.projectID != nil {
-                        Button("返回所属画布") {
+                        Button(localized: "返回所属画布") {
                             let entry = AgentConversationEntry(model.snapshot, source: directory.selectedSource,
                                                                current: true, running: model.isRunning)
                             if directory.open(entry, canvas: canvas, store: store) {
@@ -102,16 +102,12 @@ struct AgentWorkspaceView: View {
         }
         .padding(.vertical, 18)
         .frame(width: 52)
-        .background(TapSkin.tone(0xf4f4f4, 0x151515))
+        .background(WorkspaceSidebarStyle.background)
     }
 
     private func railButton(_ image: String, _ title: String, selected: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: image).font(.system(size: 17))
-                .foregroundColor(selected ? TapSkin.ink : TapSkin.secondaryInk).frame(width: 36, height: 34)
-                .background(selected ? TapSkin.ink.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 8))
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain).help(title).accessibilityLabel(title)
+        WorkspaceSidebarRow(title: title, icon: image, selected: selected, dense: true, action: action)
+            .frame(width: 36)
             .accessibilityIdentifier("agent-nav-\(title)")
     }
 
@@ -133,40 +129,36 @@ struct AgentWorkspaceView: View {
                 Spacer(minLength: 0)
                 Button { searchFocused = true } label: {
                     Image(systemName: "magnifyingglass").frame(width: 24, height: 30)
-                }.buttonStyle(.plain).help("搜索对话")
+                }.buttonStyle(.plain).localizedHelp("搜索对话")
             }
             .frame(height: 52)
 
             HStack(spacing: 0) {
-                Button { newConversation() } label: {
-                    Label("新建对话", systemImage: "square.and.pencil")
-                        .font(.system(size: 13, weight: .medium))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("新建 · " + directory.sourceLabel(directory.selectedSource))
+                WorkspaceSidebarRow(title: "新建对话", icon: "square.and.pencil",
+                                    helpText: String.localizedStringWithFormat(AppInterfaceStrings.text("新建 · %@"),
+                                                                             directory.sourceLabel(directory.selectedSource)),
+                                    action: newConversation)
                 .accessibilityIdentifier("agent-new-conversation")
                 if let canvas, let store {
                     Menu {
-                        Button("Agent 页") { directory.newConversation(source: .workspace, canvas: canvas, store: store) }
-                        Button("编辑助手") { directory.newConversation(source: .edit, canvas: canvas, store: store) }
+                        Button(localized: "Agent 页") { directory.newConversation(source: .workspace, canvas: canvas, store: store) }
+                        Button(localized: "编辑助手") { directory.newConversation(source: .edit, canvas: canvas, store: store) }
                         ForEach(canvas.projects) { project in
-                            Button("画布 · " + project.name) {
+                            Button(localized: "画布 · " + project.name) {
                                 directory.newConversation(source: .project(project.id), canvas: canvas, store: store)
                             }
                         }
                     } label: { Image(systemName: "chevron.down").frame(width: 28, height: 32) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .help("选择新会话的来源")
+                    .localizedHelp("选择新会话的来源")
                 }
             }
 
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass").foregroundColor(TapSkin.faintInk)
-                TextField("搜索对话", text: $search).textFieldStyle(.plain)
+                TextField(localized: "搜索对话", text: $search).textFieldStyle(.plain)
                     .focused($searchFocused)
-                    .accessibilityLabel("搜索对话")
+                    .localizedAccessibilityLabel("搜索对话")
                     .accessibilityIdentifier("agent-history-search")
             }
             .font(.system(size: 12))
@@ -174,48 +166,38 @@ struct AgentWorkspaceView: View {
             .background(TapSkin.tone(0xeceef1, 0x202020), in: RoundedRectangle(cornerRadius: 8))
 
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 5) {
-                    Text("当前对话").font(.system(size: 10, weight: .medium))
+                LazyVStack(alignment: .leading, spacing: WorkspaceSidebarStyle.rowGap) {
+                    AppLocalizedText("当前对话").font(.system(size: 10, weight: .medium))
                         .foregroundColor(TapSkin.faintInk).padding(.vertical, 7)
-                    HStack(spacing: 8) {
-                        Image(systemName: model.isRunning ? "ellipsis.bubble" : "bubble.left")
-                        Text(model.currentConversationTitle).lineLimit(2)
-                        Spacer(minLength: 0)
+                    WorkspaceSidebarRow(title: model.currentConversationTitle,
+                                        icon: model.isRunning ? "ellipsis.bubble" : "bubble.left",
+                                        selected: true, titleIsLiteral: true) {
+                        searchFocused = false
                     }
-                    .font(.system(size: 12, weight: .medium))
-                    .padding(10)
-                    .background(TapSkin.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
-                    .foregroundColor(TapSkin.ink)
-                    Text("最近会话").font(.system(size: 10, weight: .medium))
+                    .accessibilityIdentifier("agent-current-conversation")
+                    AppLocalizedText("最近会话").font(.system(size: 10, weight: .medium))
                         .foregroundColor(TapSkin.faintInk).padding(.top, 16).padding(.bottom, 7)
                     ForEach(history) { conversation in
-                        Button {
+                        let title = conversation.title.isEmpty
+                            ? AppInterfaceStrings.text("未发送草稿") : conversation.title
+                        let status = conversation.isRunning ? AppInterfaceStrings.text("· 生成中")
+                            : conversation.isCurrent ? AppInterfaceStrings.text("· 当前") : ""
+                        let date = conversation.updatedAt.formatted(date: .abbreviated, time: .omitted)
+                        let detail = [date, directory.sourceLabel(conversation.source), status]
+                            .filter { !$0.isEmpty }.joined(separator: "  ")
+                        WorkspaceSidebarRow(title: title, icon: conversation.isRunning ? "ellipsis.bubble" : "bubble.left",
+                                            detail: detail, titleIsLiteral: true, helpText: "\(title)\n\(detail)") {
                             if let canvas, let store {
                                 directory.open(conversation, canvas: canvas, store: store)
                             } else {
                                 model.openConversation(id: conversation.id)
                                 directory.rebuild()
                             }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(conversation.title.isEmpty ? "未发送草稿" : conversation.title)
-                                    .font(.system(size: 12)).lineLimit(2)
-                                Text(conversation.updatedAt, style: .date)
-                                    .font(.system(size: 10)).foregroundColor(TapSkin.faintInk)
-                                HStack(spacing: 4) {
-                                    Text(directory.sourceLabel(conversation.source))
-                                    if conversation.isRunning { Text("· 生成中") }
-                                    else if conversation.isCurrent { Text("· 当前") }
-                                }
-                                .font(.system(size: 10)).foregroundColor(TapSkin.secondaryInk).lineLimit(1)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }
                             .accessibilityIdentifier("agent-conversation-\(conversation.id.uuidString)")
                     }
                     if history.isEmpty {
-                        Text(search.isEmpty ? "新的想法，从一次对话开始。" : "没有匹配的会话")
+                        AppLocalizedText(content: { language in search.isEmpty ? AppInterfaceStrings.text("新的想法，从一次对话开始。", language: language) : AppInterfaceStrings.text("没有匹配的会话", language: language) })
                             .font(.system(size: 11)).foregroundColor(TapSkin.faintInk)
                             .padding(.horizontal, 10).padding(.vertical, 16)
                     }
@@ -223,20 +205,13 @@ struct AgentWorkspaceView: View {
             }
             Spacer(minLength: 0)
             Divider().opacity(0.4)
-            HStack {
-                Button { showConfig = true } label: {
-                    Label("连接与设置", systemImage: "circle.inset.filled")
-                        .font(.system(size: 11))
-                }.buttonStyle(.plain)
-                Spacer()
-            }
-            .foregroundColor(TapSkin.secondaryInk)
+            WorkspaceSidebarRow(title: "连接与设置", icon: "circle.inset.filled") { showConfig = true }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
         .frame(width: 238)
         .frame(maxHeight: .infinity)
-        .background(TapSkin.tone(0xfafafa, 0x191919))
+        .background(WorkspaceSidebarStyle.background)
         .foregroundColor(TapSkin.ink)
     }
 

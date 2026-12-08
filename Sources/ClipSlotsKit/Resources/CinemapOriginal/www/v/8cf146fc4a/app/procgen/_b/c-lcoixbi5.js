@@ -1,0 +1,1 @@
+import{i as a}from"./c-mygzxq6a.js";import{C as s,F as r,G as x,b as _,c as o}from"./c-mygzxq6a.js";import"./c-gu6yfben.js";a();export{s as COLOR,r as FOOT_Y,x as GROUNDS,_ as buildArena,o as cutGate};

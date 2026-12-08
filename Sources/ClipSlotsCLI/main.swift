@@ -2,6 +2,17 @@ import Foundation
 import AppKit
 import ClipSlotsKit
 
+// Preview workers do not initialize or alter any slot or configuration store.
+if CommandLine.arguments.dropFirst().first == "--cinemap-preview-encode" {
+    do {
+        try CinemapPreviewEncoder.run(arguments: Array(CommandLine.arguments.dropFirst(2)))
+        exit(0)
+    } catch {
+        FileHandle.standardError.write(Data("Preview encoding failed: \(error.localizedDescription)\n".utf8))
+        exit(1)
+    }
+}
+
 // Handle stdio before initializing the GUI-compatible data stores.
 if CommandLine.arguments.dropFirst().first == "--mcp" {
     do {
@@ -19,13 +30,13 @@ if CommandLine.arguments.dropFirst().first == "--mcp" {
                 }
                 exit(0)
             } catch {
-                FileHandle.standardError.write(Data("ClipSlots 项目只读 MCP 启动失败：\(error.localizedDescription)\n".utf8))
+                FileHandle.standardError.write(Data("ClipFlow 项目只读 MCP 启动失败：\(error.localizedDescription)\n".utf8))
                 exit(1)
             }
         }
         dispatchMain()
     } catch {
-        FileHandle.standardError.write(Data("用法：clipslots --mcp --project-id ID --canvas-id ID [--snapshot-id UUID] [--session-id UUID]\n".utf8))
+        FileHandle.standardError.write(Data("用法：clipflow --mcp --project-id ID --canvas-id ID [--snapshot-id UUID] [--session-id UUID]\n".utf8))
         exit(2)
     }
 }
@@ -83,7 +94,7 @@ let CLI_VERSION: String = {
        !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         return v
     }
-    return "2.17.108"
+    return "2.17.261"
 }()
 let DEFAULT_GROUP = "default"
 let DEFAULT_PAGE = "default_page"
@@ -183,7 +194,7 @@ func codeForSpecialSlotError(_ e: SpecialSlotError) -> String {
     case .cannotDeleteLastSpecialSlot: return "CANNOT_DELETE_LAST_GROUP"
     case .invalidSpecialSlotName: return "INVALID_INPUT_FORMAT"
     case .indexCorrupted: return "INDEX_CORRUPTED"
-    case .invalidGroupId: return "INVALID_INPUT_FORMAT"
+    case .invalidGroupId, .invalidGroupParent: return "INVALID_INPUT_FORMAT"
     }
 }
 func codeForPageError(_ e: PageError) -> String {
@@ -387,7 +398,7 @@ func resolveGroup(_ args: ParsedArgs, inPage pageId: String? = nil) -> String {
             // A2 guardrail: named group is not on the requested page → refuse.
             fail("group '\(name)' not found in page '\(label)'", code: "GROUP_NOT_FOUND")
         }
-        fail("no group found with name '\(name)' (run 'clipslots groups' to list names)", code: "GROUP_NOT_FOUND")
+        fail("no group found with name '\(name)' (run 'clipflow groups' to list names)", code: "GROUP_NOT_FOUND")
     }
 
     if let explicit = args.flag("group") {
@@ -498,7 +509,7 @@ func describeWriteError(_ error: Error, context: String) -> String {
         // 642 = NSFileWriteVolumeReadOnlyError.
         switch ns.code {
         case 513:
-            return "filesystem permission error while \(context): the ClipSlots data "
+            return "filesystem permission error while \(context): the ClipFlow data "
                 + "directory (\(ClipSlotsPaths.dataRoot.path)) is not writable by this user. "
                 + "This is NOT a lock conflict. Check directory ownership/permissions."
         case 640:
@@ -556,7 +567,7 @@ func writeErrorCodeAndMessage(_ error: Error, context: String) -> (code: String,
 func writeFailureDiagnostic(context: String) -> String {
     let dir = ClipSlotsPaths.dataRoot.path
     if !FileManager.default.isWritableFile(atPath: dir) {
-        return "failed \(context): the ClipSlots data directory (\(dir)) is not "
+        return "failed \(context): the ClipFlow data directory (\(dir)) is not "
             + "writable. This is a filesystem permission issue, not a lock conflict."
     }
     return "failed \(context) (data directory is writable; the write was rejected "
@@ -662,7 +673,7 @@ func validateFlags(_ args: ParsedArgs) {
         let hint = allowed.isEmpty
             ? "command '\(args.command)' takes no flags"
             : "allowed flags: \(allowed.sorted().map { "--\($0)" }.joined(separator: ", "))"
-        fail("unknown flag: --\(key) for command '\(args.command)' (\(hint); run 'clipslots \(args.command) --help')", code: "INVALID_ARGUMENT_COMBINATION")
+        fail("unknown flag: --\(key) for command '\(args.command)' (\(hint); run 'clipflow \(args.command) --help')", code: "INVALID_ARGUMENT_COMBINATION")
     }
 }
 
@@ -721,11 +732,11 @@ func cmdHelp() -> Never {
 func cmdCommandHelp(_ name: String) -> Never {
     guard let entry = COMMANDS.first(where: { ($0["name"] as? String) == name }) else {
         // P2-7 (v2.10.8): carry a stable error_code like every other failure.
-        fail("unknown command: \(name) (run 'clipslots help')", code: "UNKNOWN_COMMAND")
+        fail("unknown command: \(name) (run 'clipflow help')", code: "UNKNOWN_COMMAND")
     }
     let flags = (entry["flags"] as? [String]) ?? []
     // Build a compact usage line from the flag descriptions.
-    let usage = "clipslots \(name)" + (flags.isEmpty ? "" : " " + flags.joined(separator: " "))
+    let usage = "clipflow \(name)" + (flags.isEmpty ? "" : " " + flags.joined(separator: " "))
     success([
         "command": name,
         "description": entry["description"] ?? NSNull(),
@@ -1119,7 +1130,7 @@ func cmdWriteBatch(_ args: ParsedArgs) -> Never {
     }
     guard !data.isEmpty else {
         fail("--batch expects a JSON array on stdin, got empty input "
-            + "(e.g. echo '[{\"slot\":1,\"text\":\"a\"}]' | clipslots write --batch)", code: "INVALID_INPUT_FORMAT")
+            + "(e.g. echo '[{\"slot\":1,\"text\":\"a\"}]' | clipflow write --batch)", code: "INVALID_INPUT_FORMAT")
     }
     let json: Any
     do {
@@ -1979,7 +1990,7 @@ func cmdSetThumbnailBatch(_ args: ParsedArgs) -> Never {
     }
     guard !data.isEmpty else {
         fail("--batch expects a JSON array on stdin, got empty input "
-            + "(e.g. echo '[{\"slot\":1,\"image\":\"~/a.png\"}]' | clipslots set-thumbnail --batch)", code: "INVALID_INPUT_FORMAT")
+            + "(e.g. echo '[{\"slot\":1,\"image\":\"~/a.png\"}]' | clipflow set-thumbnail --batch)", code: "INVALID_INPUT_FORMAT")
     }
     let json: Any
     do {
@@ -2399,5 +2410,5 @@ case "set-thumbnail":
 case "clear-thumbnail":
     cmdClearThumbnail(parsed)
 default:
-    fail("unknown command: \(parsed.command) (run 'clipslots help')", code: "UNKNOWN_COMMAND")
+    fail("unknown command: \(parsed.command) (run 'clipflow help')", code: "UNKNOWN_COMMAND")
 }

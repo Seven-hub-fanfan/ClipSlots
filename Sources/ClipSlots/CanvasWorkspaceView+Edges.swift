@@ -35,19 +35,19 @@ extension CanvasWorkspaceView {
             HStack(spacing: 10) {
                 Menu {
                     ForEach(roleOptions(for: edge), id: \.self) { role in
-                        Button(role.displayName) { canvas.setEdgeRole(edgeId: id, role: role) }
+                        Button(localized: role.displayName) { canvas.setEdgeRole(edgeId: id, role: role) }
                     }
                     Divider()
-                    Toggle("流光动画", isOn: Binding(get: { edge.animated }, set: {
+                    Toggle(localized: "流光动画", isOn: Binding(get: { edge.animated }, set: {
                         canvas.setEdgeAnimated(edgeId: id, animated: $0)
                     }))
                 } label: {
-                    Label(edge.role.displayName, systemImage: edge.role.symbolName).font(.system(size: 11))
+                    Label(localized: edge.role.displayName, systemImage: edge.role.symbolName).font(.system(size: 11))
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 Rectangle().fill(TapSkin.border).frame(width: 1, height: 16)
                 Button { disconnectEdge(id) } label: {
                     Image(systemName: "scissors").frame(width: 26, height: 26)
-                }.buttonStyle(.plain).help("断开连接 · 可撤销")
+                }.buttonStyle(.plain).localizedHelp("断开连接 · 可撤销")
                     .canvasControlRegion("edge-disconnect")
             }
             .padding(.horizontal, 11).frame(height: 36)
@@ -161,6 +161,10 @@ extension CanvasWorkspaceView {
             return (ranks[id] ?? -1) > (ranks[body.0] ?? -1)
         }
         return Set(nodes.compactMap { node in
+            let textLanding = !output && linkDrag.map {
+                !$0.fromInput && isTextMediaDrag(from: $0.fromNodeId, toward: node, reverse: false)
+            } == true
+            guard output ? node.hasCanvasOutputPort : (node.hasCanvasInputPort || textLanding) else { return nil }
             guard let rect = frames[node.id] else { return nil }
             let home = CGPoint(x: (output ? rect.maxX : rect.minX) + (output ? 37 : -37) * scale, y: rect.midY)
             let offset = motions.motion(nodeID: node.id, output: output).presentationOffset(output: output)
@@ -268,6 +272,7 @@ extension CanvasWorkspaceView {
 
     var outputPortPoint: CGPoint? {
         guard let node = interactionNode, editingNodeId == nil, composingNodeId == nil,
+              node.hasCanvasOutputPort,
               addMenu == nil, draggingNodeId == nil, inputFilesNodeId == nil,
               canvas.connectionPolicy.canConnect(nodeID: node.id) else { return nil }
         // A down/up sequence owns the handle even as hover, pan, and target
@@ -325,8 +330,7 @@ extension CanvasWorkspaceView {
     /// 两种时机画：
     /// - **静态**：只给当前交互节点画一枚（与出口把手成对出现）。给所有节点都画会让画布变成一片
     ///   小圆点 —— 这正是 `outputPortOverlay` 当初拒绝全量绘制的理由。
-    /// - **拖线中**：给所有**合法落点**都画。这一刻用户要的恰恰是"我能往哪儿落"，一片小圆点在此
-    ///   不是噪声而是答案；非法目标（重复 / 成环 / 自己）不画，于是"没圆点的卡就是连不上的卡"。
+    /// - **拖线中**：只露出指针附近合法节点的端口。端口反馈独立于跟随指针的临时线。
     @ViewBuilder
     var inputPortOverlay: some View {
         let frames = nodeScreenFrames, scale = zoom
@@ -341,7 +345,10 @@ extension CanvasWorkspaceView {
                                zoom: zoom)
                     .zIndex(20)
             }
-            let shownIDs = shown.union(hovered.map { [$0] } ?? [])
+            let mediaDrop = drag.targetNodeId.flatMap { canvas.node(id: $0) }.flatMap {
+                isTextMediaDrag(from: drag.fromNodeId, toward: $0, reverse: drag.fromInput) ? $0.id : nil
+            }
+            let shownIDs = shown.union(hovered.map { [$0] } ?? []).union(mediaDrop.map { [$0] } ?? [])
             let nodes = linkCandidates(from: drag.fromNodeId, reverse: drag.fromInput).filter { shownIDs.contains($0.id) }
             let exposed = exposedPortIDs(nodes: nodes, output: drag.fromInput)
             ForEach(nodes, id: \.id) { node in
@@ -351,7 +358,7 @@ extension CanvasWorkspaceView {
                 if exposed.contains(node.id) {
                     CanvasNodePort(nodeID: node.id, output: drag.fromInput,
                                    home: home,
-                                   frozenPoint: nil, active: drag.targetNodeId == node.id,
+                                   frozenPoint: nil, active: false,
                                    connected: (drag.fromInput ? outgoing : incoming).contains(node.id),
                                    motions: portMotions, visible: hovered == node.id || shown.contains(node.id),
                                    zoom: scale)
@@ -424,15 +431,20 @@ extension CanvasWorkspaceView {
     /// 倒序遍历取**最上面**那个：`ForEach` 的绘制顺序是数组顺序，后面的画在上面，所以命中判定
     /// 也必须反着来，否则"点上面那张卡，连到了被它压住的那张"。
     func linkTarget(at screenPoint: CGPoint, from sourceId: String, reverse: Bool = false) -> String? {
-        guard canvasContentViewport.contains(screenPoint),
-              !canvasOverlayContains(screenPoint) else { return nil }
+        guard canvasContentViewport.contains(screenPoint) else { return nil }
         let frames = nodeScreenFrames
         let paintOrder = nodesInPaintOrder
         let scale = zoom, motions = portMotions
         let coveringBody = paintOrder.last { frames[$0.id]?.contains(screenPoint) == true }
+        let ignoredControls = textMediaLandingControls(from: sourceId, toward: coveringBody, reverse: reverse)
+        guard isCanvasSurface(at: screenPoint, excludingControlIDs: ignoredControls) else { return nil }
+        let candidates = linkCandidateCache.candidates(canvas: canvas, source: sourceId, reverse: reverse)
+        // Text can acquire a media input from its body as well as its port.
+        if let body = coveringBody, candidates.contains(body.id),
+           isTextMediaDrag(from: sourceId, toward: body, reverse: reverse) { return body.id }
         let ranks = Dictionary(uniqueKeysWithValues: paintOrder.enumerated().map { ($0.element.id, $0.offset) })
         let nearest = paintOrder.reversed().compactMap { node -> (CanvasNode, CGFloat)? in
-            guard let rect = frames[node.id] else { return nil }
+            guard candidates.contains(node.id), let rect = frames[node.id] else { return nil }
             let port = CanvasEdgeGeometry.connectionAnchor(of: rect, output: reverse, zoom: scale)
             if let body = coveringBody, body.id != node.id,
                (ranks[body.id] ?? 0) > (ranks[node.id] ?? 0) { return nil }
@@ -443,16 +455,32 @@ extension CanvasWorkspaceView {
             let offset = motion.presentationOffset(output: reverse)
             let glyph = CGPoint(x: (reverse ? rect.maxX : rect.minX) + (reverse ? 37 : -37) * scale + offset.x,
                                 y: rect.midY + offset.y)
-            if motion.opacity() > 0.01,
-               hypot(screenPoint.x - glyph.x, screenPoint.y - glyph.y) <= TapSkin.portDiameter * scale / 2 {
+            let textMedia = isTextMediaDrag(from: sourceId, toward: node, reverse: reverse)
+            let glyphDistance = hypot(screenPoint.x - glyph.x, screenPoint.y - glyph.y)
+            if (motion.opacity() > 0.01 || textMedia),
+               glyphDistance <= max(textMedia ? 10 : 0, TapSkin.portDiameter * scale / 2) {
                 return (node, -1)
             }
-            return distance <= CanvasReplicaGeometry.connectionRadius * scale ? (node, distance) : nil
+            let reach = max(textMedia ? 14 : 0, CanvasReplicaGeometry.connectionRadius * scale)
+            return distance <= reach ? (node, distance) : nil
         }.min { $0.1 < $1.1 }?.0
-        guard let node = nearest, node.id != sourceId,
-              linkCandidateCache.candidates(canvas: canvas, source: sourceId, reverse: reverse).contains(node.id)
+        guard let node = nearest, node.id != sourceId, candidates.contains(node.id)
         else { return nil }
         return node.id
+    }
+
+    func isTextMediaDrag(from anchor: String, toward body: CanvasNode, reverse: Bool) -> Bool {
+        guard let origin = canvas.node(id: anchor) else { return false }
+        return reverse ? CanvasEdgeGraph.acceptsTextPrompt(from: body, to: origin)
+                       : CanvasEdgeGraph.acceptsTextPrompt(from: origin, to: body)
+    }
+
+    func textMediaLandingControls(from anchor: String, toward body: CanvasNode?, reverse: Bool) -> Set<String> {
+        guard !reverse, let body, isTextMediaDrag(from: anchor, toward: body, reverse: false) else { return [] }
+        // An owned drag may land on the media card's own controls. Outside a
+        // drag, upload, seek and playback still own their original click areas.
+        let id = body.id
+        return ["source-upload-\(id)", "tool-audio-seek-\(id)", "tool-audio-play-\(id)", "tool-editor-\(id)"]
     }
 
     /// 松手：落在节点上就连线，落在空白就弹 ADD NODE（新节点建好后自动连上）。
@@ -462,7 +490,9 @@ extension CanvasWorkspaceView {
     /// 只需要把落点喂给同一个入口。
     func finishLinkDrag(from node: CanvasNode, at screenPoint: CGPoint, target: String?, reverse: Bool = false) {
         guard canvas.connectionPolicy.canConnect(nodeID: node.id) else { return }
-        guard isCanvasSurface(at: screenPoint) else { return }
+        let body = nodeBody(at: screenPoint)
+        guard isCanvasSurface(at: screenPoint, excludingControlIDs:
+            textMediaLandingControls(from: node.id, toward: body, reverse: reverse)) else { return }
         if let target {
             if let rejection = canvas.connect(from: reverse ? target : node.id, to: reverse ? node.id : target) {
                 store.transientUI.showToast(rejection.message)
@@ -472,9 +502,17 @@ extension CanvasWorkspaceView {
             return
         }
         // Body fallback happens only on release, after Handle snapping failed.
-        if let body = nodeBody(at: screenPoint), body.id != node.id {
+        if let body, body.id != node.id {
             let source = reverse ? body.id : node.id
             let destination = reverse ? node.id : body.id
+            if isTextMediaDrag(from: node.id, toward: body, reverse: reverse) {
+                if let rejection = canvas.connect(from: source, to: destination) {
+                    store.transientUI.showToast(rejection.message)
+                } else {
+                    store.transientUI.showToast("已连接")
+                }
+                return
+            }
             if linkConnectionRejection(from: source, to: destination) == nil {
                 _ = canvas.connect(from: source, to: destination)
                 return
@@ -485,37 +523,18 @@ extension CanvasWorkspaceView {
                     childNodeId: reverse ? node.id : nil)
     }
 
+    /// Use the same fixed anchor as the committed edge once a target is acquired.
+    /// Acquiring a target changes the geometry, not the stroke or card effects.
+    func linkDragPreviewEndpoint(_ drag: LinkDrag) -> CGPoint {
+        guard let target = drag.targetNodeId.flatMap({ canvas.node(id: $0) }) else { return drag.cursor }
+        return CanvasEdgeGeometry.connectionAnchor(of: screenFrame(of: target), output: drag.fromInput, zoom: zoom)
+    }
+
     @ViewBuilder
     var linkDragOverlay: some View {
         if let drag = linkDrag {
-            if let target = drag.targetNodeId.flatMap({ canvas.node(id: $0) }) {
-                CanvasLinkDragPreview(
-                    start: drag.start,
-                    cursor: CanvasEdgeGeometry.connectionAnchor(of: screenFrame(of: target), output: drag.fromInput, zoom: zoom),
-                    hasTarget: true, zoom: zoom, fromInput: drag.fromInput)
-                    .transaction { $0.animation = nil }.zIndex(0)
-            } else {
-                CanvasLinkDragPreview(start: drag.start,
-                                      cursor: drag.cursor, hasTarget: false, zoom: zoom, fromInput: drag.fromInput)
-                    .transaction { $0.animation = nil }.zIndex(0)
-            }
-        } else if let request = addMenu {
-            // TapNow's command node owns a temporary edge until a choice is
-            // made. Keep that edge in view state, outside the persisted graph.
-            let destination = CanvasGeometry.screenPoint(canvas: request.canvasPoint,
-                                                         pan: effectivePan, zoom: zoom)
-            CanvasPendingLinkPreview(starts: request.allParentIds.compactMap { id in
-                canvas.node(id: id).map { CanvasEdgeGeometry.connectionAnchor(of: screenFrame(of: $0), output: true, zoom: zoom) }
-            }, destination: destination, zoom: zoom)
-                .allowsHitTesting(false)
+            CanvasLinkDragPreview(start: drag.start, cursor: linkDragPreviewEndpoint(drag), zoom: zoom, fromInput: drag.fromInput)
                 .transaction { $0.animation = nil }
-                .zIndex(0)
-            if let child = request.childNodeId, let node = canvas.node(id: child) {
-                CanvasLinkDragPreview(start: destination,
-                                      cursor: CanvasEdgeGeometry.connectionAnchor(of: screenFrame(of: node), output: false, zoom: zoom),
-                                      hasTarget: false, zoom: zoom)
-                    .allowsHitTesting(false).zIndex(0)
-            }
         }
     }
 

@@ -12,11 +12,17 @@ enum PackConflictResolution {
 
 /// 导入结果统计。
 struct PackImportResult {
+    struct Location {
+        let groupId: String
+        let slot: Int
+        let contentID: String
+    }
     var importedPages: Int = 0
     var importedGroups: Int = 0
     var importedSlots: Int = 0
     var skippedGroups: Int = 0
     var errors: [String] = []
+    var locations: [Location] = []
 }
 
 enum PackImportError: Error, LocalizedError {
@@ -48,9 +54,6 @@ enum PackImportError: Error, LocalizedError {
 struct PackImporter {
     private let storage = SpecialSlotStorage.shared
     private let maxChildSlots: Int
-
-    // D-1 (v2.10.31) / P0-2 (v2.10.50): 附件字节一律流式 copyItem 落盘为路径引用，绝不整块读进内存
-    // （从根本上规避大文件/大批量导入 OOM）。原「<20MB 内联、>20MB 流式」的分界阈值已随全量流式化移除。
 
     // PACK-2 (v2.10.32): JSON 元数据（manifest.json / group.json / slot.json）读取上限（10MB）。
     // D-1 只给「附件字节」加了流式阈值，元数据仍无差别 Data(contentsOf:)。恶意包可放一个高压缩比的
@@ -93,7 +96,13 @@ struct PackImporter {
     ) throws -> PackImportResult {
         let fm = FileManager.default
         let tmp = fm.temporaryDirectory.appendingPathComponent("clipslotspack_in_\(UUID().uuidString)", isDirectory: true)
-        defer { try? fm.removeItem(at: tmp) }
+        // Extracted files are inputs only. SlotStorage adopts their bytes into
+        // its atomic slot directory before publishing attachment metadata.
+        defer {
+            do { try fm.removeItem(at: tmp) }
+            catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError {}
+            catch { NSLog("[ClipSlots] PackImporter temporary directory cleanup failed: \(ApplicationDiagnostics.error(error))") }
+        }
 
         try unzip(packURL, to: tmp)
         let manifest = try loadManifest(in: tmp)
@@ -124,9 +133,6 @@ struct PackImporter {
         // 完全不依赖空闲磁盘空间，磁盘满也能可靠还原。导入整体成功后再删除这些备份目录。
         var overwrittenBackups: [GroupDirBackup] = []
 
-        // P1-2 (v2.10.35): 登记本次导入流式落盘到 imported_attachments/ 的大附件路径，供 catch 回滚清理，
-        // 避免导入失败后这些独立于组目录的大文件成为无主孤儿永久残留。
-        var importedAttachmentPaths: [URL] = []
         var appearances: [(id: String, icon: String, colorHex: String?)] = []
 
         do {
@@ -212,7 +218,9 @@ struct PackImporter {
                     createdGroupIds.append(newId) // PK-3 (v2.10.15): 追踪新建组以便回滚
                 }
 
-                let slotCount = try writeSlots(from: slotsRoot, declaredSlots: packGroup.slots, into: targetGroupId, importedAttachmentPaths: &importedAttachmentPaths)
+                let writtenSlots = try writeSlots(from: slotsRoot, declaredSlots: packGroup.slots, into: targetGroupId)
+                let slotCount = writtenSlots.count
+                result.locations += writtenSlots
                 appearances.append((targetGroupId, packGroup.icon, packGroup.colorHex))
                 result.importedGroups += 1
                 result.importedSlots += slotCount
@@ -223,11 +231,6 @@ struct PackImporter {
         }
         if !appearances.isEmpty { try storage.updateGroupAppearances(appearances) }
         } catch {
-            // P1-2 (v2.10.35): 先清理本次导入已流式落盘的大附件（imported_attachments/ 下），它们独立于组
-            // 目录，rename/删组回滚都不会触及，不清理即成无主孤儿永久残留。放在回滚最前面，确保无论后续
-            // 组/页回滚成败都先释放这些大文件占用的磁盘空间。
-            for url in importedAttachmentPaths { try? fm.removeItem(at: url) }
-
             // PK-3 (v2.10.15): 回滚本次导入新建的内容（软删除到 .trash）——先删组再删页
             // （删页会连带清理其下所有组），随后原样抛出，保证「导入失败」即无残留脏数据。
             for gid in createdGroupIds { try? storage.deleteSpecialSlot(id: gid) }
@@ -337,7 +340,7 @@ struct PackImporter {
 
     // MARK: - 写入单组的槽位
 
-    private func writeSlots(from slotsRoot: URL, declaredSlots: [Int], into groupId: String, importedAttachmentPaths: inout [URL]) throws -> Int {
+    private func writeSlots(from slotsRoot: URL, declaredSlots: [Int], into groupId: String) throws -> [PackImportResult.Location] {
         let fm = FileManager.default
         // 优先用 group.json 声明的槽位序号；缺失时回退到扫描目录。
         var slotNumbers = declaredSlots
@@ -346,7 +349,7 @@ struct PackImporter {
             slotNumbers = dirs.compactMap { Int($0.lastPathComponent) }.sorted()
         }
 
-        var written = 0
+        var written: [PackImportResult.Location] = []
         for slot in slotNumbers {
             guard slot >= 1, slot <= maxChildSlots else {
                 throw PackImportError.manifestCorrupt("槽位 \(slot) 超出当前配置上限 \(maxChildSlots)")
@@ -356,75 +359,27 @@ struct PackImporter {
 
             let attachmentsDir = slotDir.appendingPathComponent("attachments", isDirectory: true)
             var restored: [SlotContent.SlotAttachment] = []
+            var attachmentSources: [UUID: URL] = [:]
             for att in packSlot.attachments {
                 let type = SlotContent.AttachmentType(rawValue: att.type) ?? .file
-                let attId = UUID()  // 槽位 UUID 始终新生成；也用作持久落盘的文件名前缀
-                // P0-2 (v2.10.50): 附件字节全部流式落盘为路径引用，不再内联；data 恒为 nil，仅为兼容
-                // SlotAttachment 构造与「仅本地引用」（att.file == nil）态而保留。
-                let data: Data? = nil
-                var persistentPath: String? = nil
+                let attId = UUID()
                 if let file = att.file {
-                    // P1-2 (v2.10.18): 附件路径做 safeChildURL 校验，防止 Zip Slip 路径穿越读取包外文件。
-                    if let safeURL = safeChildURL(in: attachmentsDir, component: file, isDirectory: false) {
-                        // PACK-1 (v2.10.32): safeChildURL 用 standardizedFileURL，不解析符号链接；
-                        // 而 /usr/bin/unzip 会原样恢复 symlink 条目。恶意包可放一个「名字正常、target
-                        // 指向 ../../../etc/passwd」的符号链接附件——名字级 Zip Slip 校验全过，随后
-                        // Data(contentsOf:)/copyItem 会跟随 symlink 读到解压目录外的任意本地文件当作
-                        // 附件字节吸入用户数据，再分享即信息外泄。这里在读取前用 lstat 语义（不跟随链接）
-                        // 判断是否符号链接，遇到即整体跳过并记录可读报错，绝不读取其目标。
-                        let isSymlink = (try? safeURL.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) ?? false
-                        if isSymlink {
-                            throw PackImportError.manifestCorrupt("附件为符号链接：\(att.name)")
-                        } else if !resolvedURLStaysWithin(safeURL, root: attachmentsDir) {
-                            // P0-1 (v2.10.34): PACK-1 的 `.isSymbolicLinkKey` 只判断路径「末段(leaf)」是否
-                            // 软链，safeChildURL 又只用 standardizedFileURL 解析 `..`/`.`——两者都不检查
-                            // 「中间目录组件」是否为软链。恶意包可放一个指向系统目录的软链【目录】条目
-                            // （如 attachments/sub -> /etc），再令 file="sub/passwd"：名字级 Zip Slip 校验
-                            // 与 leaf 软链判定全过，随后 Data(contentsOf:)/copyItem 跟随中间软链读到解压
-                            // 目录外的 /etc/passwd 当作附件字节吸入用户数据（分享即外泄）。这里在真正读取
-                            // 前用 resolvingSymlinksInPath() 把【每一级组件】的软链全解析出真实路径，再重做
-                            // 一次「仍在 attachmentsDir 之内」的前缀校验；越界即整条附件跳过、绝不读其目标。
-                            throw PackImportError.manifestCorrupt("附件路径越界：\(att.name)")
-                        } else {
-                        // P0-2 (v2.10.50): 附件字节【全部】流式化。D-1（v2.10.31）只给 >20MB 的大文件走
-                        // copyItem 流式落盘，<20MB 仍用 `Data(contentsOf:)` 整块读入内存再内联进
-                        // attachments.json——批量导入大量中等附件（几 MB × 上百个）时进程内存峰值仍可观，
-                        // 且这块字节要等 JSONEncoder 把 attachments.json 编码落盘后才释放。这里统一为：
-                        // 无论大小，所有附件都用 FileManager.copyItem（内核级流式拷贝、不进进程内存）落盘为
-                        // 「路径引用」（data=nil, path=持久文件），彻底消除附件字节的 Data 中转与内联。
-                        // ⚠️ 安全红线全部保留：上方 Zip Slip 名字校验、leaf 软链判定（PACK-1）、中间目录软链
-                        // 越界校验（P0-1 v2.10.34）三重校验都在真正读取【之前】，safeURL 已通过校验才走到这里；
-                        // 本改动只替换「搬运方式」（Data→copyItem），不触碰任一校验点。落盘路径同样登记
-                        // importedAttachmentPaths，导入失败时 catch 回滚一并清理，绝不残留孤儿附件。
-                        if let dest = copyLargeAttachmentToStore(from: safeURL, attachmentId: attId) {
-                            persistentPath = dest.path
-                            // P1-2 (v2.10.35): 登记本次流式落盘的附件路径。这些文件写在独立于组目录的
-                            // imported_attachments/ 下，若随后某页/组创建失败触发 catch 回滚，原本只删组目录
-                            // （rename 回滚）不会触及它们，遂成无主孤儿（可反复失败累积、可能含分享包中的
-                            // 敏感文件）。这里记录路径清单，catch 回滚时一并清理。
-                            importedAttachmentPaths.append(dest)
-                        } else {
-                            // 拷贝失败：记录可读报错，保留附件元信息（无字节），绝不静默把整块读进内存。
-                            throw PackImportError.writeFailed("附件写入失败：\(att.name)")
-                        }
-                        }
-                    } else {
-                        throw PackImportError.manifestCorrupt("附件路径无效：\(att.name)")
+                    guard let source = safeChildURL(in: attachmentsDir, component: file, isDirectory: false),
+                          resolvedURLStaysWithin(source, root: attachmentsDir),
+                          let values = try? source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                          values.isRegularFile == true, values.isSymbolicLink == false else {
+                        throw PackImportError.manifestCorrupt("附件缺失或路径无效：\(att.name)")
                     }
+                    attachmentSources[attId] = source
                 }
-                // 附件 UUID 始终新生成；小文件字节内联，大文件以持久路径引用，路径不跨机还原。
-                // v2.10.37: 保留导出时记录的 originalPath（本地文件引用）。当包内未内嵌字节
-                // （att.file == nil，data/persistentPath 均为空）时，附件成为「仅本地引用」状态：
-                // path/data 皆为空、仅携带 originalPath，粘贴前的可达性检测与附件面板断链角标
-                // 会据此把它标记为断链，给出明确提示而非静默失败 / 破损缩略图。
+                // An embedded snapshot must use the packaged bytes, even if a
+                // different file now exists at the exporter's original path.
                 restored.append(SlotContent.SlotAttachment(
                     id: attId,
                     name: att.name,
                     type: type,
-                    path: persistentPath,
                     url: att.url,
-                    data: data,
-                    originalPath: att.linkType == "localFile" ? att.originalPath : nil
+                    originalPath: att.file == nil && att.linkType == "localFile" ? att.originalPath : nil
                 ))
             }
 
@@ -470,7 +425,7 @@ struct PackImporter {
             // 数据的备份目录删除 → 被覆盖组数据永久丢失，UI 却提示「导入完成」。这里改为检查返回值：任一槽位
             // set 失败即抛 writeFailed，交由 importPack 的 catch 走 rename 回滚把原数据完整还原；计数也只在
             // 真正写入成功后自增，杜绝虚高统计。
-            guard storage.set(slot, content: content, in: groupId) else {
+            guard storage.set(slot, content: content, in: groupId, attachmentSources: attachmentSources) else {
                 throw PackImportError.writeFailed("写入槽位 \(slot) 失败（组「\(groupId)」，可能磁盘已满或锁超时）")
             }
             // PK-5 (v2.10.15): 经核对 SlotStorage.set / writeSlotContent 并不落盘 content.label
@@ -484,36 +439,9 @@ struct PackImporter {
                     throw PackImportError.writeFailed("写入槽位 \(slot) 标签失败（组「\(groupId)」，可能锁超时）")
                 }
             }
-            written += 1
+            written.append(.init(groupId: groupId, slot: slot, contentID: content.contentId))
         }
         return written
-    }
-
-    /// D-1 (v2.10.31): 把「超过内联阈值」的大附件从解压临时目录流式拷贝到持久附件目录，返回落盘 URL。
-    /// 用 FileManager.copyItem（内核级流式拷贝，不把文件内容读进进程内存），从根本上规避大文件 OOM。
-    /// 目标目录 dataRoot/imported_attachments/ 与其它「以 path 引用外部文件」的附件同一存储语义，导出/
-    /// 展示均按路径读取；文件名以新生成的附件 UUID 为前缀避免碰撞。拷贝失败返回 nil（调用方记录并降级）。
-    private func copyLargeAttachmentToStore(from src: URL, attachmentId: UUID) -> URL? {
-        let fm = FileManager.default
-        let dir = ClipSlotsPaths.dataRoot.appendingPathComponent("imported_attachments", isDirectory: true)
-        do {
-            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        } catch {
-            NSLog("[ClipSlots] PackImporter D-1 无法创建持久附件目录：\(ApplicationDiagnostics.error(error))")
-            return nil
-        }
-        let dest = dir.appendingPathComponent("\(attachmentId.uuidString)_\(src.lastPathComponent)")
-        do {
-            // copyItem 目标已存在会报错；文件名前缀含唯一附件 id，碰撞极罕见，仍稳妥清理。
-            if fm.fileExists(atPath: dest.path) {
-                try fm.removeItem(at: dest)
-            }
-            try fm.copyItem(at: src, to: dest)
-            return dest
-        } catch {
-            NSLog("[ClipSlots] PackImporter D-1 流式拷贝大附件失败：\(ApplicationDiagnostics.error(error))")
-            return nil
-        }
     }
 
     // MARK: - 页/组创建（含去重与容错）

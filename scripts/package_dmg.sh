@@ -2,7 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="ClipSlots"
+APP_NAME="ClipFlow"
+GUI_NAME="ClipSlots"
 BUILD_DIR="$ROOT_DIR/build"
 APP_DIR="$BUILD_DIR/$APP_NAME.app"
 STAGING_DIR="$BUILD_DIR/dmg_staging"
@@ -30,10 +31,12 @@ ensure_applications_symlink() {
 verify_app_bundle() {
   local app="$1"
   test -d "$app" || die "$app missing"
-  test -x "$app/Contents/MacOS/$APP_NAME" || die "$APP_NAME executable missing or not executable"
+  test -x "$app/Contents/MacOS/$GUI_NAME" || die "$GUI_NAME executable missing or not executable"
+  test -x "$app/Contents/MacOS/clipflow-cli" || die "bundled clipflow-cli missing or not executable in $app"
+  test -x "$app/Contents/MacOS/clipflow-mcp" || die "bundled clipflow-mcp missing or not executable in $app"
   test -x "$app/Contents/MacOS/clipslots-cli" || die "bundled clipslots-cli missing or not executable in $app"
   test -x "$app/Contents/MacOS/clipslots-mcp" || die "bundled clipslots-mcp missing or not executable in $app"
-  test -f "$app/Contents/Resources/skills/clipslots-manager/SKILL.md" || die "bundled skill missing in $app"
+  test -f "$app/Contents/Resources/skills/clipflow/SKILL.md" || die "bundled skill missing in $app"
   plutil -lint "$app/Contents/Info.plist" >/dev/null
   test -f "$app/Contents/Resources/AppIcon.icns" || die "AppIcon.icns missing in app bundle"
   /usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$app/Contents/Info.plist" >/dev/null || die "CFBundleIconFile missing"
@@ -86,6 +89,7 @@ PY
 
 echo "==> Check disk budget"
 python3 "$ROOT_DIR/scripts/disk_guard.py" check --reserve-gib 4 --operation "Package DMG"
+python3 "$ROOT_DIR/scripts/configure_clipflow_auth.py" --check
 
 echo "==> Sync bundled skill"
 bash "$ROOT_DIR/scripts/sync-skill.sh"
@@ -120,8 +124,9 @@ echo "==> Create app bundle"
 mkdir -p "$APP_DIR/Contents/MacOS"
 mkdir -p "$APP_DIR/Contents/Resources"
 
-cp "$ROOT_DIR/.build/release/$APP_NAME" "$APP_DIR/Contents/MacOS/$APP_NAME"
+cp "$ROOT_DIR/.build/release/$GUI_NAME" "$APP_DIR/Contents/MacOS/$GUI_NAME"
 cp "$ROOT_DIR/Info.plist" "$APP_DIR/Contents/Info.plist"
+python3 "$ROOT_DIR/scripts/configure_clipflow_auth.py" --plist "$APP_DIR/Contents/Info.plist"
 test -d "$ROOT_DIR/.build/release/ClipSlots_ClipSlotsKit.bundle" || die "SPM resources missing"
 ditto "$ROOT_DIR/.build/release/ClipSlots_ClipSlotsKit.bundle" "$APP_DIR/Contents/Resources/ClipSlots_ClipSlotsKit.bundle"
 
@@ -134,7 +139,7 @@ else
 fi
 test -s "$APP_DIR/Contents/Resources/AppIcon.icns" || die "AppIcon.icns is empty"
 
-chmod +x "$APP_DIR/Contents/MacOS/$APP_NAME"
+chmod +x "$APP_DIR/Contents/MacOS/$GUI_NAME"
 
 # ---------------------------------------------------------------------------
 # v2.9.28: 把内置 CLI 二进制 (clipslots-cli) 打进 App bundle。
@@ -146,20 +151,22 @@ chmod +x "$APP_DIR/Contents/MacOS/$APP_NAME"
 #       clipslots-cli。此处固化为永久步骤，每次发版都会打包 CLI。
 # ---------------------------------------------------------------------------
 CLI_SRC="$ROOT_DIR/.build/release/ClipSlotsCLI"
-CLI_DST="$APP_DIR/Contents/MacOS/clipslots-cli"
+CLI_DST="$APP_DIR/Contents/MacOS/clipflow-cli"
 test -f "$CLI_SRC" || die "CLI binary not found at $CLI_SRC (SPM target ClipSlotsCLI). Did 'swift build -c release' succeed?"
 cp "$CLI_SRC" "$CLI_DST"
 chmod +x "$CLI_DST"
 test -x "$CLI_DST" || die "bundled clipslots-cli missing or not executable at $CLI_DST"
-echo "  OK: bundled clipslots-cli -> $CLI_DST"
+ln -sfn clipflow-cli "$APP_DIR/Contents/MacOS/clipslots-cli"
+echo "  OK: bundled clipflow-cli and clipslots compatibility alias -> $CLI_DST"
 
 # MCP 服务端：AgentChatModel 从 <bundle>/Contents/MacOS/clipslots-mcp 查找（与 v2.17.104 三产品布局一致）。
 MCP_SRC="$ROOT_DIR/.build/release/ClipSlotsMCP"
-MCP_DST="$APP_DIR/Contents/MacOS/clipslots-mcp"
+MCP_DST="$APP_DIR/Contents/MacOS/clipflow-mcp"
 test -f "$MCP_SRC" || die "MCP binary not found at $MCP_SRC (SPM target ClipSlotsMCP)"
 cp "$MCP_SRC" "$MCP_DST"
 chmod +x "$MCP_DST"
-echo "  OK: bundled clipslots-mcp -> $MCP_DST"
+ln -sfn clipflow-mcp "$APP_DIR/Contents/MacOS/clipslots-mcp"
+echo "  OK: bundled clipflow-mcp and clipslots-mcp compatibility alias -> $MCP_DST"
 
 # ---------------------------------------------------------------------------
 # v2.9.28: 把内置 Skill 目录打进 App bundle。
@@ -167,13 +174,13 @@ echo "  OK: bundled clipslots-mcp -> $MCP_DST"
 #       找不到内置 Skill 源目录（AgentSkillInstallManager 期望
 #        <bundle>/Contents/Resources/skills/clipslots-manager）。
 # ---------------------------------------------------------------------------
-if [ -d "$ROOT_DIR/skills/clipslots-manager" ]; then
+if [ -d "$ROOT_DIR/skills/clipflow" ]; then
   mkdir -p "$APP_DIR/Contents/Resources/skills"
-  ditto "$ROOT_DIR/skills/clipslots-manager" "$APP_DIR/Contents/Resources/skills/clipslots-manager"
-  test -f "$APP_DIR/Contents/Resources/skills/clipslots-manager/SKILL.md" || die "bundled skill SKILL.md missing"
-  echo "  OK: bundled skill -> $APP_DIR/Contents/Resources/skills/clipslots-manager"
+  ditto "$ROOT_DIR/skills/clipflow" "$APP_DIR/Contents/Resources/skills/clipflow"
+  test -f "$APP_DIR/Contents/Resources/skills/clipflow/SKILL.md" || die "bundled skill SKILL.md missing"
+  echo "  OK: bundled skill -> $APP_DIR/Contents/Resources/skills/clipflow"
 else
-  die "skills/clipslots-manager not found; Skill install feature would break"
+  die "skills/clipflow not found; Skill install feature would break"
 fi
 
 

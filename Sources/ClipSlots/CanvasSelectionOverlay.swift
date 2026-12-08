@@ -62,7 +62,7 @@ extension CanvasWorkspaceView {
             }
             .buttonStyle(.plain)
             .position(junction)
-            .help("引用所有选中的节点生成")
+            .localizedHelp("引用所有选中的节点生成")
             .zIndex(22)
             if addMenu == nil, selectionLinkPoint == nil {
                 selectionToolbar(at: CGPoint(x: bounds.midX,

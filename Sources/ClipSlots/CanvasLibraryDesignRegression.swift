@@ -48,10 +48,7 @@ func runLibraryDesignProbe(directory: URL, store: SlotStoreObservable, canvas: C
         }
         canvas.isLibraryExpanded = false
         try? await Task.sleep(for: .milliseconds(220))
-        check(find("canvas-library-expand")?.accessibilityPerformPress?() == true,
-              "collapsed floating control expands library")
-        try? await Task.sleep(for: .milliseconds(220))
-        check(canvas.isLibraryExpanded, "native floating control restores expanded state")
+        check(find("canvas-library-expand") == nil, "collapsed library does not mount a floating shortcut")
         window.close()
     } catch { failures.append(error.localizedDescription) }
     let report: [String: Any] = [

@@ -9,6 +9,8 @@ public struct CanvasToolConfiguration: Codable, Equatable {
     public var resourceAttachmentID: String?
     public var cloudGeneration: CanvasCloudConfiguration?
     public var cloudResources: [String: CanvasCloudResourceMetadata]?
+    /// Nil preserves legacy documents; explicit imports and generated results differ.
+    public var audioSource: Bool?
     public init() {}
 
     public func validationError(for kind: CanvasNodeKind) -> String? {
@@ -32,6 +34,7 @@ public struct CanvasToolConfiguration: Codable, Equatable {
             if !audio.rate.isFinite || !audio.pitch.isFinite || !audio.volume.isFinite
                 || !(0.1...0.6).contains(audio.rate) || !(0.5...2).contains(audio.pitch)
                 || !(0...1).contains(audio.volume) || audio.text.count > 30000 { return "配音参数无效" }
+            if let rate = audio.sampleRate, ![24_000, 48_000].contains(rate) { return "音频采样率无效" }
         case .timeline:
             if !output(timeline.width,timeline.height,timeline.fps)
                 || timeline.clips.count > 500 || !timeline.clips.allSatisfy(\.isValid)
@@ -56,6 +59,7 @@ public struct CanvasToolConfiguration: Codable, Equatable {
                 $0.duration.isFinite && (0.1...600).contains($0.duration)
                     && vector($0.camera) && vector($0.target) && $0.camera != $0.target
                     && $0.focalLength.isFinite && (8...300).contains($0.focalLength)
+                    && $0.opticsAreValid
             }) { return "镜头位置、时长或焦距无效" }
             if let error = stage.advancedValidationError { return error }
         default: break
@@ -66,9 +70,9 @@ public struct CanvasToolConfiguration: Codable, Equatable {
 
 public struct CanvasAudioConfiguration: Codable, Equatable {
     public enum Scene: String, Codable, CaseIterable {
-        case music, sound, speech
+        case speech, music, sound, voiceDesign
         public var title: String {
-            switch self { case .music: return "音乐"; case .sound: return "音效"; case .speech: return "文字转语音" }
+            switch self { case .music: return "音乐"; case .sound: return "音效"; case .speech: return "文字转语音"; case .voiceDesign: return "音色生成" }
         }
     }
     public var scene: Scene = .music
@@ -78,6 +82,9 @@ public struct CanvasAudioConfiguration: Codable, Equatable {
     public var pitch: Double = 1
     public var volume: Double = 1
     public var loop = false
+    public var language: String?
+    public var expression: String?
+    public var sampleRate: Int?
     public init() {}
 }
 
@@ -90,6 +97,7 @@ public struct CanvasTimelineClip: Codable, Equatable, Identifiable {
     public var timelineStart: Double
     public var isAudio: Bool
     public var volume: Double
+    public var sourceFrameRate: Double?
     public init(attachmentID: String, name: String, duration: Double, isAudio: Bool = false,
                 timelineStart: Double = 0) {
         self.attachmentID = attachmentID; self.name = name
@@ -102,6 +110,7 @@ public struct CanvasTimelineClip: Codable, Equatable, Identifiable {
         [sourceStart, sourceEnd, timelineStart, volume].allSatisfy(\.isFinite)
             && sourceStart >= 0 && sourceEnd > sourceStart && timelineStart >= 0
             && (0...2).contains(volume) && sourceEnd <= 86400
+            && (sourceFrameRate.map { $0.isFinite && $0 > 0 && $0 <= 240 } ?? true)
     }
 }
 
@@ -127,6 +136,16 @@ public struct CanvasTimelineConfiguration: Codable, Equatable {
         right.sourceStart += offset; right.timelineStart = time
         clips[index].sourceEnd = right.sourceStart
         clips.insert(right, at: index + 1); return true
+    }
+    /// TapNow's editor disallows cuts within one second of either trim edge
+    /// and requires source FPS for a frame-aligned source boundary.
+    public mutating func splitAtFrame(id: String, at time: Double) -> Bool {
+        guard let clip = clips.first(where: { $0.id == id }),
+              let fps = clip.sourceFrameRate, fps.isFinite, fps > 0, fps <= 240, time.isFinite else { return false }
+        guard time - clip.timelineStart >= 1, clip.end - time >= 1 else { return false }
+        let source = ((clip.sourceStart + time - clip.timelineStart) * fps).rounded() / fps
+        guard source - clip.sourceStart >= 1, clip.sourceEnd - source >= 1 else { return false }
+        return split(id: id, at: clip.timelineStart + source - clip.sourceStart)
     }
 }
 
@@ -159,7 +178,14 @@ public struct CanvasStageShot: Codable, Equatable, Identifiable {
     public var camera = CanvasVector3(0, 2, 6)
     public var target = CanvasVector3()
     public var focalLength: Double = 35
+    public var apertureFNumber: Double?
+    public var focusDistance: Double?
+    public var depthOfFieldEnabled: Bool?
     public init() {}
+    public var opticsAreValid: Bool {
+        (apertureFNumber.map { $0.isFinite && (0.7...64).contains($0) } ?? true) &&
+        (focusDistance.map { $0.isFinite && (0.01...100000).contains($0) } ?? true)
+    }
 }
 
 public struct CanvasStageConfiguration: Codable, Equatable {

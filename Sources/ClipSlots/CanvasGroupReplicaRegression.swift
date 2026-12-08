@@ -59,6 +59,7 @@ extension CanvasWorkspaceView {
             await settle()
         }
         window.setContentSize(CGSize(width: 1440, height: 900))
+        canvas.projectHomePresented = false
         canvas.isLibraryExpanded = false
         live.pan = CGSize(width: 200, height: 140); live.zoom = 0.65
         await settle()
@@ -242,22 +243,54 @@ extension CanvasWorkspaceView {
             check(try JSONDecoder().decode(WorkflowSkill.self, from: Data(contentsOf: path)) == draft,
                   "workflow remains reusable after serialization")
         } catch { check(false, "workflow \(error)") }
+        let sample = NSImage(size: CGSize(width: 240, height: 135), flipped: false) { rect in
+            NSGradient(colors: [.systemBlue, .systemTeal])?.draw(in: rect, angle: 22)
+            return true
+        }
+        if let tiff = sample.tiffRepresentation,
+           let data = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            let image = SlotContent.SlotAttachment(name: "forest-cover.png", type: .image, data: data)
+            if store.writeCanvasSlotAttachments(groupId: b.groupId, slot: b.slot, attachments: [image]) {
+                canvas.updateNode(id: b.id) { $0.outputAttachmentIds = [image.id.uuidString] }
+                canvas.noteSlotDataChanged()
+            }
+        }
         let currentGroup = canvas.groups.first!
-        live.saveGroupWorkflow(currentGroup); await settle()
-        if let sheet = window.sheets.first?.contentView {
-            check(press(sheet, id: "workflow-skill-save"), "workflow sheet saves through actual native control")
-            for _ in 0..<50 where !window.sheets.isEmpty { await settle() }
+        let repository = WorkflowSkillStore(root: canvas.workspaceDataRoot)
+        canvas.selectGroup(currentGroup.id)
+        await settle()
+        if let content = window.contentView {
+            let trigger = "canvas-group-save-template"
+            check(press(content, id: trigger), "group toolbar opens the template action")
+            await settle()
+            if let panel = CanvasParameterPopoverSession.popover?.contentViewController?.view {
+                check(elements(panel).contains { $0.accessibilityIdentifier?() == "canvas-template-name" },
+                      "template popover has its own compact Create form")
+                check(press(panel, id: "canvas-template-confirm-save"), "Create saves through the live template popover")
+            } else { check(false, "template Create popover opens from the group") }
+            for _ in 0..<18 where canvas.groups.first(where: { $0.id == currentGroup.id })?.workflowSkillID == nil { await settle() }
             let linked = canvas.groups.first?.workflowSkillID
-            check(linked != nil && WorkflowSkillStore().list(projectID: canvas.activeProjectId).contains { $0.id == linked },
-                  "saved workflow links back to group")
-            live.saveGroupWorkflow(canvas.groups.first!); await settle()
-            if let updateSheet = window.sheets.first?.contentView {
-                check(press(updateSheet, id: "workflow-skill-save"), "existing group opens versioned workflow update")
-                for _ in 0..<50 where !window.sheets.isEmpty { await settle() }
-                check(WorkflowSkillStore().list(projectID: canvas.activeProjectId).first { $0.id == linked }?.version == 2,
-                      "update preserves workflow identity and creates version two")
-            } else { check(false, "workflow update sheet opens") }
-        } else { check(false, "workflow save sheet opens") }
+            check(linked != nil && repository.list().contains { $0.id == linked && $0.name == currentGroup.name } &&
+                  live.workspaceAssets.canvasTab == .templates && live.workspaceAssets.templateFocus?.templateID == linked,
+                  "saved template is personal, linked to its group and surfaced in the asset tab")
+            let cover = repository.list().first(where: { $0.id == linked }).flatMap { repository.coverData($0) }
+            check(cover.flatMap { NSImage(data: $0) } != nil, "the existing group image is saved as a real template cover")
+            await settle()
+            capture("group-template-saved")
+            canvas.isLibraryExpanded = false
+            await settle()
+            check(press(content, id: trigger), "linked group reopens the template popover")
+            await settle()
+            if let panel = CanvasParameterPopoverSession.popover?.contentViewController?.view {
+                check(press(panel, id: "canvas-template-confirm-save"), "Update defaults to the linked template")
+                for _ in 0..<18 where repository.list().first(where: { $0.id == linked })?.version != 2 { await settle() }
+                check(repository.list().count == 1 && repository.list().first(where: { $0.id == linked })?.version == 2,
+                      "update preserves template identity and creates version two without a duplicate")
+                check(cover != nil && repository.list().first(where: { $0.id == linked })
+                      .flatMap { repository.coverData($0) } == cover, "update keeps the previous cover bytes")
+            } else { check(false, "template Update popover opens") }
+        } else { check(false, "group window content available") }
+        canvas.isLibraryExpanded = false
         live.requestGroupRun(canvas.groups.first!); await settle()
         check(live.groupRunAlert != nil && window.sheets.count == 1 && canvas.selectionGenerationTask == nil,
               "run all opens confirmation before any submission")
@@ -323,8 +356,13 @@ extension CanvasWorkspaceView {
             check(flowClock(in: root) == nil, "deselecting endpoints releases every edge animation clock")
             canvas.selectGroup(group.id); await settle()
             check(flowClock(in: root) != nil, "reselecting endpoints resumes flow without changing the graph")
-            window.miniaturize(nil); await settle()
-            check(flowClock(in: root) == nil, "minimizing the window stops offscreen edge clocks")
+            window.miniaturize(nil)
+            for _ in 0..<10 {
+                await settle()
+                if window.isMiniaturized && flowClock(in: root) == nil { break }
+            }
+            check(window.isMiniaturized && flowClock(in: root) == nil,
+                  "once miniaturized, the window stops offscreen edge clocks")
             window.deminiaturize(nil); window.makeKeyAndOrderFront(nil)
             canvas.setEdgeAnimated(edgeId: edge.id, animated: false); await settle()
             check(flowClock(in: root) == nil, "disabling edge animation removes its native overlay")

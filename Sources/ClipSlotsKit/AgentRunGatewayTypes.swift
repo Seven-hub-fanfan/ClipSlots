@@ -168,6 +168,11 @@ public final class URLSessionAgentGatewayTransport: NSObject, AgentGatewayTransp
         let session = makeSession()
         defer { session.invalidateAndCancel() }
         let (data, response) = try await session.data(for: request)
+        let secret = request.value(forHTTPHeaderField: "Authorization").map {
+            $0.hasPrefix("Bearer ") ? String($0.dropFirst(7)) : $0
+        }
+        if let root = try? JSONDecoder().decode(JSONValue.self, from: data),
+           ModelSecretRedaction.contains(root, secret: secret) { throw AgentGatewayError.malformedPayload }
         return .init(statusCode: (response as? HTTPURLResponse)?.statusCode ?? -1, body: data)
     }
 

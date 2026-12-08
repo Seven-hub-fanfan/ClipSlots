@@ -2,20 +2,25 @@ import Foundation
 
 public struct ByteArtistGenerationAdapter: GenerationProvider {
     public let context: GenerationProviderContext
+    public let edition: ByteArtistCLIEdition
     private let root: URL
     private let references: URL
     private let executor: GenerationCLIExecutor
     private let bindings: [String: [GenerationOutputBinding]]
 
     public init(context: GenerationProviderContext = .byteartist, root: URL,
+                edition: ByteArtistCLIEdition = .legacy,
                 outputBindings: [String: [GenerationOutputBinding]] = [:],
                 executor: @escaping GenerationCLIExecutor) throws {
         guard context.provider == .byteartist, context.controlPlane == "cn",
-              context.endpoint == GenerationProviderContext.byteartist.endpoint else {
+              context.endpoint == GenerationProviderContext.byteartist.endpoint,
+              edition == .legacy || context.accountAlias == "default" else {
             throw GenerationAdapterError.invalidConfiguration("当前 BA 适配器仅支持已验证的 cn 官方业务接口。")
         }
         self.context = context
-        self.root = root.appendingPathComponent("cn").appendingPathComponent(
+        self.edition = edition
+        self.root = (edition == .native ? root.appendingPathComponent("native") : root)
+            .appendingPathComponent("cn").appendingPathComponent(
             GenerationWire.revision(context.accountAlias), isDirectory: true)
         references = self.root.appendingPathComponent("references", isDirectory: true)
         self.executor = executor; bindings = outputBindings
@@ -23,18 +28,83 @@ public struct ByteArtistGenerationAdapter: GenerationProvider {
 
     private func invoke(_ args: [String], submitting: Bool = false, globalReferences: Bool = false) async throws -> ToolProcess.Output {
         var env = GenerationAdapterRuntime.environment()
-        if !globalReferences { env["BA_REFERENCES_DIR"] = references.path }
-        env["BA_CLI_TASK_CACHE_FILE"] = root.appendingPathComponent("task-cache.json").path
+        if edition == .legacy {
+            if !globalReferences { env["BA_REFERENCES_DIR"] = references.path }
+            env["BA_CLI_TASK_CACHE_FILE"] = root.appendingPathComponent("task-cache.json").path
+        }
         // Retain the user's SDK/Keychain login, while isolating task and reference caches.
         // Switching auth roots requires a separate explicit login and is not done here.
         return try await executor(.init(
             arguments: args, environment: env, directory: root,
-            timeout: submitting ? 300 : 30, submitting: submitting))
+            timeout: submitting || (edition == .native && args.starts(with: ["resource", "upload"])) ? 300 : 30,
+            submitting: submitting))
     }
-    private var scope: [String] { ["-c", context.controlPlane, "--as", context.accountAlias] }
+    private var scope: [String] { edition == .native ? [] : ["-c", context.controlPlane, "--as", context.accountAlias] }
 
     /// Import selected official reference Markdown here before discovery.
     public var referenceDirectory: URL { references }
+
+    private func requireNative() throws {
+        guard edition == .native else { throw GenerationAdapterError.invalidConfiguration("此功能需要新版 ByteArtist CLI。") }
+    }
+
+    public func models(kind: GenerationArtifactKind) async throws -> [ByteArtistWorkflowSummary] {
+        try requireNative()
+        guard kind == .image || kind == .video else { throw GenerationAdapterError.invalidInput("请选择图片或视频模型。") }
+        let raw = try ByteArtistNativeWorkflow.result(await invoke(["model", "list", "--" + kind.rawValue, "--output", "json"]))
+        return try ByteArtistNativeModel.catalog(raw, kind: kind)
+    }
+
+    public func cloudCanvases(page: Int = 1) async throws -> (rows: [ByteArtistCloudCanvas], total: Int) {
+        try requireNative()
+        guard page > 0 else { throw GenerationAdapterError.invalidInput("BA 云画布页码不合法。") }
+        let raw = try ByteArtistNativeWorkflow.result(await invoke(
+            ["canvas", "list", "--page-num", String(page), "--page-size", "20", "--output", "json"]))
+        return try ByteArtistNativeModel.cloudCanvases(raw)
+    }
+
+    private func modelFile(_ model: ByteArtistModelSelection) -> URL {
+        references.appendingPathComponent("model-\(model.kind.rawValue)-\(model.modelID).md")
+    }
+
+    public func cachedModel(id: String) throws -> GenerationCapability {
+        try requireNative()
+        guard let model = ByteArtistModelSelection(id: id) else { throw GenerationAdapterError.capabilityChanged }
+        let file = modelFile(model)
+        let reference = try ByteArtistNativeWorkflow.readReference(file, within: references)
+        let sidecar = try? ByteArtistNativeWorkflow.readReference(file.appendingPathExtension("json"), within: references)
+        let metadata = sidecar.flatMap { try? JSONValue.decode(jsonText: $0) }
+        let size = metadata?["revision"]?.stringValue == GenerationWire.revision(reference) ? metadata?["imageSize"] : nil
+        return try ByteArtistNativeModel.capability(model, context: context, reference: reference, path: file.path, imageSize: size)
+    }
+
+    public func refreshModel(id: String) async throws -> GenerationCapability {
+        try requireNative()
+        guard let model = ByteArtistModelSelection(id: id) else { throw GenerationAdapterError.capabilityChanged }
+        if let reason = model.unavailableReason { throw GenerationAdapterError.unsupportedSchema(reason) }
+        let reference = try await modelReference(model)
+        let destination = modelFile(model)
+        var size: JSONValue?
+        if model.kind == .image {
+            if let detail = try? ByteArtistNativeWorkflow.result(await invoke(["model", "detail", model.modelID, "--image", "--output", "json"])) {
+                size = ByteArtistQuickParameters.imageSize(detail, modelID: model.modelID)
+            } else {
+                // A temporary detail failure should not discard compatible cached controls.
+                let cached = try? cachedModel(id: id)
+                if cached?.revision == GenerationWire.revision(reference) { size = cached?.metadata["imageSize"] }
+            }
+        }
+        let capability = try ByteArtistNativeModel.capability(model, context: context, reference: reference,
+            path: destination.path, imageSize: size)
+        try Task.checkCancellation()
+        try FileManager.default.createDirectory(at: references, withIntermediateDirectories: true)
+        if let size {
+            try JSONValue.object(["revision": .string(capability.revision), "imageSize": size]).encodedText()
+                .write(to: destination.appendingPathExtension("json"), atomically: true, encoding: .utf8)
+        }
+        try reference.write(to: destination, atomically: true, encoding: .utf8)
+        return capability
+    }
 
     public func workflows(page: Int = 1, pageSize: Int = 100, query: String = "") async throws -> ByteArtistWorkflowPage {
         guard page > 0, (1...1000).contains(pageSize), query.utf8.count <= 512 else {
@@ -42,7 +112,9 @@ public struct ByteArtistGenerationAdapter: GenerationProvider {
         }
         var args = ["--output", "json", "app", "list", "--page", String(page), "--page-size", String(pageSize)]
         if !query.isEmpty { args += ["--name", query] }
-        let value = try GenerationWire.decode(GenerationAdapterRuntime.output(await invoke(args + scope)))
+        let output = try await invoke(args + scope)
+        let value = try edition == .native ? ByteArtistNativeWorkflow.result(output)
+            : GenerationWire.decode(GenerationAdapterRuntime.output(output))
         if let error = GenerationWire.error(value) { throw error }
         guard let rows = value["data"]?["workflows"]?.arrayValue,
               let total = value["data"]?["total"]?.intValue, total >= 0 else { throw GenerationAdapterError.invalidResponse }
@@ -66,6 +138,14 @@ public struct ByteArtistGenerationAdapter: GenerationProvider {
 
     /// Read available local references through the CLI's discovery rules.
     public func localReferences() async throws -> [(id: String, title: String)] {
+        if edition == .native {
+            let raw = try ByteArtistNativeWorkflow.result(await invoke(["app", "skill", "list", "--output", "json"]))
+            guard let rows = raw.arrayValue else { throw GenerationAdapterError.invalidResponse }
+            return rows.compactMap { row in
+                guard let id = try? GenerationWire.identifier(row["workflowId"]), Self.validWorkflowID(id) else { return nil }
+                return (id, id)
+            }
+        }
         let raw = try GenerationWire.decode(GenerationAdapterRuntime.output(await invoke(
             ["--output", "json", "app", "references", "list", "--absolute"], globalReferences: true)))
         guard let list = raw.arrayValue else { throw GenerationAdapterError.invalidResponse }
@@ -77,21 +157,24 @@ public struct ByteArtistGenerationAdapter: GenerationProvider {
 
     /// Explicit selection refreshes a reference into the application's own catalog.
     public func refreshReference(id: String) async throws {
-        guard !id.isEmpty, id.allSatisfy(\.isNumber), id.count < 40 else {
+        guard Self.validWorkflowID(id) else {
             throw GenerationAdapterError.invalidInput("请输入数字形式的 BA 工作流 ID。")
         }
-        let raw = try GenerationWire.decode(GenerationAdapterRuntime.output(await invoke(
-            ["--output", "json", "app", "skill", id, "--stdout"] + scope)))
-        guard let markdown = raw["markdown"]?.stringValue,
-              markdown.contains("> workflow id: `\(id)`"), markdown.utf8.count < 1_048_576 else {
-            throw GenerationAdapterError.invalidResponse
-        }
-        _ = try Self.schema(markdown, heading: "输入 Schema")
+        let markdown = try await reference(id: id)
+        _ = try edition == .native ? ByteArtistNativeWorkflow.inputSchema(markdown)
+            : Self.schema(markdown, heading: "输入 Schema")
         try FileManager.default.createDirectory(at: references, withIntermediateDirectories: true)
         try Data(markdown.utf8).write(to: references.appendingPathComponent("workflow-\(id).md"), options: .atomic)
     }
 
     public func preflight() async throws {
+        if edition == .native {
+            _ = try ByteArtistNativeWorkflow.version(try await invoke(["version", "--output", "json"]))
+            let local = try ByteArtistNativeWorkflow.activeCredential(await invoke(["auth", "list", "--output", "json"]))
+            try ByteArtistNativeWorkflow.verifyUser(await invoke(["user", "current", "--output", "json"]), credential: local)
+            guard local.fingerprint == (try await nativeCredential()) else { throw GenerationAdapterError.authenticationRequired }
+            return
+        }
         let version = try GenerationAdapterRuntime.output(await invoke(["--version"]))
         guard Self.supportsVersion(version) else {
             throw GenerationAdapterError.invalidConfiguration("BA 需使用 1.1.5 或经验证兼容的 1.x 版本。")
@@ -123,6 +206,24 @@ public struct ByteArtistGenerationAdapter: GenerationProvider {
         return result.capabilities
     }
     public func discoverCatalog() async throws -> ByteArtistCatalogDiscovery {
+        if edition == .native {
+            let files = (try? FileManager.default.contentsOfDirectory(at: references,
+                includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey])) ?? []
+            var result: [GenerationCapability] = []
+            var issues: [String] = []
+            for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }).prefix(1000) {
+                let name = file.deletingPathExtension().lastPathComponent
+                guard file.pathExtension == "md", name.hasPrefix("workflow-") else { continue }
+                let id = String(name.dropFirst("workflow-".count))
+                guard Self.validWorkflowID(id) else { continue }
+                do {
+                    let markdown = try ByteArtistNativeWorkflow.readReference(file, within: references)
+                    result.append(try ByteArtistNativeWorkflow.capability(context: context, id: id,
+                        reference: markdown, path: file.path))
+                } catch { issues.append("BA 工作流 \(id) 的能力说明无法读取：\(error.localizedDescription)") }
+            }
+            return .init(capabilities: result, issues: issues)
+        }
         let raw = try GenerationWire.decode(GenerationAdapterRuntime.output(await invoke(
             ["--output", "json", "app", "references", "list", "--absolute", "--skill-dir", references.path])))
         guard let list = raw.arrayValue else { throw GenerationAdapterError.invalidResponse }
@@ -158,6 +259,11 @@ public struct ByteArtistGenerationAdapter: GenerationProvider {
     public func prepare(_ input: GenerationInput,
                         capability: GenerationCapability) async throws -> PreparedGenerationRequest {
         guard capability.context == context else { throw GenerationAdapterError.providerMismatch }
+        guard capability.byteArtistEdition == edition else { throw GenerationAdapterError.capabilityChanged }
+        if edition == .native {
+            if let model = ByteArtistModelSelection(id: capability.id) { return try await prepareModel(input, capability: capability, model: model) }
+            return try await prepareNative(input, capability: capability)
+        }
         try GenerationWire.validateIdentifier(capability.id)
         guard capability.id.allSatisfy(\.isNumber), input.outputCount == 1 else {
             throw GenerationAdapterError.invalidInput("BA 首期每个画布任务只请求一份输出；批量由画布独立调度。")
@@ -215,12 +321,27 @@ public struct ByteArtistGenerationAdapter: GenerationProvider {
     }
 
     public func submit(_ request: PreparedGenerationRequest) async throws -> GenerationSubmission {
+        try await submit(request, mayLaunch: nil)
+    }
+
+    func submit(_ request: PreparedGenerationRequest, mayLaunch: (@Sendable () async -> Bool)?) async throws -> GenerationSubmission {
         guard request.capability.context == context else { throw GenerationAdapterError.providerMismatch }
+        guard request.capability.byteArtistEdition == edition else { throw GenerationAdapterError.capabilityChanged }
         try Task.checkCancellation()
         guard request.inputFiles.allSatisfy(\.isCurrent) else { throw GenerationAdapterError.inputChanged }
-        guard let path = request.capability.referencePath, let content = try? String(contentsOfFile: path),
+        guard let path = request.capability.referencePath else { throw GenerationAdapterError.capabilityChanged }
+        let content = edition == .native
+            ? try ByteArtistNativeWorkflow.readReference(URL(fileURLWithPath: path), within: references)
+            : (try? String(contentsOfFile: path))
+        guard let content,
               GenerationWire.revision(content) == request.referenceVersion else {
             throw GenerationAdapterError.capabilityChanged
+        }
+        if edition == .native {
+            if let model = ByteArtistModelSelection(id: request.capability.id) {
+                return try await submitModel(request, model: model, mayLaunch: mayLaunch)
+            }
+            return try await submitNative(request, reference: content, mayLaunch: mayLaunch)
         }
         let output: ToolProcess.Output
         do { output = try await invoke(request.arguments, submitting: true) }
@@ -264,7 +385,18 @@ public struct ByteArtistGenerationAdapter: GenerationProvider {
 
     public func query(_ task: GenerationTaskHandle) async throws -> GenerationObservation {
         guard task.context == context else { throw GenerationAdapterError.providerMismatch }
+        guard (task.byteArtistEdition ?? .legacy) == edition else { throw GenerationAdapterError.providerMismatch }
         try GenerationWire.validateIdentifier(task.taskID)
+        if edition == .native {
+            guard let credential = task.byteArtistCredential, credential == (try await nativeCredential()) else {
+                throw GenerationAdapterError.invalidConfiguration("请切回提交这项 BA 任务的账号，再取回结果。")
+            }
+            if let model = ByteArtistModelSelection(id: task.capabilityID) {
+                guard model.kind == task.kind else { throw GenerationAdapterError.providerMismatch }
+                return try ByteArtistNativeModel.observe(await invoke(["model", "task", task.taskID, "--output", "json"]), task: task)
+            }
+            return try ByteArtistNativeWorkflow.observe(await invoke(["app", "task", task.taskID, "--output", "json"]), task: task)
+        }
         let raw = try GenerationWire.decode(GenerationAdapterRuntime.output(await invoke(
             ["--output", "json", "app", "task", task.taskID] + scope)))
         if let error = GenerationWire.error(raw) { throw error }
@@ -311,6 +443,10 @@ public struct ByteArtistGenerationAdapter: GenerationProvider {
         return try GenerationWire.decode(String(section[fence.upperBound..<end.lowerBound]))
     }
     public static func uploadKeys(_ reference: String, keys: Set<String>) -> [String] {
+        if reference.contains("\n## Inputs\n") {
+            return ByteArtistContract.slots(reference).filter { ByteArtistNativeWorkflow.uploadType($0.format) != nil }
+                .compactMap { slot in [slot.name, slot.key].first(where: { keys.contains($0) }) }
+        }
         guard let start = reference.range(of: "\n## 输入\n") else { return [] }
         let section = reference[start.upperBound...].components(separatedBy: "\n## ").first ?? ""
         return section.split(separator: "\n").compactMap { line in
@@ -331,5 +467,199 @@ public struct ByteArtistGenerationAdapter: GenerationProvider {
             if let kind = GenerationArtifactKind(rawValue: cells[3]) { return kind }
         }
         return .data
+    }
+
+    private static func validWorkflowID(_ id: String) -> Bool {
+        !id.isEmpty && id.count < 40 && id.utf8.allSatisfy { (48...57).contains($0) }
+    }
+
+    private func reference(id: String) async throws -> String {
+        if edition == .native {
+            let response = try ByteArtistNativeWorkflow.result(await invoke(["app", "skill", id, "--output", "json"]))
+            guard response["saved"] == true, response["workflowId"]?.stringValue == id,
+                  response["platform"]?.stringValue == "ba",
+                  response["path"]?.stringValue?.hasPrefix("/") == true else {
+                throw GenerationAdapterError.invalidResponse
+            }
+            let skill = try ByteArtistNativeWorkflow.result(await invoke(["app", "skill", "show", id, "--output", "json"]))
+            guard skill["platform"] == "ba", skill["workflowId"]?.stringValue == id,
+                  skill["path"] == response["path"], let reference = skill["markdown"]?.stringValue,
+                  reference.utf8.count <= 1_048_576,
+                  reference.contains("\n- Workflow ID: `\(id)`\n") else { throw GenerationAdapterError.invalidResponse }
+            return reference
+        }
+        let raw = try GenerationWire.decode(GenerationAdapterRuntime.output(await invoke(
+            ["--output", "json", "app", "skill", id, "--stdout"] + scope)))
+        guard let markdown = raw["markdown"]?.stringValue,
+              markdown.contains("> workflow id: `\(id)`"), markdown.utf8.count < 1_048_576 else {
+            throw GenerationAdapterError.invalidResponse
+        }
+        return markdown
+    }
+
+    private func nativeCredential() async throws -> String {
+        try ByteArtistNativeWorkflow.activeCredential(await invoke(["auth", "list", "--output", "json"])).fingerprint
+    }
+
+    private func modelReference(_ model: ByteArtistModelSelection) async throws -> String {
+        let response = try ByteArtistNativeWorkflow.result(await invoke(
+            ["model", "skill", model.modelID, model.flag, "--output", "json"]))
+        guard response["saved"] == true, response["modelId"] == .string(model.modelID),
+              response["media"] == .string(model.kind.rawValue), response["platform"] == "ba",
+              let path = response["path"]?.stringValue, path.hasPrefix("/") else { throw GenerationAdapterError.invalidResponse }
+        let skill = try ByteArtistNativeWorkflow.result(await invoke(
+            ["model", "skill", "show", model.modelID, model.flag, "--output", "json"]))
+        guard skill["modelId"] == .string(model.modelID), skill["platform"] == "ba", skill["path"] == .string(path),
+              skill["media"] == response["media"], let markdown = skill["markdown"]?.stringValue,
+              markdown.utf8.count <= 1_048_576 else { throw GenerationAdapterError.invalidResponse }
+        return markdown
+    }
+
+    private func prepareModel(_ input: GenerationInput, capability: GenerationCapability,
+                              model: ByteArtistModelSelection) async throws -> PreparedGenerationRequest {
+        let cached = try cachedModel(id: capability.id)
+        guard input.outputCount == 1, cached.referencePath == capability.referencePath,
+              cached.revision == capability.revision, cached.inputSchema == capability.inputSchema,
+              cached.metadata["modelMedia"] == capability.metadata["modelMedia"], cached.kind == capability.kind else {
+            throw GenerationAdapterError.capabilityChanged
+        }
+        let credential = try await nativeCredential()
+        let now = try await modelReference(model)
+        guard GenerationWire.revision(now) == cached.revision,
+              credential == (try await nativeCredential()) else { throw GenerationAdapterError.capabilityChanged }
+        try GenerationSchema.validate(.object(input.values), schema: cached.inputSchema)
+        guard try JSONValue.object(input.values).encodedText().utf8.count <= 131_072 else {
+            throw GenerationAdapterError.invalidInput("BA 输入过大。")
+        }
+        var work = input.values
+        var paths = Set<String>()
+        try ByteArtistNativeModel.transform(&work, capability: capability) { asset in
+            if let path = asset.media?.localPath { paths.insert(path) }
+            return .null
+        }
+        return .init(capability: capability, input: input,
+            inputFiles: try paths.sorted().map { try GenerationAdapterRuntime.file($0) },
+            arguments: [], referenceVersion: cached.revision, byteArtistCredential: credential)
+    }
+
+    private func submitModel(_ request: PreparedGenerationRequest, model: ByteArtistModelSelection,
+                             mayLaunch: (@Sendable () async -> Bool)?) async throws -> GenerationSubmission {
+        func checkTracking() async throws {
+            if let mayLaunch, !(await mayLaunch()) { throw CancellationError() }
+            try Task.checkCancellation()
+            guard request.inputFiles.allSatisfy(\.isCurrent) else { throw GenerationAdapterError.inputChanged }
+        }
+        func checkAccount() async throws {
+            guard let credential = request.byteArtistCredential, credential == (try await nativeCredential()) else {
+                throw GenerationAdapterError.invalidConfiguration("BA 账号已切换，请确认后重新准备生成。")
+            }
+        }
+        try await checkTracking()
+        try await checkAccount()
+        var values = request.input.values, media = [ByteArtistNativeWorkflow.Media]()
+        try ByteArtistNativeModel.transform(&values, capability: request.capability) { asset in
+            if let item = asset.media, !media.contains(item) { media.append(item) }
+            return .null
+        }
+        var staged: [ByteArtistNativeWorkflow.Media: String] = [:]
+        for item in media {
+            try await checkAccount()
+            let lease = try ByteArtistNativeWorkflow.imageUploadLease(item)
+            defer { withExtendedLifetime(lease) {} }
+            try await checkTracking()
+            let raw = try ByteArtistNativeWorkflow.result(await invoke(
+                ["resource", "upload", "--\(item.kind)", "--output", "json", "--", lease?.url.path ?? item.source]))
+            staged[item] = try ByteArtistNativeModel.storeID(from: raw, kind: item.kind)
+        }
+        values = request.input.values
+        try ByteArtistNativeModel.transform(&values, capability: request.capability) { asset in
+            guard let id = asset.storeID ?? asset.media.flatMap({ staged[$0] }) else { throw GenerationAdapterError.invalidResponse }
+            return .string(id)
+        }
+        let json = try JSONValue.object(values).encodedText()
+        guard json.utf8.count <= 131_072 else { throw GenerationAdapterError.invalidInput("BA 输入过大。") }
+        try await checkAccount()
+        try await checkTracking()
+        let mode = model.mode.map { ["--type", $0] } ?? ["--image"]
+        let output: ToolProcess.Output
+        do {
+            output = try await invoke(["model", "run", model.modelID] + mode +
+                ["--inputs", json, "--no-wait", "--output", "json"], submitting: true)
+        } catch is CancellationError { throw CancellationError() }
+        catch let error as GenerationAdapterError where error == .processNotStarted { throw error }
+        catch { throw GenerationAdapterError.submissionUnknown(.byteartist) }
+        return try ByteArtistNativeWorkflow.submission(output, capability: request.capability,
+            credential: request.byteArtistCredential ?? "", idKey: "id")
+    }
+
+    private func prepareNative(_ input: GenerationInput, capability: GenerationCapability) async throws -> PreparedGenerationRequest {
+        guard Self.validWorkflowID(capability.id), input.outputCount == 1,
+              let path = capability.referencePath,
+              let markdown = capability.metadata["reference"]?.stringValue,
+              try ByteArtistNativeWorkflow.readReference(URL(fileURLWithPath: path), within: references) == markdown,
+              GenerationWire.revision(markdown) == capability.revision else { throw GenerationAdapterError.capabilityChanged }
+        let credential = try await nativeCredential()
+        let fresh = try await reference(id: capability.id)
+        guard GenerationWire.revision(fresh) == capability.revision,
+              try ByteArtistNativeWorkflow.inputSchema(fresh) == capability.inputSchema,
+              credential == (try await nativeCredential()) else { throw GenerationAdapterError.capabilityChanged }
+        try GenerationSchema.validate(.object(input.values), schema: capability.inputSchema)
+        guard try JSONValue.object(input.values).encodedText().utf8.count <= 131_072 else {
+            throw GenerationAdapterError.invalidInput("BA 输入过大。")
+        }
+        let media = try ByteArtistNativeWorkflow.media(in: input.values, reference: markdown)
+        let files = try Set(media.compactMap(\.localPath)).sorted().map { try GenerationAdapterRuntime.file($0) }
+        return .init(capability: capability, input: input, inputFiles: files, arguments: [],
+            referenceVersion: capability.revision, byteArtistCredential: credential)
+    }
+
+    private func submitNative(_ request: PreparedGenerationRequest, reference: String,
+                              mayLaunch: (@Sendable () async -> Bool)?) async throws -> GenerationSubmission {
+        func checkTracking() async throws {
+            if let mayLaunch, !(await mayLaunch()) { throw CancellationError() }
+            try Task.checkCancellation()
+        }
+        try await checkTracking()
+        guard let credential = request.byteArtistCredential, credential == (try await nativeCredential()) else {
+            throw GenerationAdapterError.invalidConfiguration("BA 账号已切换，请确认后重新准备生成。")
+        }
+        var values = request.input.values
+        let media = try ByteArtistNativeWorkflow.media(in: values, reference: reference)
+        var staged: [ByteArtistNativeWorkflow.Media: String] = [:]
+        for item in media where staged[item] == nil {
+            try await checkTracking()
+            if let uri = item.uri { staged[item] = uri; continue }
+            guard credential == (try await nativeCredential()) else {
+                throw GenerationAdapterError.invalidConfiguration("BA 账号已切换，请确认后重新准备生成。")
+            }
+            guard request.inputFiles.allSatisfy(\.isCurrent) else { throw GenerationAdapterError.inputChanged }
+            let lease = try ByteArtistNativeWorkflow.imageUploadLease(item)
+            defer { withExtendedLifetime(lease) {} }
+            try await checkTracking()
+            guard request.inputFiles.allSatisfy(\.isCurrent) else { throw GenerationAdapterError.inputChanged }
+            do {
+                let raw = try ByteArtistNativeWorkflow.result(await invoke(
+                    ["resource", "upload", "--\(item.kind)", "--output", "json", "--", lease?.url.path ?? item.source]))
+                staged[item] = try ByteArtistNativeWorkflow.uploadedURI(raw, kind: item.kind)
+            } catch GenerationAdapterError.commandFailed(let code, _) {
+                throw GenerationAdapterError.commandFailed(code: code, phase: "素材上传")
+            }
+        }
+        try ByteArtistNativeWorkflow.replaceMedia(in: &values, reference: reference, staged: staged)
+        let json = try JSONValue.object(values).encodedText()
+        guard json.utf8.count <= 131_072 else { throw GenerationAdapterError.invalidInput("BA 上传结果过大。") }
+        guard credential == (try await nativeCredential()) else {
+            throw GenerationAdapterError.invalidConfiguration("BA 账号已切换，请确认后重新准备生成。")
+        }
+        guard request.inputFiles.allSatisfy(\.isCurrent) else { throw GenerationAdapterError.inputChanged }
+        try await checkTracking()
+        let output: ToolProcess.Output
+        do {
+            output = try await invoke(["app", "run", request.capability.id, "--inputs", json,
+                                       "--no-wait", "--output", "json"], submitting: true)
+        } catch is CancellationError { throw CancellationError() }
+        catch let error as GenerationAdapterError where error == .processNotStarted { throw error }
+        catch { throw GenerationAdapterError.submissionUnknown(.byteartist) }
+        return try ByteArtistNativeWorkflow.submission(output, capability: request.capability, credential: credential)
     }
 }

@@ -1085,6 +1085,7 @@ public final class SpecialSlotStorage {
         pageId: String? = nil,
         sourceType: SpecialSlotSourceType = .manual,
         sourcePath: String? = nil,
+        parentGroupId: String? = nil,
         requestedAt: Date = Date()
     ) throws -> SpecialSlot {
         try storageLock.withLock {
@@ -1092,7 +1093,15 @@ public final class SpecialSlotStorage {
 
             // v2.4.1: per-page limit instead of global limit
             let targetPageId = pageId ?? index.currentPageId
+            guard index.pages.contains(where: { $0.id == targetPageId }) else { throw PageError.pageNotFound }
             let existingInPage = index.specialSlots.filter { $0.pageId == targetPageId }
+            if let parentGroupId {
+                guard !lastLoadDecodeFailed, role == .main, !storageLock.isDegraded,
+                      !Self.isReservedGroupId(parentGroupId),
+                      existingInPage.contains(where: { $0.id == parentGroupId }) else {
+                    throw SpecialSlotError.invalidGroupParent
+                }
+            }
 
             guard existingInPage.count < index.settings.maxSpecialSlots else {
                 throw SpecialSlotError.maxSpecialSlotsReached
@@ -1147,6 +1156,7 @@ public final class SpecialSlotStorage {
                 sourceType: sourceType,
                 sourcePath: sourcePath,
                 pageId: targetPageId,
+                parentGroupId: parentGroupId,
                 order: insertOrder,
                 requestedAt: requestedAt,
                 createdAt: Date(),
@@ -1160,6 +1170,36 @@ public final class SpecialSlotStorage {
             try saveIndex(index)
 
             return slot
+        }
+    }
+
+    /// Moves the whole branch without moving, copying or renaming any slot files.
+    @discardableResult
+    public func moveSpecialSlot(id: String, parentGroupId: String?) throws -> SpecialSlot {
+        guard role == .main, !Self.isReservedGroupId(id) else { throw SpecialSlotError.invalidGroupId }
+        return try storageLock.withLock {
+            var index = loadIndex()
+            guard !lastLoadDecodeFailed, !storageLock.isDegraded else { throw SpecialSlotError.indexCorrupted }
+            guard let position = index.specialSlots.firstIndex(where: { $0.id == id }) else {
+                throw SpecialSlotError.specialSlotNotFound
+            }
+            let targetPage = index.specialSlots[position].pageId
+            var ancestor = parentGroupId
+            var visited: Set<String> = [id]
+            while let candidate = ancestor {
+                guard visited.insert(candidate).inserted, !Self.isReservedGroupId(candidate),
+                      let group = index.specialSlots.first(where: { $0.id == candidate && $0.pageId == targetPage }) else {
+                    throw SpecialSlotError.invalidGroupParent
+                }
+                ancestor = group.parentGroupId
+            }
+            guard index.specialSlots[position].parentGroupId != parentGroupId else {
+                return index.specialSlots[position]
+            }
+            index.specialSlots[position].parentGroupId = parentGroupId
+            index.specialSlots[position].updatedAt = Date()
+            try saveIndex(index)
+            return index.specialSlots[position]
         }
     }
 
@@ -1243,43 +1283,110 @@ public final class SpecialSlotStorage {
     /// 那条规则在这里毫无意义，却会让"删项目"在某些页面上直接失败。
     ///
     /// 三条硬约束：
-    /// - **只接受 `canvasGroupPrefix` 开头的 id**。`__unfiled__` 是默认项目的私有组，而默认项目
-    ///   不可删（`CanvasProjectIndex.canDelete` 保证至少留一个），这里再拦一道：万一将来某处
-    ///   放宽了那个不变量，也不能让未入库的历史内容被一次删掉。
+    /// - **只接受 `canvasGroupPrefix` 开头的 id**。默认项目的 `__unfiled__` 需要保留组身份，
+    ///   由项目删除事务清空，而不是通过此 API 删除。
     /// - 目录走 `.trash` 软删除，与删组同一套语义（30 天可恢复）。
-    /// - 先落盘 index 再动目录（顺序理由见 `deleteSpecialSlot` 里 P2-3 那段注释）。
+    /// - 搬移失败回滚，落盘成功后才驱逐缓存和通知。
     public func deleteCanvasPrivateGroup(id: String) throws {
         guard id.hasPrefix(SpecialSlotStorage.canvasGroupPrefix) else {
             throw SpecialSlotError.defaultGroupProtected
         }
-        // v2.14.0：画布私有组只活在画布私有库里。在主存储上调用说明调用方拿错了实例。
+        slotStorage(for: id).finishPendingWritesBeforeMovingDirectory()
+        try withCanvasProjectPrivateGroupDeletion(id: id) { _ in }
+    }
+
+    public struct CanvasPrivateGroupDeletionFailure: Error, LocalizedError {
+        public let message: String
+        public let recoveryPaths: [URL]
+        public let rollbackErrors: [String]
+        public var errorDescription: String? { message }
+    }
+
+    /// Internal project transaction hook. The caller must drain manifest IO before
+    /// acquiring StorageLock. Nothing fallible may follow a successful commit closure.
+    func withCanvasProjectPrivateGroupDeletion<T>(id: String, projectTrashID: UUID? = nil,
+                                                   commit: ([URL]) throws -> T) throws -> T {
+        guard SpecialSlotStorage.isReservedGroupId(id), !id.contains("/"), !id.contains("\\") else {
+            throw SpecialSlotError.invalidGroupId
+        }
         guard role == .canvasPrivate else { throw SpecialSlotError.invalidGroupId }
-        try storageLock.withLock {
-            var index = loadIndex()
-            guard index.specialSlots.contains(where: { $0.id == id }) else { return }
-            index.specialSlots.removeAll { $0.id == id }
-            // 私有组永远不会是 current/selected/hotkey 组（它从不出现在切组路径里），但游标有可能
-            // 指向它 —— 自动存储的游标是按 index 顺序遍历的，遍历到过就会留下记录。
+        return try storageLock.withLock {
+            guard !storageLock.isDegraded else { throw AgentCanvasError.busy }
+            let before = loadIndex()
+            guard !lastLoadDecodeFailed, before.schemaVersion >= 2 else { throw AgentCanvasError.unavailable }
+            var index = before
+            let keepGroup = id == Self.unfiledGroupId
+            if keepGroup {
+                if let idx = index.specialSlots.firstIndex(where: { $0.id == id }) {
+                    index.specialSlots[idx].updatedAt = Date()
+                }
+            } else {
+                index.specialSlots.removeAll { $0.id == id }
+            }
             if index.autoStoreCursor?.groupId == id { index.autoStoreCursor = nil }
             if index.autoStoreCursorPrev?.groupId == id { index.autoStoreCursorPrev = nil }
             if index.autoPasteCursor?.groupId == id { index.autoPasteCursor = nil }
             if index.autoPasteCursorPrev?.groupId == id { index.autoPasteCursorPrev = nil }
-            try saveIndex(index)
-
+            let fm = FileManager.default
             let dir = specialSlotDirectory(for: id)
-            let trashDir = baseDir.appendingPathComponent(".trash")
-            try? FileManager.default.createDirectory(at: trashDir, withIntermediateDirectories: true)
-            let target = trashDir.appendingPathComponent("deleted_\(id)_\(Int(Date().timeIntervalSince1970))")
-            try? FileManager.default.moveItem(at: dir, to: target)
-            // 连带把这个组的撤销暂存（v2.14.0）一起收走，否则删完项目后 `.canvas_undo` 里还挂着
-            // 一份谁都不认识的孤儿内容。
-            let stashDir = canvasUndoStashDirectory(forGroup: id)
-            if FileManager.default.fileExists(atPath: stashDir.path) {
-                let stashTarget = trashDir.appendingPathComponent("undo_stash_\(id)_\(Int(Date().timeIntervalSince1970))")
-                try? FileManager.default.moveItem(at: stashDir, to: stashTarget)
+            var trashDir = baseDir.appendingPathComponent(".trash")
+            if let projectTrashID {
+                // Project archives are paired with a graph and managed by its Trash.
+                // Generic slot backup cleanup skips these hidden directories.
+                trashDir.appendPathComponent(".project-" + projectTrashID.uuidString, isDirectory: true)
             }
-            evictStorageCacheAndNotifyGroupDeletion(groupId: id)
-            NSLog("[ClipSlots] deleteCanvasPrivateGroup: \(id) 已移入 .trash")
+            let stashDir = canvasUndoStashDirectory(forGroup: id)
+            var moved: [(live: URL, trash: URL)] = []
+            var createdEmptyGroup = false
+            var savedIndex = false
+            do {
+                for (source, prefix) in [(dir, keepGroup ? "group_cleared" : "deleted"), (stashDir, "undo_stash")] {
+                    guard fm.fileExists(atPath: source.path) else { continue }
+                    try fm.createDirectory(at: trashDir, withIntermediateDirectories: true)
+                    var timestamp = Date().timeIntervalSince1970
+                    func target() -> URL {
+                        trashDir.appendingPathComponent("\(prefix)_\(id)_\(String(format: "%.3f", timestamp))")
+                    }
+                    while fm.fileExists(atPath: target().path) { timestamp += 0.001 }
+                    let destination = target()
+                    try fm.moveItem(at: source, to: destination)
+                    moved.append((source, destination))
+                }
+                if keepGroup, before.specialSlots.contains(where: { $0.id == id }) {
+                    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                    createdEmptyGroup = true
+                }
+                if index.specialSlots != before.specialSlots
+                    || index.autoStoreCursor != before.autoStoreCursor
+                    || index.autoStoreCursorPrev != before.autoStoreCursorPrev
+                    || index.autoPasteCursor != before.autoPasteCursor
+                    || index.autoPasteCursorPrev != before.autoPasteCursorPrev {
+                    try saveIndex(index)
+                    savedIndex = true
+                }
+                let result = try commit(moved.map(\.trash))
+                evictStorageCacheAndNotifyGroupDeletion(groupId: id)
+                NSLog("[ClipSlots] deleteCanvasPrivateGroup: \(id) 已移入 .trash")
+                return result
+            } catch {
+                var rollbackErrors: [String] = []
+                if savedIndex {
+                    do { try saveIndex(before) }
+                    catch { rollbackErrors.append(error.localizedDescription) }
+                }
+                if createdEmptyGroup {
+                    do { try fm.removeItem(at: dir) }
+                    catch { rollbackErrors.append(error.localizedDescription) }
+                }
+                for item in moved.reversed() {
+                    do { try fm.moveItem(at: item.trash, to: item.live) }
+                    catch { rollbackErrors.append(error.localizedDescription) }
+                }
+                if projectTrashID != nil { _ = rmdir(trashDir.path) }
+                throw CanvasPrivateGroupDeletionFailure(message: error.localizedDescription,
+                    recoveryPaths: rollbackErrors.isEmpty ? [] : moved.map(\.trash) + [indexURL],
+                    rollbackErrors: rollbackErrors)
+            }
         }
     }
 
@@ -1449,6 +1556,10 @@ public final class SpecialSlotStorage {
             // 目录被移动前就 throw 退出（withLock 内、无副作用），数据保持一致。
             // Update index — use page-scoped fallback
             index.specialSlots.removeAll { $0.id == id }
+            for i in index.specialSlots.indices where index.specialSlots[i].parentGroupId == id {
+                index.specialSlots[i].parentGroupId = index.specialSlots[i].pageId == targetSlot.pageId
+                    ? targetSlot.parentGroupId : nil
+            }
 
             let fallbackInPage = index.specialSlots
                 .filter { $0.pageId == targetSlot.pageId }
@@ -1474,15 +1585,8 @@ public final class SpecialSlotStorage {
             if index.autoPasteCursor?.groupId == id { index.autoPasteCursor = nil }
             if index.autoPasteCursorPrev?.groupId == id { index.autoPasteCursorPrev = nil }
 
-            try saveIndex(index)
-
-            // P2-3 (v2.10.16): 索引已成功持久化，再把该组数据目录移入 .trash（软删除，可 30 天内恢复）。
-            // 即使这一步失败，索引也已自洽（不再引用该组），只会残留一个可被后续 cleanup/覆盖处理的目录。
-            let dir = specialSlotDirectory(for: id)
-            let trashDir = baseDir.appendingPathComponent(".trash")
-            try? FileManager.default.createDirectory(at: trashDir, withIntermediateDirectories: true)
-            let trashTarget = trashDir.appendingPathComponent("deleted_\(id)_\(Int(Date().timeIntervalSince1970))")
-            try? FileManager.default.moveItem(at: dir, to: trashTarget)
+            guard let page = index.pages.first(where: { $0.id == targetSlot.pageId }) else { throw PageError.pageNotFound }
+            try commitSpaceDeletion(index, origin: page, page: nil, groups: [targetSlot])
 
             // P2-3 (v2.10.9): evict this group's cached SlotStorage and notify the
             // GUI to clean up its connection cache for the deleted group.
@@ -1675,7 +1779,7 @@ public final class SpecialSlotStorage {
             guard index.pages.count > 1 else {
                 throw PageError.cannotDeleteLastPage
             }
-            guard index.pages.contains(where: { $0.id == id }) else {
+            guard let page = index.pages.first(where: { $0.id == id }) else {
                 throw PageError.pageNotFound
             }
 
@@ -1727,21 +1831,8 @@ public final class SpecialSlotStorage {
             if let c = index.autoPasteCursor, deletedGroupIds.contains(c.groupId) { index.autoPasteCursor = nil }
             if let c = index.autoPasteCursorPrev, deletedGroupIds.contains(c.groupId) { index.autoPasteCursorPrev = nil }
 
-            try saveIndex(index)
+            try commitSpaceDeletion(index, origin: page, page: page, groups: groupsInPage)
             NSLog("[ClipSlots] Page deleted: \(id)")
-
-            // P2-3 (v2.10.16): 索引已成功持久化，再把被删各组的数据目录移入 .trash（软删除，可恢复）。
-            // 放到 saveIndex 之后，保证「目录移动」永远发生在索引一致之后，写盘失败时不会产生孤儿数据。
-            if !groupsInPage.isEmpty {
-                let trashDir = baseDir.appendingPathComponent(".trash")
-                try? FileManager.default.createDirectory(at: trashDir, withIntermediateDirectories: true)
-                for group in groupsInPage {
-                    let dir = specialSlotDirectory(for: group.id)
-                    let trashTarget = trashDir.appendingPathComponent("page_deleted_\(group.id)_\(Int(Date().timeIntervalSince1970))")
-                    try? FileManager.default.moveItem(at: dir, to: trashTarget)
-                }
-                NSLog("[ClipSlots] Page delete: \(groupsInPage.count) slot groups moved to .trash")
-            }
 
             // P2-3 (v2.10.9): evict each deleted group's cached SlotStorage and
             // notify the GUI to purge connection state for every removed group.
@@ -1880,7 +1971,7 @@ public final class SpecialSlotStorage {
     }
 
     /// Read-only enumeration. Busy storage is an error, never an apparently empty library.
-    public func batchGenerationGroups(slotCount: Int) throws -> [BatchGenerationGroup] {
+    public func batchGenerationGroups(slotCount: Int, groupIDs: Set<String>? = nil) throws -> [BatchGenerationGroup] {
         let index = try storageLock.withLock {
             guard !storageLock.isDegraded else { throw AgentCanvasError.busy }
             let index = loadIndex()
@@ -1888,7 +1979,9 @@ public final class SpecialSlotStorage {
             return index
         }
         return try index.pages.sorted { ($0.order, $0.id) < ($1.order, $1.id) }.flatMap { page in
-            try index.specialSlots.filter { $0.pageId == page.id && !Self.isReservedGroupId($0.id) }
+            try index.specialSlots.filter {
+                $0.pageId == page.id && !Self.isReservedGroupId($0.id) && (groupIDs?.contains($0.id) ?? true)
+            }
                 .sorted { ($0.order, $0.id) < ($1.order, $1.id) }.map { group in
                     let groupStorage = try storageLock.withLock {
                         guard loadIndex().specialSlots.contains(where: {
@@ -2125,9 +2218,23 @@ public final class SpecialSlotStorage {
                 ? try archive.seal(snapshot, storageRoot: baseDir, recoverLegacy: true) : snapshot
             defer { if snapshot.mediaArchiveID == nil { archive.releasePending(sealed.mediaArchiveID) } }
             let prepared = try archive.preparedForRestore(sealed)
-            let changes = affected.sorted().map { slot -> (live: URL, content: SlotContent) in
+            let changes = try affected.sorted().map { slot -> (live: URL, content: SlotContent) in
                 var content = prepared.slots[slot]!
-                content.label = prepared.labels[slot]
+                if snapshot.thumbnailOnly == true {
+                    guard var live = getOrUnknown(slot, in: snapshot.groupId) else { throw AgentCanvasError.busy }
+                    live.manualThumbnailId = content.manualThumbnailId
+                    live.pendingManualThumbnailData = content.pendingManualThumbnailData
+                    live.contentId = UUID().uuidString
+                    live.updatedAt = Date().timeIntervalSince1970
+                    live.label = getLabel(slot, in: snapshot.groupId)
+                    content = live
+                } else {
+                    content.label = prepared.labels[slot]
+                    if snapshot.preservesAttachments == true {
+                        guard let live = getOrUnknown(slot, in: snapshot.groupId) else { throw AgentCanvasError.busy }
+                        content.attachments = live.attachments
+                    }
+                }
                 return (specialSlotDirectory(for: snapshot.groupId).appendingPathComponent(String(slot)), content)
             }
             let storage = slotStorage(for: snapshot.groupId)
@@ -2138,7 +2245,22 @@ public final class SpecialSlotStorage {
                 let reader = SlotStorage(moveStagingDirectory: staged.deletingLastPathComponent())
                 var cold = reader.get(1)
                 cold.label = reader.getLabel(1)
-                try archive.validateRestored(cold, expected: expected)
+                if snapshot.thumbnailOnly == true {
+                    guard cold.manualThumbnailId == expected.manualThumbnailId,
+                          cold.attachments.map(\.id) == expected.attachments.map(\.id),
+                          cold.managedBodyFiles?.count == expected.managedBodyFiles?.count,
+                          cold.items.count == expected.items.count else { throw AgentCanvasError.writeFailed }
+                } else if snapshot.preservesAttachments == true {
+                    guard cold.attachments.map(\.id) == expected.attachments.map(\.id) else {
+                        throw AgentCanvasError.writeFailed
+                    }
+                    var body = cold, original = expected
+                    body.attachments = []
+                    original.attachments = []
+                    try archive.validateRestored(body, expected: original)
+                } else {
+                    try archive.validateRestored(cold, expected: expected)
+                }
                 if let id = expected.manualThumbnailId, let bytes = expected.pendingManualThumbnailData {
                     guard try Data(contentsOf: staged.appendingPathComponent("attachments/\(id).bin")) == bytes else {
                         throw AgentCanvasError.writeFailed
@@ -2291,7 +2413,7 @@ public final class SpecialSlotStorage {
 
     @discardableResult
     public func set(_ slot: Int, content: SlotContent, in specialSlotId: String, replacingLabel: Bool = false,
-                    preparedBody: PreparedSlotBody? = nil) -> Bool {
+                    preparedBody: PreparedSlotBody? = nil, attachmentSources: [UUID: URL] = [:]) -> Bool {
         var content = content
         content.timestamp = Date()
         // P2-14 (v2.10.6): 内容写入本身此前不持跨进程锁，仅随后的 touchSpecialSlot 持锁，
@@ -2317,7 +2439,7 @@ public final class SpecialSlotStorage {
                 }
                 backupSlotBeforeOverwriteIfNeeded(slot: slot, in: specialSlotId)
                 let result = slotStorage(for: specialSlotId).set(slot, content: content,
-                    replacingLabel: replacingLabel, preparedBody: preparedBody)
+                    replacingLabel: replacingLabel, preparedBody: preparedBody, attachmentSources: attachmentSources)
                 if result {
                     var index = loadIndex()
                     if let idx = index.specialSlots.firstIndex(where: { $0.id == specialSlotId }) {
@@ -2431,6 +2553,11 @@ public final class SpecialSlotStorage {
     }
 
     public func clearAllSlots(in specialSlotId: String) throws {
+        if role == .canvasPrivate, specialSlotId == Self.unfiledGroupId {
+            slotStorage(for: specialSlotId).finishPendingWritesBeforeMovingDirectory()
+            try withCanvasProjectPrivateGroupDeletion(id: specialSlotId) { _ in }
+            return
+        }
         // P2-4 (v2.10.9): content wipe + index touch in ONE withLock (see clear()).
         try storageLock.withLock {
             // STG-2 (v2.10.66): mirror the guard already present in set()/clear()/setLabel().
@@ -2449,9 +2576,9 @@ public final class SpecialSlotStorage {
             // directory with NO .trash backup — an unrecoverable data loss (e.g. importing a
             // .clipslotspack in overwrite mode wiped the entire target group forever). Snapshot
             // the whole group directory into .trash first (soft delete, 30-day recovery),
-            // matching delete-group / overwrite-write semantics. Failure only logs; it does not
-            // block the wipe (the wipe is what the caller asked for).
-            backupGroupBeforeClearIfNeeded(specialSlotId: specialSlotId)
+            // matching delete-group / overwrite-write semantics. A failed backup must
+            // preserve the live contents, including the default project's private group.
+            try backupGroupBeforeClearIfNeeded(specialSlotId: specialSlotId)
             // A-3 (v2.10.31): the group was just snapshotted above, so tell the low-level wipe
             // to skip its own (now defensive-only) `.trash` snapshot and avoid a duplicate entry.
             try slotStorage(for: specialSlotId).clearAll(backupToTrash: false)
@@ -2468,17 +2595,17 @@ public final class SpecialSlotStorage {
     /// `backupSlotBeforeOverwriteIfNeeded` but at group granularity. Only backs up a group that
     /// actually has slot data on disk (skips empty groups to avoid polluting `.trash`). Must be
     /// called INSIDE `storageLock.withLock` so the snapshot is atomic w.r.t. concurrent writes.
-    private func backupGroupBeforeClearIfNeeded(specialSlotId: String) {
+    private func backupGroupBeforeClearIfNeeded(specialSlotId: String) throws {
         let groupDir = specialSlotDirectory(for: specialSlotId)
         guard FileManager.default.fileExists(atPath: groupDir.path) else { return }
         // Only back up if the group has at least one numeric slot dir (real content); a bare /
         // freshly-created group dir is not worth a .trash entry.
-        let hasSlotData = (try? FileManager.default.contentsOfDirectory(
-            at: groupDir, includingPropertiesForKeys: nil))?
-            .contains(where: { Int($0.lastPathComponent) != nil }) ?? false
+        let hasSlotData = try FileManager.default.contentsOfDirectory(
+            at: groupDir, includingPropertiesForKeys: nil)
+            .contains(where: { Int($0.lastPathComponent) != nil })
         guard hasSlotData else { return }
         let trashDir = baseDir.appendingPathComponent(".trash")
-        try? FileManager.default.createDirectory(at: trashDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: trashDir, withIntermediateDirectories: true)
         // 命名 group_cleared_<specialSlotId>_<秒.毫秒>：末段为 Double 时间戳，可被 trashEntryDate() 识别、
         // 参与统一的保留期/条数清理。
         var ts = Date().timeIntervalSince1970
@@ -2497,8 +2624,8 @@ public final class SpecialSlotStorage {
             // processes for seconds. Clone keeps the group dir in place (so SlotStorage.clearAll's
             // remove/recreate is unaffected) yet completes in constant time on APFS.
             guard cloneOrCopyItem(at: groupDir, to: trashTarget) else {
-                NSLog("[ClipSlots] PK-1: 清空整组前备份到 .trash 失败（不阻断清空）group=\(specialSlotId)")
-                return
+                throw CanvasPrivateGroupDeletionFailure(message: "清空整组前备份失败，原内容已保留",
+                    recoveryPaths: [], rollbackErrors: [])
             }
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 self?.cleanupTrash()
@@ -2606,6 +2733,184 @@ public final class SpecialSlotStorage {
         }
     }
 
+    // MARK: - Space Trash
+
+    private var trashDirectory: URL { baseDir.appendingPathComponent(".trash", isDirectory: true) }
+
+    private func commitSpaceDeletion(_ index: SpecialSlotIndex, origin: SlotPage, page: SlotPage?,
+                                     groups: [SpecialSlot]) throws {
+        let fm = FileManager.default
+        let now = Date()
+        let id = "space_\(UUID().uuidString)_\(Int(now.timeIntervalSince1970))"
+        let archive = trashDirectory.appendingPathComponent(id, isDirectory: true)
+        try fm.createDirectory(at: archive, withIntermediateDirectories: true)
+        let folders = groups.map(\.id).filter { fm.fileExists(atPath: specialSlotDirectory(for: $0).path) }
+        let entry = SpaceTrashEntry(id: id, removedAt: now, page: page, originPage: origin, groups: groups,
+                                    directoryIDs: Set(folders))
+        do {
+            try JSONEncoder().encode(entry).write(to: archive.appendingPathComponent("entry.json"), options: .atomic)
+            try saveIndex(index)
+        } catch {
+            try? fm.removeItem(at: archive)
+            throw error
+        }
+        // The record is durable before the index changes. A failed or interrupted
+        // move leaves the original directory available for restoration.
+        for group in groups {
+            let live = specialSlotDirectory(for: group.id)
+            guard fm.fileExists(atPath: live.path) else { continue }
+            do { try fm.moveItem(at: live, to: archive.appendingPathComponent(group.id, isDirectory: true)) }
+            catch { NSLog("[ClipSlots] Recovery directory move failed; original retained: \(ApplicationDiagnostics.error(error))") }
+        }
+    }
+
+    public func spaceTrashEntries() -> [SpaceTrashEntry] {
+        guard role == .main else { return [] }
+        let index = loadIndex()
+        let files = (try? FileManager.default.contentsOfDirectory(at: trashDirectory,
+            includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+        return files.compactMap { url in
+            guard let entry = spaceTrashRecord(url.lastPathComponent),
+                  !spaceTrashEntryIsLive(entry, in: index)
+            else { return nil }
+            return entry
+        }.sorted { ($0.removedAt, $0.id) > ($1.removedAt, $1.id) }
+    }
+
+    private func spaceTrashEntryIsLive(_ entry: SpaceTrashEntry, in index: SpecialSlotIndex) -> Bool {
+        entry.groups.contains { group in index.specialSlots.contains { $0.id == group.id } }
+            || (entry.page.map { page in index.pages.contains { $0.id == page.id } } ?? false)
+    }
+
+    /// Old archives contain raw slot folders but no page/group descriptors.
+    /// Leave them in place so they can be inspected without guessing ownership.
+    public func legacySpaceTrashLocation() -> URL? {
+        guard role == .main,
+              let names = try? FileManager.default.contentsOfDirectory(atPath: trashDirectory.path),
+              names.contains(where: { name in
+                  ["deleted_", "page_deleted_", "slot_cleared_", "group_cleared_", "slot_overwritten_"]
+                      .contains(where: { name.hasPrefix($0) })
+              }) else { return nil }
+        return trashDirectory
+    }
+
+    public func restoreSpaceTrashEntry(id: String, allowedPageIDs: Set<String>) throws {
+        try storageLock.withLock {
+            guard role == .main, let entry = spaceTrashRecord(id), allowedPageIDs.contains(entry.pageID)
+            else { throw SpaceTrashError.unavailable }
+            var index = loadIndex()
+            guard index.schemaVersion >= 2,
+                  entry.groups.allSatisfy({ group in !index.specialSlots.contains { $0.id == group.id } })
+            else { throw SpaceTrashError.conflict }
+            if var page = entry.page {
+                guard !index.pages.contains(where: { $0.id == page.id }) else { throw SpaceTrashError.conflict }
+                page.name = restoredName(page.name, among: index.pages.map(\.name))
+                var pages = index.pages.sorted { ($0.order, $0.id) < ($1.order, $1.id) }
+                pages.insert(page, at: min(max(0, page.order), pages.count))
+                for offset in pages.indices { pages[offset].order = offset }
+                index.pages = pages
+                index.specialSlots.append(contentsOf: entry.groups)
+            } else {
+                guard var group = entry.groups.first, index.pages.contains(where: { $0.id == group.pageId })
+                else { throw SpaceTrashError.originalPageMissing }
+                var siblings = index.specialSlots.filter { $0.pageId == group.pageId }
+                    .sorted { ($0.order, $0.id) < ($1.order, $1.id) }
+                guard siblings.count < index.settings.maxSpecialSlots else { throw SpaceTrashError.pageFull }
+                group.name = restoredName(group.name, among: siblings.map(\.name))
+                if !siblings.contains(where: { $0.id == group.parentGroupId }) { group.parentGroupId = nil }
+                siblings.insert(group, at: min(max(0, group.order), siblings.count))
+                for offset in siblings.indices { siblings[offset].order = offset }
+                index.specialSlots.removeAll { $0.pageId == group.pageId }
+                index.specialSlots.append(contentsOf: siblings)
+            }
+
+            let fm = FileManager.default
+            let archive = trashDirectory.appendingPathComponent(id, isDirectory: true)
+            var moves: [(archived: URL, live: URL)] = []
+            do {
+                for group in entry.groups {
+                    let archived = archive.appendingPathComponent(group.id, isDirectory: true)
+                    let live = specialSlotDirectory(for: group.id)
+                    if fm.fileExists(atPath: archived.path) {
+                        guard !fm.fileExists(atPath: live.path) else { throw SpaceTrashError.conflict }
+                        try fm.moveItem(at: archived, to: live)
+                        moves.append((archived, live))
+                    } else if entry.directoryIDs.contains(group.id) {
+                        guard fm.fileExists(atPath: live.path) else { throw SpaceTrashError.unavailable }
+                    } else if fm.fileExists(atPath: live.path) {
+                        throw SpaceTrashError.conflict
+                    }
+                }
+                try saveIndex(index)
+            } catch {
+                // If a rollback is interrupted the recovery record still points
+                // to the original IDs; it can recover any folders already moved.
+                for move in moves.reversed() { try? fm.moveItem(at: move.live, to: move.archived) }
+                throw error
+            }
+            for group in entry.groups { evictStorageCacheAndNotifyGroupDeletion(groupId: group.id) }
+            try? fm.removeItem(at: archive)
+        }
+    }
+
+    public func purgeSpaceTrashEntry(id: String, allowedPageIDs: Set<String>) throws {
+        try storageLock.withLock {
+            guard role == .main, !storageLock.isDegraded,
+                  let entry = spaceTrashRecord(id), allowedPageIDs.contains(entry.pageID)
+            else { throw SpaceTrashError.unavailable }
+            // Do not use the fallback index for an irreversible operation.
+            let index = try queue.sync { try decoder.decode(SpecialSlotIndex.self, from: Data(contentsOf: indexURL)) }
+            guard index.schemaVersion >= 2, !spaceTrashEntryIsLive(entry, in: index)
+            else { throw SpaceTrashError.conflict }
+            let archive = trashDirectory.appendingPathComponent(id, isDirectory: true)
+            let fm = FileManager.default
+            for directory in [trashDirectory, archive] {
+                let values = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                guard values.isDirectory == true, values.isSymbolicLink == false else { throw SpaceTrashError.conflict }
+            }
+            if entry.directoryIDs.contains(where: {
+                !fm.fileExists(atPath: archive.appendingPathComponent($0).path)
+                    && fm.fileExists(atPath: specialSlotDirectory(for: $0).path)
+            }) {
+                // A previously interrupted soft deletion may still have files in
+                // the original directory. Restore can recover them; purge never removes live paths.
+                throw SpaceTrashError.incompleteArchive
+            }
+            // Keep the record discoverable if removal fails partway through.
+            for group in entry.groups {
+                let folder = archive.appendingPathComponent(group.id, isDirectory: true)
+                if fm.fileExists(atPath: folder.path) { try fm.removeItem(at: folder) }
+            }
+            try fm.removeItem(at: archive)
+        }
+    }
+
+    private func spaceTrashRecord(_ id: String) -> SpaceTrashEntry? {
+        let parts = id.split(separator: "_")
+        guard parts.count == 3, parts[0] == "space", UUID(uuidString: String(parts[1])) != nil,
+              Int(parts[2]) != nil else { return nil }
+        let url = trashDirectory.appendingPathComponent(id, isDirectory: true).appendingPathComponent("entry.json")
+        guard let data = try? Data(contentsOf: url), let entry = try? JSONDecoder().decode(SpaceTrashEntry.self, from: data),
+              entry.id == id, entry.page == nil || entry.page?.id == entry.pageID,
+              entry.page != nil || entry.groups.count == 1,
+              entry.directoryIDs.isSubset(of: Set(entry.groups.map(\.id))),
+              Set(entry.groups.map(\.id)).count == entry.groups.count,
+              entry.groups.allSatisfy({ $0.pageId == entry.pageID && !Self.isReservedGroupId($0.id)
+                  && !$0.id.isEmpty && !$0.id.hasPrefix(".") && !$0.id.contains("/") })
+        else { return nil }
+        return entry
+    }
+
+    private func restoredName(_ title: String, among existing: [String]) -> String {
+        guard existing.contains(title) else { return title }
+        for ordinal in 2...(existing.count + 2) {
+            let suffix = " (\(ordinal))"
+            let candidate = String(title.prefix(max(1, 30 - suffix.count))) + suffix
+            if !existing.contains(candidate) { return candidate }
+        }
+        return title
+    }
+
     // MARK: - Trash Auto-Cleanup (v2.9.5, Feature #1)
 
     /// Retention policy for `.trash` entries produced by delete-group / delete-page.
@@ -2636,10 +2941,17 @@ public final class SpecialSlotStorage {
     /// break the delete that triggered it. Runs on delete and at startup.
     public func cleanupTrash(retentionDays: Int = SpecialSlotStorage.trashRetentionDays,
                              maxEntries: Int = SpecialSlotStorage.trashMaxEntries) {
+        // A GUI restore and a CLI startup may run together. Never prune a
+        // recovery record while another process is moving its live folders.
+        try? storageLock.withCancellableLock(timeout: 0.5, isCancelled: { false }) {
+            pruneTrash(retentionDays: retentionDays, maxEntries: maxEntries)
+        }
+    }
+
+    private func pruneTrash(retentionDays: Int, maxEntries: Int) {
         let fm = FileManager.default
-        let trashDir = baseDir.appendingPathComponent(".trash")
         guard let entries = try? fm.contentsOfDirectory(
-            at: trashDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
+            at: trashDirectory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
             return
         }
 

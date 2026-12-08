@@ -96,7 +96,8 @@ public final class CanvasStructureCopyTransaction {
     private func validProject(_ id: String) -> Bool { id == CanvasProject.defaultId || UUID(uuidString: id) != nil }
 
     public func append(_ capture: CanvasStructureCapture, to before: CanvasDocument, projectID: String,
-                       slots: [Int], delta: CGSize, checkpoint: ((Int) throws -> Void)? = nil) throws -> CanvasDocument {
+                       slots: [Int], delta: CGSize, templateID: UUID? = nil,
+                       checkpoint: ((Int) throws -> Void)? = nil) throws -> CanvasDocument {
         guard validProject(projectID), delta.width.isFinite, delta.height.isFinite,
               slots.count == capture.graph.nodes.count, Set(slots).count == slots.count,
               slots.allSatisfy({ (1...SpecialSlotStorage.unfiledCapacity).contains($0) }) else {
@@ -135,6 +136,26 @@ public final class CanvasStructureCopyTransaction {
             copy.outputAttachmentIds = node.outputAttachmentIds.compactMap { attachments[$0] }
             copy.mediaLayoutAttachmentID = node.mediaLayoutAttachmentID.flatMap { attachments[$0] }
                 ?? content.attachments.first?.id.uuidString
+            if var tools = node.tools {
+                tools.resourceAttachmentID = tools.resourceAttachmentID.flatMap { attachments[$0] }
+                tools.cloudResources = tools.cloudResources.map { resources in
+                    Dictionary(uniqueKeysWithValues: resources.compactMap { key, value in attachments[key].map { ($0, value) } })
+                }
+                tools.timeline.clips = tools.timeline.clips.compactMap { clip in
+                    guard let id = attachments[clip.attachmentID] else { return nil }
+                    var remapped = clip; remapped.attachmentID = id
+                    return remapped
+                }
+                for index in tools.stage.entities.indices {
+                    tools.stage.entities[index].attachmentID = tools.stage.entities[index].attachmentID.flatMap { attachments[$0] }
+                }
+                if var cloud = tools.cloudGeneration {
+                    cloud.inputAttachmentID = cloud.inputAttachmentID.flatMap { attachments[$0] }
+                    cloud.task = nil; cloud.replacesReceiptID = nil
+                    tools.cloudGeneration = cloud
+                }
+                copy.tools = tools
+            }
             copies.append(copy); contents.append(content)
         }
         let edgeTime = Date()
@@ -151,13 +172,15 @@ public final class CanvasStructureCopyTransaction {
         }
         next.nodes += copies; next.edges += newEdges
         next.nodes = CanvasEdgeGraph.reconcilingDraftReferences(nodes: next.nodes, edges: next.edges)
+        next.nodes = CanvasEdgeGraph.enablingTextMediaGenerators(nodes: next.nodes, edges: next.edges)
         next.groups += capture.graph.groups.map { group in
             var copy = group
             copy.id = groupMap[group.id]!
             copy.nodeIDs = group.nodeIDs.compactMap { mapping[$0] }
             copy.parentGroupID = group.parentGroupID.flatMap { groupMap[$0] }
             copy.containerFrame = group.containerFrame?.offsetBy(dx: delta.width, dy: delta.height)
-            copy.measuredLayoutSignature = nil; copy.workflowSkillID = nil
+            copy.measuredLayoutSignature = nil
+            if copy.parentGroupID == nil, let templateID { copy.workflowSkillID = templateID }
             return copy
         }
         next.piles += capture.graph.piles.map { pile in

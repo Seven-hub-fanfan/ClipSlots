@@ -29,14 +29,6 @@ struct CanvasGroupNodeMeasurement: View {
     }
 }
 
-struct CanvasGroupWorkflowDraft: Identifiable {
-    let id = UUID()
-    let skill: WorkflowSkill
-    let context: CanvasAgentContext
-    let original: WorkflowSkill?
-    let onSaved: () -> Void
-}
-
 struct CanvasGroupToolbar: View {
     let group: CanvasNodeGroup
     let running: Bool
@@ -45,12 +37,15 @@ struct CanvasGroupToolbar: View {
     let color: (CanvasGroupColor?) -> Void
     let layout: (CanvasGroupLayoutType) -> Void
     let run: () -> Void
-    let save: () -> Void
+    let templateRoot: URL
+    let templateCover: () -> SlotContent.SlotAttachment?
+    let saveTemplate: (CanvasGroupTemplateRequest) async throws -> Void
     let ungroup: () -> Void
     let download: () -> Void
     let duplicate: () -> Void
     @State private var showingColors = false
     @State private var showingLayouts = false
+    @State private var showingTemplate = false
     var body: some View {
         HStack(spacing: 0) {
             Button { showingColors.toggle() } label: { glyph("paintpalette", "背景色") }
@@ -87,7 +82,16 @@ struct CanvasGroupToolbar: View {
             separator
             action(running ? "stop.fill" : "play.fill", running ? "停止运行" : "运行全部",
                    enabled: running || canRun, run)
-            action("square.stack.3d.up", group.workflowSkillID == nil ? "保存工作流" : "更新工作流", save)
+            Button { showingTemplate.toggle() } label: {
+                glyph("square.stack.3d.up", group.workflowSkillID == nil ? "存为工作流" : "更新工作流")
+            }
+            .buttonStyle(WorkspaceAssetChromeButtonStyle(radius: 12, selected: showingTemplate))
+            .accessibilityIdentifier("canvas-group-save-template")
+            .canvasParameterPopover(isPresented: $showingTemplate, preferredEdge: .maxY, allowsOpenPanel: true) {
+                CanvasGroupTemplatePopover(root: templateRoot, groupName: group.name, linkedID: group.workflowSkillID,
+                    defaultCover: templateCover(), onClose: { showingTemplate = false }, save: saveTemplate)
+                    .id(group.id)
+            }
             separator
             action("plus.square.on.square", "创建副本", duplicate)
             action("square.dashed", "解除编组", ungroup)
@@ -104,10 +108,10 @@ struct CanvasGroupToolbar: View {
     private func glyph(_ symbol: String, _ name: String) -> some View {
         VStack(spacing: 5) {
             Image(systemName: symbol).font(.system(size: 16)).frame(height: 19)
-            Text(name).font(.system(size: 9, weight: .medium)).lineLimit(1).fixedSize()
+            AppLocalizedText(name).font(.system(size: 9, weight: .medium)).lineLimit(1).fixedSize()
         }
         .foregroundColor(CanvasSkin.chromeInk).frame(width: 50, height: 52)
-        .contentShape(RoundedRectangle(cornerRadius: 12)).help(explanation(name)).accessibilityLabel(name)
+        .contentShape(RoundedRectangle(cornerRadius: 12)).localizedHelp(explanation(name)).localizedAccessibilityLabel(name)
     }
     private func explanation(_ name: String) -> String {
         switch name {
@@ -115,7 +119,7 @@ struct CanvasGroupToolbar: View {
         case "布局": return "按方格或连线依赖，自动整理组内节点"
         case "运行全部": return "确认后按依赖顺序生成组内全部任务"
         case "停止运行": return "停止后续执行，已提交任务可继续取回"
-        case "保存工作流", "更新工作流": return "把组内节点、提示词和连线保存为可复用工作流"
+        case "存为工作流", "更新工作流": return "把组内节点、提示词和连线存为工作流"
         case "解除编组": return "移除容器，保留所有节点、内容和连线"
         case "批量下载": return "下载组内已有的图片和视频原文件"
         default: return name
@@ -409,7 +413,12 @@ extension CanvasWorkspaceView {
                         run: {
                             if running { canvas.stopSelectionGeneration() }
                             else { requestGroupRun(group) }
-                        }, save: { saveGroupWorkflow(group) },
+                        }, templateRoot: canvas.workspaceDataRoot,
+                        templateCover: {
+                            members.lazy.compactMap { previewableMedia(of: $0) }
+                                .first { $0.canvasIsImageLike || $0.canvasIsVideoLike }
+                        },
+                        saveTemplate: { try await saveGroupTemplate(group.id, request: $0) },
                         ungroup: { canvas.ungroupGroup(group.id) },
                         download: { downloadGroupMedia(group) },
                         duplicate: {
@@ -478,27 +487,33 @@ extension CanvasWorkspaceView {
         return skill
     }
 
-    func saveGroupWorkflow(_ group: CanvasNodeGroup) {
-        do {
-            let context = CanvasAgentContext(canvas: canvas, store: store, projectID: canvas.activeProjectId)
-            context.onLeaveProject = { groupWorkflowDraft = nil }
-            var draft = try groupWorkflow(group)
-            var original: WorkflowSkill?
-            if let id = group.workflowSkillID,
-               let entry = WorkflowSkillStore().list(projectID: canvas.activeProjectId).first(where: { $0.id == id }) {
-                let saved = try WorkflowSkillStore().load(entry, projectID: canvas.activeProjectId)
-                draft.id = saved.id; draft.version = saved.version
-                draft.scope = saved.scope; draft.projectID = saved.projectID
-                draft.method = saved.method; draft.summary = saved.summary
-                original = saved
+    func saveGroupTemplate(_ id: String, request: CanvasGroupTemplateRequest) async throws {
+        guard let group = canvas.groups.first(where: { $0.id == id }),
+              !canvas.projectHomePresented, !canvas.connectionPolicy.readOnly else { throw AgentCanvasError.staleTarget }
+        let project = canvas.activeProjectId, root = canvas.workspaceDataRoot
+        let captured = try groupWorkflow(group)
+        let entry = try await Task.detached(priority: .userInitiated) {
+            let templates = WorkflowSkillStore(root: root)
+            var draft = captured
+            switch request {
+            case let .create(name, summary, tags, cover):
+                draft.name = name; draft.summary = summary
+                return try templates.save(draft, tags: tags, coverJPEG: cover)
+            case .update(let existing):
+                let original = try templates.load(existing)
+                draft.id = original.id; draft.version = original.version
+                draft.name = original.name; draft.summary = original.summary; draft.method = original.method
+                return try templates.save(draft, expectedVersion: original.version)
             }
-            let skillID = draft.id
-            groupWorkflowDraft = .init(skill: draft, context: context, original: original, onSaved: {
-                guard context.isActive else { return }
-                canvas.attachGroupWorkflow(group.id, skillID: skillID)
-                store.transientUI.showToast("编组工作流已保存")
-            })
-        } catch { store.transientUI.showToast(error.localizedDescription) }
+        }.value
+        NotificationCenter.default.post(name: .workspaceWorkflowTemplateSaved, object: nil)
+        AgentSkillLibrary.shared.refreshWorkflows(projectID: project)
+        AgentSkillLibrary.shared.refreshWorkflows(projectID: nil)
+        guard canvas.activeProjectId == project, canvas.groups.contains(where: { $0.id == id }) else { return }
+        canvas.attachGroupWorkflow(id, skillID: entry.id)
+        canvas.isLibraryExpanded = true
+        workspaceAssets.showSavedTemplate(entry.id)
+        store.transientUI.showToast(request.isUpdate ? "工作流已更新" : "已存入资产库工作流")
     }
 
     func downloadGroupMedia(_ group: CanvasNodeGroup) {
@@ -513,7 +528,7 @@ extension CanvasWorkspaceView {
                         _ = try await CanvasImageDownloads.shared.save(file: file, taskID: node.taskId ?? node.id)
                     } else {
                         let root = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
-                            .appendingPathComponent("ClipSlots")
+            .appendingPathComponent("ClipFlow")
                         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
                         let target = root.appendingPathComponent(UUID().uuidString + "-" + file.lastPathComponent)
                         try FileManager.default.copyItem(at: file, to: target)
@@ -521,7 +536,7 @@ extension CanvasWorkspaceView {
                     count += 1
                 } catch { store.transientUI.showToast("下载失败：" + error.localizedDescription); return }
             }
-            store.transientUI.showToast("已下载 \(count) 个文件到 Downloads/ClipSlots")
+            store.transientUI.showToast("已下载 \(count) 个文件到 Downloads/ClipFlow")
         }
     }
 }

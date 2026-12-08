@@ -1,0 +1,9 @@
+{
+  "files": 2604,
+  "bytes": 188006825,
+  "fetched": 6,
+  "failures": {
+    "/v/8cf146fc4a/app/procgen/agent/assets/live-source.mjs": "Original server returned HTML for asset path",
+    "/v/8cf146fc4a/app/procgen/agent/assets/rerank.mjs": "Original server returned HTML for asset path"
+  }
+}

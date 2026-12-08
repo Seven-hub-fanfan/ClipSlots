@@ -7,6 +7,7 @@ import ClipSlotsKit
 // could receive hover/drag events.
 
 struct SlotNodeView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let slot: Int
     let content: SlotContent?
     let colorId: Int?
@@ -22,11 +23,11 @@ struct SlotNodeView: View {
                 HStack(spacing: 8) {
                     Text("\(slot)")
                         .font(.system(size: 13, weight: .bold))
-                        // v2.9.18: 彩色圆底上的编号文字统一到 AppTheme.onAccentText。
-                        .foregroundColor(AppTheme.onAccentText)
+                        .foregroundColor(colorId.map { colorScheme == .light ? .white : SlotConnectionColor.ink(for: $0) } ?? AppTheme.minimalCTAInk)
                         .frame(width: 24, height: 24)
-                        .background(Circle().fill(SlotConnectionColor.color(for: colorId) == .clear ? .accentColor : SlotConnectionColor.color(for: colorId)))
-                    Text(slotDisplayName)
+                        .background(Circle().fill(colorId.map { SlotConnectionColor.color(for: $0) } ?? AppTheme.minimalCTAFill))
+                        .accessibilityIdentifier("connection-node-number-\(slot)")
+                    AppLocalizedText("槽位 %ld", slot)
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
                     Spacer()
@@ -34,7 +35,7 @@ struct SlotNodeView: View {
                         Circle().fill(SlotConnectionColor.color(for: colorId)).frame(width: 7, height: 7)
                     }
                 }
-                Text(nodePreview)
+                AppLocalizedText(content: { language in nodePreview(language: language) })
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .lineLimit(2)
@@ -52,25 +53,26 @@ struct SlotNodeView: View {
             }
         }
         // v2.9.18: 卡片圆角硬编码 14 收敛到 AppTheme.cornerRadius（不改布局尺寸逻辑）。
-        .background(RoundedRectangle(cornerRadius: AppTheme.cornerRadius).fill(Color(NSColor.controlBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: AppTheme.cornerRadius).stroke(SlotConnectionColor.color(for: colorId).opacity(colorId == nil ? 0.18 : 0.8), lineWidth: colorId == nil ? 1 : 2))
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(AppTheme.elevatedBackground))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(AppTheme.subtleBorder, lineWidth: 1))
         // v2.9.19: hover 时叠加蓝色高亮描边。此前 isHovered 参数被接收却从未在 body 中使用，
         // 导致节点 hover 没有视觉反馈；这里用 accentColor 描边，深浅色均自动适配。
         // 未 hover 时 opacity=0 且不加动画，鼠标移出立即消失（无拖尾）。
-        .overlay(RoundedRectangle(cornerRadius: AppTheme.cornerRadius).stroke(Color.accentColor.opacity(isHovered ? 0.9 : 0), lineWidth: 2))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(AppTheme.minimalCardHoverBorder.opacity(isHovered ? 1 : 0), lineWidth: 1.5))
         .shadow(color: .black.opacity(0.08), radius: 8, x: 0, y: 3)
     }
 
     // v2.7.9: Node title shows slot name, not content preview.
-    private var slotDisplayName: String { "槽位 \(slot)" }
-
-    private var nodePreview: String {
-        guard let content else { return "拖拽端口建立连接" }
+    private func nodePreview(language: AppInterfaceLanguage) -> String {
+        guard let content else { return AppInterfaceStrings.text("拖拽端口建立连接", language: language) }
         let text = content.plainText ?? ""
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }
-        if content.hasImage || content.isImageFile { return "[图片]" }
-        if content.isFileContent { return "[文件] \(content.fileDisplayName ?? "")" }
+        if content.hasImage || content.isImageFile { return AppInterfaceStrings.text("[图片]", language: language) }
+        if content.isFileContent {
+            return AppInterfaceStrings.format("[文件] %@", language: language, arguments: [content.fileDisplayName ?? ""])
+        }
+        if content.isEmpty { return AppInterfaceStrings.text("(空)", language: language) }
         return content.preview
     }
 }
@@ -86,6 +88,7 @@ enum SlotNodeLayout {
 // v2.7.69: A labelled 📎「附件」pill. Rendered by NodeAttachmentBarOverlay at the
 // canvas level ABOVE NodePortOverlay so its taps are never swallowed.
 struct NodeAttachmentButton: View {
+    @Environment(\.colorScheme) private var colorScheme
     let slot: Int
     @ObservedObject var store: SlotStoreObservable
     @State private var showingAttachments = false
@@ -99,7 +102,8 @@ struct NodeAttachmentButton: View {
     // v2.10.23: 控制器改用全局单例 AttachmentManagerPanelController.shared，所有槽位共用同一个
     //           NSPopover 生命周期，切换槽位时「关→开」串行化，消除动画打架/卡顿。
     private var panelController: AttachmentManagerPanelController { .shared }
-    @State private var buttonAnchor = AttachmentButtonScreenAnchor()
+    @State private var ownButtonAnchor = AttachmentButtonScreenAnchor()
+    private var buttonAnchor: AttachmentButtonScreenAnchor { sharedDropAnchor ?? ownButtonAnchor }
 
     // v2.7.75: persisted preference — when true, the red ✕ clears attachments
     // immediately without showing the confirm popover. Shared across all nodes.
@@ -135,6 +139,9 @@ struct NodeAttachmentButton: View {
     //   2) 未传时仍回退存储读，但 body 内**只求值一次**（见 body 里的 `let count`），9 次降为 1 次。
     var attachmentCountOverride: Int? = nil
     var groupId: String? = nil
+    var sharedDropAnchor: AttachmentButtonScreenAnchor? = nil
+    /// Only the connection canvas supplies a wire color; other attachment controls retain their appearance.
+    var connectionColorId: Int? = nil
 
     /// 解析出本次渲染要用的附件数。**只应在 body 顶部求值一次**，然后把结果传下去。
     private var resolvedAttachmentCount: Int {
@@ -160,12 +167,14 @@ struct NodeAttachmentButton: View {
                 pill(count: count)
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("slot-attachment-\(slot)")
             .overlay {
                 if count > 0 {
                     FirstMouseClickHandle(action: toggleAttachmentPanel,
                         moveSource: {
-                            store.fileMoveSource(groupID: groupId ?? store.currentSpecialSlotId,
-                                slot: slot, moveAllAttachments: true)
+                            let target = groupId ?? store.currentSpecialSlotId
+                            return store.fileMoveSource(groupID: target, slot: slot, moveAllAttachments: true,
+                                rendered: store.displayedSpecialSlotId == target ? store.slots[slot] : nil)
                         },
                         dragImage: { CompactFileDrag.image(thumbnail:
                             NSImage(systemSymbolName: "paperclip", accessibilityDescription: nil), count: count) },
@@ -303,7 +312,9 @@ struct NodeAttachmentButton: View {
     }
 
     private func pill(count: Int) -> some View {
-        HStack(spacing: 4) {
+        let tint = connectionColorId.map { SlotConnectionColor.color(for: $0) }
+        let ink = connectionColorId.map { colorScheme == .light ? Color.white : SlotConnectionColor.ink(for: $0) }
+        return HStack(spacing: 4) {
             Image(systemName: count > 0 ? "paperclip.circle.fill" : "paperclip")
                 .font(.system(size: 12, weight: .semibold))
             AppLocalizedText(count > 0 ? "附件 %ld" : "附件", count)
@@ -314,17 +325,17 @@ struct NodeAttachmentButton: View {
         // v2.11.7 hotfix: 「有附件」这一档原先是品牌渐变胶囊——它表达的是数量而不是状态，
         // 而且每张有附件的卡上都有一枚，是简洁模式下最大片的彩色残留。改走 chromeAccentTile：
         // 多彩模式仍是原来的渐变，简洁模式变成中性实底 + 深墨字。
-        .foregroundColor(count > 0 ? AppTheme.chromeAccentTileInk : .secondary)
+        .foregroundColor(ink ?? (count > 0 ? AppTheme.chromeAccentTileInk : .secondary))
         .padding(.horizontal, 8)
         .frame(height: 22)
         .background(
             Capsule().fill(
-                count > 0
+                tint.map { AnyShapeStyle($0) } ?? (count > 0
                     ? AppTheme.chromeAccentTile
-                    : AnyShapeStyle(Color(NSColor.controlBackgroundColor))
+                    : AnyShapeStyle(Color(NSColor.controlBackgroundColor)))
             )
         )
-        .overlay(Capsule().stroke(Color.secondary.opacity(count > 0 ? 0 : 0.35), lineWidth: 1))
+        .overlay(Capsule().stroke(Color.secondary.opacity(tint != nil || count > 0 ? 0 : 0.35), lineWidth: 1))
         .contentShape(Capsule())
     }
 }

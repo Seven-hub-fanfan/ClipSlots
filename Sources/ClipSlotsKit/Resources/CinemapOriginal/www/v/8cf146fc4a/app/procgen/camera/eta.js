@@ -1,0 +1,1 @@
+import{T as f}from"./i18n.js";function a(t,o){return t=t-0,r()[t]}function e(t,{approx:o=!1}={}){const n=Math.max(0,Math.floor(+t||0)),x=Math.floor(n/60)+":"+String(n%60)[a(0)](2,"0");return o?f("约 "+x,"~"+x):x}function r(){const t=["padStart"];return r=function(){return t},r()}export{e as etaText};

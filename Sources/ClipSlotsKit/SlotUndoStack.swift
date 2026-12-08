@@ -31,6 +31,12 @@ public struct SlotUndoSnapshot: Codable {
     public var mediaArchiveID: String?
     /// Title history changes labels only; later body/attachment edits survive undo.
     public var labelsOnly: Bool?
+    /// A cover change owns only its previous cover. Restore merges it into the
+    /// latest body and attachments, which may be far larger than the history cap.
+    public var thumbnailOnly: Bool?
+    /// Replacing the body preserves existing attachments. Do not copy those
+    /// attachments into history or replace their latest versions on undo.
+    public var preservesAttachments: Bool?
 
     public init(slots: [Int: SlotContent],
                 labels: [Int: String],
@@ -39,7 +45,9 @@ public struct SlotUndoSnapshot: Codable {
                 capturedAt: TimeInterval = Date().timeIntervalSince1970,
                 affectedSlots: [Int]? = nil,
                 mediaArchiveID: String? = nil,
-                labelsOnly: Bool? = nil) {
+                labelsOnly: Bool? = nil,
+                thumbnailOnly: Bool? = nil,
+                preservesAttachments: Bool? = nil) {
         self.slots = slots
         self.labels = labels
         self.title = title
@@ -48,6 +56,8 @@ public struct SlotUndoSnapshot: Codable {
         self.affectedSlots = affectedSlots
         self.mediaArchiveID = mediaArchiveID
         self.labelsOnly = labelsOnly
+        self.thumbnailOnly = thumbnailOnly
+        self.preservesAttachments = preservesAttachments
     }
 
     /// 内容身份签名（按 contentId + updatedAt，与 slotsSnapshotEqual 同源判据）。
@@ -58,7 +68,9 @@ public struct SlotUndoSnapshot: Codable {
             return "\(key):\(c.contentId):\(c.updatedAt)"
         }.joined(separator: "|")
         let labelPart = labels.keys.sorted().map { "\($0)=\(labels[$0] ?? "")" }.joined(separator: ",")
-        return "\(groupId)#\(slotPart)#\(labelPart)#\(affectedSlots?.sorted().description ?? "all")#\(labelsOnly == true)"
+        let signature = "\(groupId)#\(slotPart)#\(labelPart)#\(affectedSlots?.sorted().description ?? "all")#\(labelsOnly == true)"
+        if thumbnailOnly == true { return signature + "#thumbnail" }
+        return preservesAttachments == true ? signature + "#body" : signature
     }
 }
 
@@ -147,6 +159,11 @@ public struct SlotUndoStack: Codable {
     /// 已不再是同一条时间线，必须丢弃（与所有编辑器的 undo/redo 语义一致）。
     public mutating func removeAll(forGroup groupId: String) {
         entries.removeAll { $0.groupId == groupId }
+    }
+
+    @discardableResult
+    public mutating func removeOldest() -> SlotUndoSnapshot? {
+        entries.isEmpty ? nil : entries.removeFirst()
     }
 
     public func count(forGroup groupId: String) -> Int {

@@ -1,0 +1,1 @@
+import{engineGet as o,engineVersion as d}from"../engine-client.js";const t=new Map;function r(){const e=["western/world"];return r=function(){return e},r()}function s(e,n){return e=e-0,r()[e]}function x(e=29){let n=t.get(e);return n||(n=o(s(0),{seed:e,v:d()}).then(c=>JSON.parse(new TextDecoder().decode(c))),n.catch(()=>t.delete(e)),t.set(e,n)),n}export{x as westernWorld};

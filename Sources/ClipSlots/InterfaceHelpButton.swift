@@ -16,18 +16,18 @@ struct InterfaceHelpButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(title)
-        .accessibilityLabel(title)
+        .localizedHelp(title)
+        .localizedAccessibilityLabel(title)
         .accessibilityIdentifier(identifier)
         .popover(isPresented: $presented) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text(title).font(.system(size: 13, weight: .semibold))
+                    AppLocalizedText(title).font(.system(size: 13, weight: .semibold))
                     Spacer()
                     Button { presented = false } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.plain).accessibilityLabel("关闭说明")
+                        .buttonStyle(.plain).localizedAccessibilityLabel("关闭说明")
                 }
-                Text(text).font(.system(size: 12)).textSelection(.enabled)
+                AppLocalizedText(text).font(.system(size: 12)).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }.padding(16).frame(width: 320)
         }

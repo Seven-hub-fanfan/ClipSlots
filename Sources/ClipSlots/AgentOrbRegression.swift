@@ -100,8 +100,8 @@ import ClipSlotsKit
                 check(button()?.accessibilityLabel?() == "打开 Agent", "\(name) announces the closed launcher")
                 _ = button()?.accessibilityPerformPress?()
                 await settle()
-                check(state.open && state.clicks == 1 && gif?.asset == "agent-orb-active",
-                      "\(name) native press opens once and uses the original active GIF")
+                check(state.open && state.clicks == 1 && gif?.asset == "agent-orb-active" && gif?.image != nil,
+                      "\(name) native press opens once and loads the original active animation")
                 check(button()?.accessibilityLabel?() == "收起 Agent", "\(name) updates the open accessibility label")
                 _ = button()?.accessibilityPerformPress?()
                 await settle()

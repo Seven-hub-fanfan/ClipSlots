@@ -44,6 +44,20 @@ extension CanvasWorkspaceView {
             }
             inputRouter.anchorView?.window?.setContentSize(CGSize(width: 1440, height: 900))
             let directory = URL(fileURLWithPath: folder, isDirectory: true)
+            if env["CLIPSLOTS_PROJECT_TRASH_PROBE"] == "1" {
+                await runProjectTrashProbe(directory: directory)
+                return
+            }
+            if env["CLIPSLOTS_IMAGE_FILL_PROBE"] == "1" {
+                try? await Self.makeRegressionMedia(in: directory, timelinePreview: true)
+                await runImageFillProbe(directory: directory)
+                return
+            }
+            if env["CLIPSLOTS_SLOT_UI_PROBE"] == "1" {
+                if env["CLIPSLOTS_SLOT_MEDIA_PROBE"] == "1" { try? await Self.makeRegressionMedia(in: directory) }
+                await runSlotUIProbe(directory: directory)
+                return
+            }
             if env["CLIPSLOTS_TAPNOW_TOOL_PROBE"] == "1" {
                 await runTapNowToolProbe(directory: directory)
                 return
@@ -94,6 +108,7 @@ extension CanvasWorkspaceView {
                 return
             }
             if env["CLIPSLOTS_CONNECTION_INTERACTION_PROBE"] == "1" {
+                try? await Self.makeRegressionMedia(in: directory)
                 await runConnectionInteractionProbe(directory: directory)
                 return
             }
@@ -107,6 +122,9 @@ extension CanvasWorkspaceView {
                 return
             }
             if env["CLIPSLOTS_NODE_DESIGN_PROBE"] == "1" {
+                if env["CLIPSLOTS_TIMELINE_PICK_PROBE"] == "1" {
+                    try? await Self.makeRegressionMedia(in: directory, timelinePreview: true)
+                }
                 await runNodeDesignProbe(directory: directory)
                 return
             }
@@ -820,7 +838,7 @@ extension CanvasWorkspaceView {
             NSApp.terminate(nil)
     }
 
-    private static func makeRegressionMedia(in directory: URL) async throws {
+    private static func makeRegressionMedia(in directory: URL, timelinePreview: Bool = false) async throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let image = NSImage(size: CGSize(width: 640, height: 360))
         image.lockFocus()
@@ -845,13 +863,29 @@ extension CanvasWorkspaceView {
         writer.add(input)
         writer.startWriting()
         writer.startSession(atSourceTime: .zero)
-        for frame in 0..<12 {
+        for frame in 0..<(timelinePreview ? 30 : 12) {
             var pixel: CVPixelBuffer?
             CVPixelBufferCreate(kCFAllocatorDefault, 320, 180, kCVPixelFormatType_32ARGB, nil, &pixel)
             guard let pixel else { continue }
             CVPixelBufferLockBaseAddress(pixel, [])
             if let base = CVPixelBufferGetBaseAddress(pixel) {
-                memset(base, Int32(70 + frame * 8), CVPixelBufferGetDataSize(pixel))
+                if timelinePreview {
+                    let stride = CVPixelBufferGetBytesPerRow(pixel)
+                    for y in 0..<180 {
+                        let row = base.advanced(by: y * stride).assumingMemoryBound(to: UInt8.self)
+                        for x in 0..<320 {
+                            let shift = Int(36 * sin(Double(x + frame * 4) / 42))
+                            let sky = y < 95 + shift
+                            let sun = (x - 218) * (x - 218) + (y - 62) * (y - 62) < 31 * 31
+                            row[x * 4] = 255
+                            row[x * 4 + 1] = sun ? 255 : (sky ? 82 : 28)
+                            row[x * 4 + 2] = sun ? 196 : (sky ? 143 : 63)
+                            row[x * 4 + 3] = sun ? 91 : (sky ? 221 : 117)
+                        }
+                    }
+                } else {
+                    memset(base, Int32(70 + frame * 8), CVPixelBufferGetDataSize(pixel))
+                }
             }
             CVPixelBufferUnlockBaseAddress(pixel, [])
             while !input.isReadyForMoreMediaData {

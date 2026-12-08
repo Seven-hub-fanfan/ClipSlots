@@ -13,19 +13,19 @@ struct AgentApprovalPicker: View {
                 .background(showing ? TapSkin.subtleFill : .clear, in: Circle())
         }.buttonStyle(.plain)
             .disabled(model.isRunning || model.canResumeGateway || model.isControllingRun)
-            .help(model.automaticApproval ? "自动生成" : "手动确认")
-            .accessibilityLabel(model.automaticApproval ? "审批模式：自动生成" : "审批模式：手动确认")
+            .localizedHelp(content: { language in model.automaticApproval ? AppInterfaceStrings.text("自动生成", language: language) : AppInterfaceStrings.text("手动确认", language: language) })
+            .localizedAccessibilityLabel(content: { language in model.automaticApproval ? AppInterfaceStrings.text("审批模式：自动生成", language: language) : AppInterfaceStrings.text("审批模式：手动确认", language: language) })
             .accessibilityIdentifier("agent-approval-policy")
             .onChange(of: model.selectedConversationID) { _ in showing = false; about = false }
             .onChange(of: model.backendKind) { _ in showing = false; about = false }
             .popover(isPresented: $showing, arrowEdge: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     if about {
-                        Button("返回") { about = false }.buttonStyle(.plain).padding(8)
-                        Text("审批与访问范围").font(.system(size: 13, weight: .semibold)).padding(.horizontal, 10)
-                        Text("目录菜单控制可访问范围。审批菜单控制每次操作是否需要确认。更改目录范围不会更改审批选择。")
+                        Button(localized: "返回") { about = false }.buttonStyle(.plain).padding(8)
+                        AppLocalizedText("审批与访问范围").font(.system(size: 13, weight: .semibold)).padding(.horizontal, 10)
+                        AppLocalizedText("目录菜单控制可访问范围。审批菜单控制每次操作是否需要确认。更改目录范围不会更改审批选择。")
                             .font(.system(size: 11)).foregroundColor(TapSkin.secondaryInk).padding(10)
-                        Text("删除、清空和未声明的外部操作始终确认。拒绝、停止或会话切换会终止待批准操作。")
+                        AppLocalizedText("删除、清空和未声明的外部操作始终确认。拒绝、停止或会话切换会终止待批准操作。")
                             .font(.system(size: 11)).foregroundColor(TapSkin.secondaryInk).padding(10)
                     } else {
                         row("手动确认", detail: "生图、生视频和本地文件/目录操作均需每次确认。",
@@ -34,7 +34,7 @@ struct AgentApprovalPicker: View {
                             symbol: "checkmark.arrow.trianglehead.counterclockwise", automatic: true)
                         Divider().padding(.vertical, 5)
                         Button { about = true } label: {
-                            Text("了解更多").font(.system(size: 11)).foregroundColor(TapSkin.secondaryInk)
+                            AppLocalizedText("了解更多").font(.system(size: 11)).foregroundColor(TapSkin.secondaryInk)
                                 .padding(10).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityIdentifier("agent-approval-about")
                     }

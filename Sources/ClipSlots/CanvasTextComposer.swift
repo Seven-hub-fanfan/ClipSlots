@@ -9,6 +9,33 @@ struct CanvasLiveDocumentView<Content: View>: View {
     }
 }
 
+/// The canvas card and its floating dialog edit the same native document.
+struct CanvasDocumentEditor: View {
+    @ObservedObject var document: CanvasTextDocument
+    let font: NSFont
+    let placeholder: String
+    var autoFocus = true
+    var onFocus: (() -> Void)? = nil
+    var maximumHeight: CGFloat = 260
+    var onHeightChange: ((CGFloat) -> Void)? = nil
+    let onEnd: () -> Void
+
+    var body: some View {
+        CanvasPromptEditor(
+            text: Binding(get: { document.text }, set: { document.edit($0) }),
+            font: font,
+            onCommit: finishEditing, onCancel: finishEditing, onBlur: finishEditing,
+            autoFocus: autoFocus, placeholder: placeholder, onFocus: onFocus,
+            returnInsertsNewline: true, allowsLiveReplacement: true,
+            maximumHeight: maximumHeight, onHeightChange: onHeightChange)
+    }
+
+    private func finishEditing() {
+        document.saveSoon()
+        onEnd()
+    }
+}
+
 /// Native editing with a single explicit AI entry point. Both editors bind to
 /// the same slot document; the composer never owns a second prompt draft.
 struct CanvasTextComposer: View {
@@ -45,12 +72,8 @@ struct CanvasTextComposer: View {
         return AgentBackendCoordinator.kind(for: .sidebar)
     }
     private var modelLabel: String {
-        if let profile = node.modelProfileID != nil ? models.canvasProfile(for: node) : models.defaultProfile(.canvasText) { return ModelCatalogPresentation.text(profile.name) }
-        switch backend {
-        case .deepseek: return model
-        case .tika: return "Tika Agent"
-        case .gateway: return "可恢复 Agent"
-        }
+        if let profile = models.canvasTextProfile(for: node) { return ModelCatalogPresentation.text(profile.name) }
+        return "前往模型中心配置"
     }
 
     var body: some View {
@@ -72,14 +95,11 @@ struct CanvasTextComposer: View {
                 .help("使用当前画布 Agent 的模型润色正文")
                 .canvasControlRegion("composer-polish")
             }
-            CanvasPromptEditor(
-                text: Binding(get: { document.text }, set: { document.edit($0) }),
-                font: .systemFont(ofSize: 13),
-                onCommit: finishEditing, onCancel: finishEditing, onBlur: finishEditing,
-                autoFocus: editing, placeholder: "输入内容，实时同步到文本节点…",
-                onFocus: onBegin, returnInsertsNewline: true, allowsLiveReplacement: true,
+            CanvasDocumentEditor(document: document, font: .systemFont(ofSize: 13),
+                placeholder: node.kind == .slot ? "输入文字…" : "输入内容，实时同步到文本节点…",
+                autoFocus: editing, onFocus: onBegin,
                 maximumHeight: maximumEditorHeight,
-                onHeightChange: { editorHeight = $0 })
+                onHeightChange: { editorHeight = $0 }, onEnd: onEnd)
                 .frame(height: min(editorHeight, maximumEditorHeight))
                 .tapCursor(.iBeam)
             HStack(spacing: 8) {
@@ -129,8 +149,6 @@ struct CanvasTextComposer: View {
                             }
                         }.padding(16).frame(width: 320)
                     }
-                } else {
-                    Text("实时同步").font(.system(size: 10)).foregroundColor(TapSkin.chromeInkDim)
                 }
             }.frame(height: 26)
         }
@@ -138,7 +156,7 @@ struct CanvasTextComposer: View {
         .foregroundColor(TapSkin.chromeInk)
         .background(TapSkin.cardEmptyFill, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16)
-            .stroke(editing ? Color.blue.opacity(0.45) : TapSkin.border, lineWidth: 1))
+            .stroke(editing ? AppTheme.minimalControlInk.opacity(0.45) : TapSkin.border, lineWidth: 1))
         .overlay {
             ComposerEntranceGlow(token: "\(node.id):\(busy)", active: busy, repeating: true)
                 .allowsHitTesting(false).accessibilityHidden(true)
@@ -152,10 +170,5 @@ struct CanvasTextComposer: View {
                 let scope = AgentBackendCoordinator.scope(from: notification)
                 if scope == nil || scope == .sidebar { backendRevision &+= 1 }
             }
-    }
-
-    private func finishEditing() {
-        document.saveSoon()
-        onEnd()
     }
 }

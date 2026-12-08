@@ -1,0 +1,1 @@
+#tnExp[hidden]{display:none}#tnExp .tnx-chip{gap:6px}#tnExp .tnx-chip img{flex:none}#tnExp .tnx-chip .tnx-act{color:var(--cm-sub)}#tnExp .tnx-chip .tnx-act:before{content:"·";margin-right:6px;color:var(--cm-faint)}#tnExp[data-tone=stuck] .tnx-chip{color:var(--cm-danger)}#tnExp[data-tone=stuck] .tnx-chip .tnx-act{color:var(--cm-ink)}

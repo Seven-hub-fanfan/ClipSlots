@@ -15,15 +15,19 @@ import ClipSlotsKit
 // Stays an independent popover (NOT embedded into the settings window).
 struct PluginsView: View {
     var onClose: () -> Void
+    var refreshOnAppear = true
 
     init(onClose: @escaping () -> Void, initialCategory: PluginMarketCategory = .officialSkill,
-         initialItemID: String? = nil) {
+          initialItemID: String? = nil, refreshOnAppear: Bool = true) {
         self.onClose = onClose
+        self.refreshOnAppear = refreshOnAppear
         _selectedCategory = State(initialValue: initialCategory)
         _selectedItemID = State(initialValue: initialItemID)
     }
 
     @Environment(\.colorScheme) private var scheme
+    @AppStorage(AppInterfaceLanguage.preferenceKey) private var languageRaw = AppInterfaceLanguage.chinese.rawValue
+    private var language: AppInterfaceLanguage { AppInterfaceLanguage.resolve(languageRaw) }
 
     // v2.9.14: 一键安装到 Agent。
     @StateObject private var agentInstaller = AgentSkillInstallManager()
@@ -49,6 +53,7 @@ struct PluginsView: View {
     @State private var onlyInstalled = false
     @State private var selectedCategory: PluginMarketCategory = .officialSkill
     @State private var selectedItemID: String? = nil
+    @State private var hoveredItemID: String? = nil
 
     // v2.9.54: 社区 Skill 详情页选中态（与官方 selectedItemID 并列，独立数据源）。
     @State private var selectedCommunitySkillID: String? = nil
@@ -79,9 +84,14 @@ struct PluginsView: View {
         }
         .frame(width: 560, height: 588)
         .background(AppTheme.windowBackground(scheme))
+        .foregroundStyle(AppTheme.minimalControlInk)
+        .accentColor(AppTheme.minimalControlInk)
+        .tint(AppTheme.minimalControlInk)
+        .buttonStyle(AppControlButtonStyle())
         .sheet(isPresented: $showingEnvironment) { EnvironmentSetupView(includeREA: true) }
         // v2.9.30: 进入 Skill 市场页时也静默同步一次，确保已安装的 Skill 用到最新决策流。
         .onAppear {
+            guard refreshOnAppear else { return }
             agentInstaller.syncInstalledSkillsOnLaunch()
             // v2.9.53: 扫描已上传的社区 Skill 及其在各 Agent 的安装状态。
             communitySkills.refresh()
@@ -116,15 +126,15 @@ struct PluginsView: View {
                     .foregroundColor(AppTheme.chromeAccentTileInk)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text("插件市场")
+                AppLocalizedText("插件市场")
                     .font(.system(size: 15, weight: .bold))
-                Text("发现并安装 Skill 与插件扩展")
+                AppLocalizedText("发现并安装 Skill 与插件扩展")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
             Spacer()
             Button { showingEnvironment = true } label: {
-                Label("环境检测", systemImage: "wrench.and.screwdriver")
+                Label(localized: "环境检测", systemImage: "wrench.and.screwdriver")
                     .font(.system(size: 11))
             }
             Button { onClose() } label: {
@@ -134,8 +144,8 @@ struct PluginsView: View {
                     .background(Circle().fill(AppTheme.chipBackground(scheme)))
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
-            .help("关闭")
+            .buttonStyle(AppControlButtonStyle(role: .row))
+            .localizedHelp("关闭")
             .accessibilityIdentifier("plugins-close")
         }
         .padding(.horizontal, 18)
@@ -150,7 +160,7 @@ struct PluginsView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)
-                TextField("搜索 Skill 或插件…", text: $searchText)
+                TextField(localized: "搜索 Skill 或插件…", text: $searchText)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                 if !searchText.isEmpty {
@@ -159,7 +169,7 @@ struct PluginsView: View {
                             .font(.system(size: 12))
                             .foregroundColor(.secondary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(AppControlButtonStyle(role: .row))
                 }
             }
             .padding(.horizontal, 10)
@@ -178,7 +188,7 @@ struct PluginsView: View {
                     Button {
                         sort = option
                     } label: {
-                        Label(option.title, systemImage: sort == option ? "checkmark" : option.iconName)
+                        Label(localized: option.title, systemImage: sort == option ? "checkmark" : option.iconName)
                     }
                 }
             } label: {
@@ -193,10 +203,10 @@ struct PluginsView: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .frame(width: 30)
-            .help("排序：\(sort.title)")
+            .localizedHelp("排序：%@", AppInterfaceStrings.text(sort.title, language: language))
 
             Toggle(isOn: $onlyInstalled) {
-                Text("仅显示已安装")
+                AppLocalizedText("仅显示已安装")
                     .font(.system(size: 12, weight: .medium))
             }
             .toggleStyle(.switch)
@@ -227,10 +237,11 @@ struct PluginsView: View {
             selectedCategory = category
         } label: {
             HStack(spacing: 5) {
-                Text(category.title)
+                AppLocalizedText(category.title)
                     .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
                 if category.comingSoon {
-                    Text("即将开放")
+                    AppLocalizedText("即将开放")
                         .font(.system(size: 9, weight: .medium))
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
@@ -239,13 +250,13 @@ struct PluginsView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .foregroundColor(isSelected ? .white : .secondary)
+            .foregroundColor(isSelected ? AppTheme.minimalCTAInk : AppTheme.minimalSecondaryInk)
             .background(
-                Capsule().fill(isSelected ? Color.accentColor : AppTheme.chipBackground(scheme))
+                Capsule().fill(isSelected ? AppTheme.minimalCTAFill : AppTheme.chipBackground(scheme))
             )
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AppControlButtonStyle(role: .row, padded: false))
         .accessibilityIdentifier("plugins-category-\(category.rawValue)")
     }
 
@@ -280,11 +291,12 @@ struct PluginsView: View {
             Image(systemName: placeholder.icon)
                 .font(.system(size: 30))
                 .foregroundColor(.secondary.opacity(0.5))
-            Text(searchText.isEmpty ? placeholder.text : "未找到匹配「\(searchText)」的结果")
+            AppLocalizedText(searchText.isEmpty ? placeholder.text : "未找到匹配「%@」的结果",
+                             arguments: searchText.isEmpty ? [] : [searchText])
                 .font(.system(size: 13))
                 .foregroundColor(.secondary)
             if selectedCategory.comingSoon && searchText.isEmpty {
-                Text("敬请期待，下个版本将支持第三方/社区插件。")
+                AppLocalizedText("敬请期待，下个版本将支持第三方/社区插件。")
                     // v2.9.18: 空状态说明字上调到 AppTheme.Fonts.caption（12pt），提升可读。
                     .font(AppTheme.Fonts.caption)
                     .foregroundColor(.secondary.opacity(0.75))
@@ -307,7 +319,7 @@ struct PluginsView: View {
                         Text(item.name)
                             .font(.system(size: 13.5, weight: .semibold))
                             .lineLimit(1)
-                        Text(item.source)
+                        AppLocalizedText(item.source)
                             .font(.system(size: 10.5))
                             .foregroundColor(.secondary)
                             .lineLimit(1)
@@ -315,7 +327,7 @@ struct PluginsView: View {
                     Spacer(minLength: 0)
                 }
 
-                Text(item.summary)
+                AppLocalizedText(item.summary)
                     .font(.system(size: 11.5))
                     .foregroundColor(.secondary)
                     .lineLimit(2)
@@ -324,7 +336,7 @@ struct PluginsView: View {
 
                 HStack {
                     if let label = versionLabel(for: item) {
-                        Text(label)
+                        AppLocalizedText(label)
                             .font(.system(size: 10))
                             .foregroundColor(.secondary)
                             .padding(.horizontal, 6)
@@ -343,71 +355,61 @@ struct PluginsView: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(AppTheme.subtleBorder(scheme), lineWidth: 1)
+                    .stroke(hoveredItemID == item.id ? AppTheme.minimalCardHoverBorder : AppTheme.subtleBorder(scheme), lineWidth: 1)
             )
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .onTapGesture {
                 selectedItemID = item.id
             }
+            .onHover { hoveredItemID = $0 ? item.id : nil }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { selectedItemID = item.id }
             .accessibilityIdentifier("plugins-card-\(item.id)")
     }
 
     @ViewBuilder
     private func itemIcon(_ item: PluginMarketItem, size: CGFloat, corner: CGFloat) -> some View {
-        if item.id == "rea", let url = REAIntegration.iconURL, let image = NSImage(contentsOf: url) {
+        if item.id == "tipflow", let url = TipflowResources.iconURL, let image = NSImage(contentsOf: url) {
             Image(nsImage: image).resizable().scaledToFit().frame(width: size, height: size)
-                .accessibilityLabel("REA 原项目图标")
+                .localizedAccessibilityLabel("Tipflow 官方图标")
+        } else if item.id == "rea", let url = REAIntegration.iconURL, let image = NSImage(contentsOf: url) {
+            Image(nsImage: image).resizable().scaledToFit().frame(width: size, height: size)
+                .localizedAccessibilityLabel("REA 原项目图标")
         } else {
-            let appearance = iconAppearance(for: item)
-            marketIcon(systemName: appearance.systemName, colors: appearance.colors, size: size, corner: corner)
+            marketIcon(systemName: iconName(for: item), size: size, corner: corner)
         }
     }
 
-    private func iconAppearance(for item: PluginMarketItem) -> (systemName: String, colors: [Color]) {
+    private func iconName(for item: PluginMarketItem) -> String {
         switch item.id {
         case "clipslots-manager":
-            return ("sparkles", [Color(red: 0.48, green: 0.31, blue: 1.0),
-                                  Color(red: 0.25, green: 0.49, blue: 1.0)])
+            return "sparkles"
         case "espanso":
-            return ("bolt.fill", [Color(red: 1.0, green: 0.69, blue: 0.16),
-                                   Color(red: 1.0, green: 0.43, blue: 0.15)])
+            return "bolt.fill"
         case "masscode":
-            return ("shippingbox.fill", [Color(red: 0.73, green: 0.43, blue: 0.22),
-                                          Color(red: 0.48, green: 0.25, blue: 0.13)])
+            return "shippingbox.fill"
         case "monitorcontrol":
-            return ("display", [Color(red: 0.30, green: 0.42, blue: 0.56),
-                                 Color(red: 0.13, green: 0.19, blue: 0.28)])
+            return "display"
         default:
-            return (item.iconSystemName, [Color.accentColor, Color.accentColor.opacity(0.72)])
+            return item.iconSystemName
         }
     }
 
     private func marketIcon(systemName: String,
-                            colors: [Color],
                             size: CGFloat,
                             corner: CGFloat) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: colors,
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
+                .fill(AppTheme.chipBackground)
 
             RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .strokeBorder(Color.white.opacity(scheme == .dark ? 0.20 : 0.34), lineWidth: 0.8)
+                .strokeBorder(AppTheme.subtleBorder, lineWidth: 0.5)
 
             Image(systemName: systemName)
                 .font(.system(size: size * 0.43, weight: .semibold))
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.18), radius: 1, y: 1)
+                .foregroundStyle(AppTheme.minimalControlInk)
         }
         .frame(width: size, height: size)
-        .shadow(color: colors.last?.opacity(scheme == .dark ? 0.30 : 0.20) ?? .clear,
-                radius: size * 0.13,
-                y: size * 0.06)
     }
 
     // 卡片状态徽章：仅对可安装到 Agent 的 Skill 反映聚合状态。
@@ -444,7 +446,7 @@ struct PluginsView: View {
                       icon: toolEnvironment.statuses[.rea]?.ready == true ? "checkmark.circle" : "arrow.down.circle",
                       color: .accentColor)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AppControlButtonStyle(role: .row))
         } else if communityPlugins.isInstalled(item.id) {
             HStack(spacing: 8) {
                 badge(text: "已安装 ✓", icon: "checkmark.circle.fill", color: .green)
@@ -453,8 +455,8 @@ struct PluginsView: View {
                 } label: {
                     badge(text: "打开", icon: "arrow.up.forward.app", color: .accentColor)
                 }
-                .buttonStyle(.plain)
-                .help("打开已安装的 \(item.name)")
+                .buttonStyle(AppControlButtonStyle(role: .row))
+                .localizedHelp("打开已安装的 %@", localizedArguments: { language in [String(describing: (item.name))] })
             }
         } else if let repo = item.githubRepo, releases.isResolving(repo) {
             // v2.11.8: 直链要先问一次 GitHub API 才知道，所以「获取」必须有在途状态 ——
@@ -464,12 +466,12 @@ struct PluginsView: View {
             Button {
                 fetchCommunityPlugin(item)
             } label: {
-                badge(text: "获取", icon: "arrow.down.circle", color: .accentColor)
+                badge(text: item.downloadURL == nil ? "获取" : "安装", icon: "arrow.down.circle", color: AppTheme.minimalControlInk)
             }
-            .buttonStyle(.plain)
-            .help(item.githubRepo == nil
-                  ? "打开官网下载页（安装后状态自动更新为「已安装」）"
-                  : "查询最新版本并直接下载 .dmg（安装后状态自动更新为「已安装」）")
+            .buttonStyle(AppControlButtonStyle(role: .row))
+            .localizedHelp(content: { language in item.githubRepo == nil
+                  ? AppInterfaceStrings.text("打开官网下载页（安装后状态自动更新为「已安装」）", language: language)
+                  : AppInterfaceStrings.text("查询最新版本并直接下载 .dmg（安装后状态自动更新为「已安装」）", language: language) })
         }
     }
 
@@ -490,6 +492,10 @@ struct PluginsView: View {
     /// 解析失败（离线 / 限流 / 该版本没有 dmg）降级到 Release 页面，让用户自己点 assets。
     /// 其余（老社区插件）仍是打开项目主页。
     private func fetchCommunityPlugin(_ item: PluginMarketItem) {
+        if let direct = item.downloadURL, let url = URL(string: direct) {
+            NSWorkspace.shared.open(url)
+            return
+        }
         if let repo = item.githubRepo {
             Task {
                 if let url = await releases.resolveDownloadURL(repo: repo) {
@@ -525,18 +531,18 @@ struct PluginsView: View {
                 } label: {
                     badge(text: "更新到全部 Agent", icon: "arrow.triangle.2.circlepath", color: .orange)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AppControlButtonStyle(role: .row))
                 .disabled(agentInstaller.busyAgentID != nil)
-                .help("把本 Skill 更新/安装到所有检测到的 Agent")
+                .localizedHelp("把本 Skill 更新/安装到所有检测到的 Agent")
             case .notInstalled:
                 Button {
                     agentInstaller.installToAllDetectedAgents()
                 } label: {
                     badge(text: "安装", icon: "square.and.arrow.down", color: .accentColor)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AppControlButtonStyle(role: .row))
                 .disabled(agentInstaller.busyAgentID != nil)
-                .help("一键安装到所有检测到的 Agent")
+                .localizedHelp("一键安装到所有检测到的 Agent")
             }
         } else {
             // v2.9.54: 社区插件详情页也改为真实安装/卸载控件。
@@ -547,7 +553,7 @@ struct PluginsView: View {
     private func badge(text: String, icon: String, color: Color) -> some View {
         HStack(spacing: 4) {
             Image(systemName: icon).font(.system(size: 9))
-            Text(text).font(.system(size: 10.5, weight: .medium))
+            AppLocalizedText(text).font(.system(size: 10.5, weight: .medium))
         }
         .foregroundColor(color)
         .padding(.horizontal, 8)
@@ -564,15 +570,15 @@ struct PluginsView: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "folder").font(.system(size: 9))
-                Text("打开目录").font(.system(size: 10.5, weight: .medium))
+                AppLocalizedText("打开目录").font(.system(size: 10.5, weight: .medium))
             }
             .foregroundColor(.secondary)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(Capsule().fill(Color.secondary.opacity(0.12)))
         }
-        .buttonStyle(.plain)
-        .help("在 Finder 中打开 Skill 文件目录，可手动复制到其他 Agent")
+        .buttonStyle(AppControlButtonStyle(role: .row))
+        .localizedHelp("在 Finder 中打开 Skill 文件目录，可手动复制到其他 Agent")
     }
 
     // MARK: - Detail view
@@ -587,13 +593,13 @@ struct PluginsView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 12, weight: .semibold))
-                        Text("市场")
+                        AppLocalizedText("市场")
                             .font(.system(size: 13, weight: .medium))
                     }
                     .foregroundColor(.accentColor)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AppControlButtonStyle(role: .row))
                 Spacer()
                 Button { onClose() } label: {
                     Image(systemName: "xmark")
@@ -602,8 +608,8 @@ struct PluginsView: View {
                         .background(Circle().fill(AppTheme.chipBackground(scheme)))
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
-                .help("关闭")
+                .buttonStyle(AppControlButtonStyle(role: .row))
+                .localizedHelp("关闭")
                 .accessibilityIdentifier("plugins-close")
             }
             .padding(.horizontal, 18)
@@ -623,7 +629,7 @@ struct PluginsView: View {
                                     .accessibilityLabel(item.name)
                                     .accessibilityIdentifier("plugins-detail-title-\(item.id)")
                                 if let label = versionLabel(for: item) {
-                                    Text(label)
+                                    AppLocalizedText(label)
                                         .font(.caption2)
                                         .foregroundColor(.secondary)
                                         .padding(.horizontal, 6)
@@ -631,7 +637,7 @@ struct PluginsView: View {
                                         .background(Capsule().fill(Color.secondary.opacity(0.12)))
                                 }
                             }
-                            Text(item.source)
+                            AppLocalizedText(item.source)
                                 .font(.system(size: 12))
                                 .foregroundColor(.secondary)
                         }
@@ -648,9 +654,9 @@ struct PluginsView: View {
 
                     // Full description
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("介绍")
+                        AppLocalizedText("介绍")
                             .font(.system(size: 13, weight: .semibold))
-                        Text(item.detail)
+                        Text(verbatim: item.interfaceDetail(language: language))
                             .font(.system(size: 12.5))
                             .foregroundColor(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -662,7 +668,7 @@ struct PluginsView: View {
                             HStack(spacing: 5) {
                                 Image(systemName: "doc.text")
                                     .font(.system(size: 10))
-                                Text("SKILL.md 版本：\(versionInfo)")
+                                AppLocalizedText("SKILL.md 版本：%@", versionInfo)
                                     .font(.system(size: 11))
                             }
                             .foregroundColor(.secondary)
@@ -684,7 +690,7 @@ struct PluginsView: View {
                     if let urlString = item.projectURL, let url = URL(string: urlString) {
                         Divider()
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("项目主页")
+                            AppLocalizedText("项目主页")
                                 .font(.system(size: 13, weight: .semibold))
                             Button {
                                 NSWorkspace.shared.open(url)
@@ -692,7 +698,7 @@ struct PluginsView: View {
                                 HStack(spacing: 5) {
                                     Image(systemName: "arrow.up.right.square")
                                         .font(.system(size: 11))
-                                    Text("访问项目")
+                                    AppLocalizedText("访问项目")
                                         .font(.system(size: 11.5, weight: .medium))
                                 }
                                 .foregroundColor(.accentColor)
@@ -700,7 +706,7 @@ struct PluginsView: View {
                                 .padding(.vertical, 5)
                                 .background(Capsule().fill(Color.accentColor.opacity(0.12)))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(AppControlButtonStyle(role: .row))
                             .help(urlString)
                             Text(urlString)
                                 .font(.system(size: 10.5))
@@ -723,7 +729,7 @@ struct PluginsView: View {
                 Image(systemName: "square.and.arrow.down.on.square")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.accentColor)
-                Text("安装到 Agent")
+            AppLocalizedText("安装到 Agent")
                     .font(.system(size: 13, weight: .semibold))
                 Spacer()
                 Button {
@@ -734,10 +740,10 @@ struct PluginsView: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundColor(.secondary)
-                .help("重新扫描本机 Agent")
+                .localizedHelp("重新扫描本机 Agent")
             }
 
-            Text("检测到已安装的 Agent 后，可一键把本 Skill 以软链接方式安装进去。App 升级时 Agent 侧自动同步。")
+                AppLocalizedText("检测到已安装的 Agent 后，可一键把本 Skill 以软链接方式安装进去。App 升级时 Agent 侧自动同步。")
                 .font(.caption2)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -747,7 +753,7 @@ struct PluginsView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 12))
                         .foregroundColor(.secondary)
-                    Text("未检测到已安装的 Agent（Claude Code / Cursor / Gemini CLI）")
+                AppLocalizedText("未检测到已安装的 Agent（Claude Code / Cursor / Gemini CLI）")
                         .font(.caption2)
                         .foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -779,7 +785,7 @@ struct PluginsView: View {
             }
 
             // v2.9.49: 手动安装说明——提示其他 Agent 的安装方式。
-            Text("其他 Agent：打开上方目录，将 clipslots-manager 文件夹复制到该 Agent 对应的 skills 目录下即可。")
+            AppLocalizedText("其他 Agent：打开上方目录，将 clipflow 文件夹复制到该 Agent 对应的 skills 目录；已有旧版时先通过安装器迁移，避免重复加载。")
                 .font(.footnote)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -836,24 +842,24 @@ struct PluginsView: View {
                 Button {
                     agentInstaller.update(agent)
                 } label: {
-                    Label("更新", systemImage: "arrow.triangle.2.circlepath")
+                    Label(localized: "更新", systemImage: "arrow.triangle.2.circlepath")
                 }
                 Button {
                     agentInstaller.openInstallDirectory(agent)
                 } label: {
-                    Label("打开目录", systemImage: "folder")
+                    Label(localized: "打开目录", systemImage: "folder")
                 }
                 Divider()
                 Button(role: .destructive) {
                     agentInstaller.uninstall(agent)
                 } label: {
-                    Label("卸载", systemImage: "trash")
+                    Label(localized: "卸载", systemImage: "trash")
                 }
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "checkmark.seal.fill")
                         .font(.system(size: 10))
-                    Text("已安装")
+                AppLocalizedText("已安装")
                         .font(.system(size: 11, weight: .medium))
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .semibold))
@@ -868,16 +874,16 @@ struct PluginsView: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("已安装到 \(agent.displayName)，点击可更新 / 打开目录 / 卸载")
+            .localizedHelp("已安装到 %@，点击可更新 / 打开目录 / 卸载", localizedArguments: { language in [String(describing: (agent.displayName))] })
         case .needsUpdate:
-            Button("可更新") { agentInstaller.install(agent) }
+                Button(localized: "可更新") { agentInstaller.install(agent) }
                 .font(.system(size: 11, weight: .medium))
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(AppControlButtonStyle(role: .primary))
                 .controlSize(.small)
         case .notInstalled:
-            Button("安装") { agentInstaller.install(agent) }
+            Button(localized: "安装") { agentInstaller.install(agent) }
                 .font(.system(size: 11, weight: .medium))
-                .buttonStyle(.bordered)
+                .buttonStyle(AppControlButtonStyle())
                 .controlSize(.small)
         }
     }
@@ -894,18 +900,18 @@ struct PluginsView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "plus.circle.fill")
                             .font(.system(size: 12, weight: .semibold))
-                        Text("上传 Skill")
+                AppLocalizedText("上传 Skill")
                             .font(.system(size: 12, weight: .semibold))
                     }
-                    .foregroundColor(.white)
+                    .foregroundColor(AppTheme.minimalCTAInk)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
-                    .background(Capsule().fill(Color.accentColor))
+                    .background(Capsule().fill(AppTheme.minimalCTAFill))
                     .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AppControlButtonStyle(role: .row))
                 .disabled(communitySkills.isBusy)
-                .help("选择 .zip（Skill 打包包）或单个 SKILL.md 文件上传")
+                .localizedHelp("选择 .zip（Skill 打包包）或单个 SKILL.md 文件上传")
 
                 if communitySkills.isBusy {
                     ProgressView().scaleEffect(0.6)
@@ -921,7 +927,7 @@ struct PluginsView: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundColor(.secondary)
-                .help("重新扫描本地已上传的 Skill")
+                .localizedHelp("重新扫描本地已上传的 Skill")
             }
 
             // v2.9.54: 拖拽导入区——支持把 .zip / .md / SKILL.md 拖到此处，走与点击上传一致的校验安装流程。
@@ -968,10 +974,10 @@ struct PluginsView: View {
             Image(systemName: isSkillDropTargeted ? "square.and.arrow.down.fill" : "square.and.arrow.down")
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundColor(isSkillDropTargeted ? .accentColor : .secondary)
-            Text(isSkillDropTargeted ? "松手即可导入" : "把 .zip 或 SKILL.md 拖到这里")
+                AppLocalizedText(isSkillDropTargeted ? "松手即可导入" : "把 .zip 或 SKILL.md 拖到这里")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundColor(isSkillDropTargeted ? .accentColor : .secondary)
-            Text("也可点击上方「上传 Skill」按钮；校验 frontmatter（须含 name / description）通过后落盘并以软链接安装到各 Agent。")
+                AppLocalizedText("也可点击上方「上传 Skill」按钮；校验 frontmatter（须含 name / description）通过后落盘并以软链接安装到各 Agent。")
                 .font(AppTheme.Fonts.caption)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
@@ -1014,11 +1020,12 @@ struct PluginsView: View {
             Image(systemName: "square.and.arrow.up.on.square")
                 .font(.system(size: 30))
                 .foregroundColor(.secondary.opacity(0.5))
-            Text(searchText.isEmpty ? "还没有上传任何社区 Skill" : "未找到匹配「\(searchText)」的结果")
+            AppLocalizedText(searchText.isEmpty ? "还没有上传任何社区 Skill" : "未找到匹配「%@」的结果",
+                             arguments: searchText.isEmpty ? [] : [searchText])
                 .font(.system(size: 13))
                 .foregroundColor(.secondary)
             if searchText.isEmpty {
-                Text("点击上方「上传 Skill」，选择 .zip 或 SKILL.md 即可添加。")
+                AppLocalizedText("点击上方「上传 Skill」，选择 .zip 或 SKILL.md 即可添加。")
                     .font(AppTheme.Fonts.caption)
                     .foregroundColor(.secondary.opacity(0.75))
             }
@@ -1036,7 +1043,7 @@ struct PluginsView: View {
                     Text(skill.name)
                         .font(.system(size: 13.5, weight: .semibold))
                         .lineLimit(1)
-                    Text("社区 · 自定义上传")
+                    AppLocalizedText("社区 · 自定义上传")
                         .font(.system(size: 10.5))
                         .foregroundColor(.secondary)
                         .lineLimit(1)
@@ -1085,8 +1092,6 @@ struct PluginsView: View {
     private func communityIcon(size: CGFloat, corner: CGFloat) -> some View {
         marketIcon(
             systemName: "puzzlepiece.extension.fill",
-            colors: [Color(red: 0.34, green: 0.78, blue: 0.44),
-                     Color(red: 0.17, green: 0.58, blue: 0.40)],
             size: size,
             corner: corner
         )
@@ -1103,16 +1108,16 @@ struct PluginsView: View {
             Button { communitySkills.install(skill) } label: {
                 badge(text: "更新", icon: "arrow.triangle.2.circlepath", color: .orange)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AppControlButtonStyle(role: .row))
             .disabled(communitySkills.isBusy)
-            .help("软链目标已变化，点击重新安装到各 Agent")
+            .localizedHelp("软链目标已变化，点击重新安装到各 Agent")
         case .notInstalled:
             Button { communitySkills.install(skill) } label: {
                 badge(text: "安装到 Agent", icon: "square.and.arrow.down", color: .accentColor)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AppControlButtonStyle(role: .row))
             .disabled(communitySkills.isBusy)
-            .help("以软链接方式安装到所有检测到的 Agent")
+            .localizedHelp("以软链接方式安装到所有检测到的 Agent")
         }
     }
 
@@ -1121,20 +1126,20 @@ struct PluginsView: View {
             Button {
                 communitySkills.openStorageDirectory(skill)
             } label: {
-                Label("打开目录", systemImage: "folder")
+                Label(localized: "打开目录", systemImage: "folder")
             }
             if communitySkills.aggregateState(for: skill) != .notInstalled {
                 Button {
                     communitySkills.uninstall(skill)
                 } label: {
-                    Label("卸载（保留本地文件）", systemImage: "eject")
+                    Label(localized: "卸载（保留本地文件）", systemImage: "eject")
                 }
             }
             Divider()
             Button(role: .destructive) {
                 communitySkills.delete(skill)
             } label: {
-                Label("删除（含本地文件）", systemImage: "trash")
+                    Label(localized: "删除（含本地文件）", systemImage: "trash")
             }
         } label: {
             Image(systemName: "ellipsis")
@@ -1146,7 +1151,7 @@ struct PluginsView: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("更多操作：打开目录 / 卸载 / 删除")
+        .localizedHelp("更多操作：打开目录 / 卸载 / 删除")
     }
 
     // MARK: - 社区 Skill 详情页（v2.9.54：布局与官方 Skill 详情页一致）
@@ -1162,13 +1167,13 @@ struct PluginsView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 12, weight: .semibold))
-                        Text("市场")
+                        AppLocalizedText("市场")
                             .font(.system(size: 13, weight: .medium))
                     }
                     .foregroundColor(.accentColor)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AppControlButtonStyle(role: .row))
                 Spacer()
                 Button { onClose() } label: {
                     Image(systemName: "xmark")
@@ -1177,8 +1182,8 @@ struct PluginsView: View {
                         .background(Circle().fill(AppTheme.chipBackground(scheme)))
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
-                .help("关闭")
+                .buttonStyle(AppControlButtonStyle(role: .row))
+                .localizedHelp("关闭")
                 .accessibilityIdentifier("plugins-close")
             }
             .padding(.horizontal, 18)
@@ -1194,7 +1199,7 @@ struct PluginsView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(skill.name)
                                 .font(.system(size: 18, weight: .bold))
-                            Text("社区 · 自定义上传")
+                            AppLocalizedText("社区 · 自定义上传")
                                 .font(.system(size: 12))
                                 .foregroundColor(.secondary)
                             if let v = skill.version, !v.isEmpty {
@@ -1212,7 +1217,7 @@ struct PluginsView: View {
 
                     // 描述
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("介绍")
+                        AppLocalizedText("介绍")
                             .font(.system(size: 13, weight: .semibold))
                         Text(skill.summary)
                             .font(.system(size: 12.5))
@@ -1238,31 +1243,31 @@ struct PluginsView: View {
 
                     // 操作按钮
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("操作")
+                        AppLocalizedText("操作")
                             .font(.system(size: 13, weight: .semibold))
                         HStack(spacing: 10) {
                             Button {
                                 communitySkills.install(skill)
                             } label: {
-                                Label("重新安装", systemImage: "arrow.triangle.2.circlepath")
+                                Label(localized: "重新安装", systemImage: "arrow.triangle.2.circlepath")
                             }
                             .disabled(communitySkills.isBusy)
-                            .help("强制重建到所有检测到的 Agent 的软链接")
+                            .localizedHelp("强制重建到所有检测到的 Agent 的软链接")
 
                             Button {
                                 communitySkills.uninstall(skill)
                             } label: {
-                                Label("卸载", systemImage: "eject")
+                                Label(localized: "卸载", systemImage: "eject")
                             }
                             .disabled(communitySkills.isBusy || state == .notInstalled)
-                            .help("删除各 Agent 软链接（保留本地文件）")
+                            .localizedHelp("删除各 Agent 软链接（保留本地文件）")
 
                             Button {
                                 communitySkills.openStorageDirectory(skill)
                             } label: {
-                                Label("打开目录", systemImage: "folder")
+                            Label(localized: "打开目录", systemImage: "folder")
                             }
-                            .help("在 Finder 中打开该 Skill 的落盘目录")
+                            .localizedHelp("在 Finder 中打开该 Skill 的落盘目录")
                         }
                         Button(role: .destructive) {
                             let id = skill.id
@@ -1272,10 +1277,10 @@ struct PluginsView: View {
                                 selectedCommunitySkillID = nil
                             }
                         } label: {
-                            Label("删除（含本地文件与各 Agent 软链）", systemImage: "trash")
+                            Label(localized: "删除（含本地文件与各 Agent 软链）", systemImage: "trash")
                                 .foregroundColor(.red)
                         }
-                        .help("彻底删除本地落盘文件并移除各 Agent 软链接")
+                        .localizedHelp("彻底删除本地落盘文件并移除各 Agent 软链接")
                     }
 
                     if let msg = communitySkills.lastMessage {
@@ -1325,7 +1330,7 @@ struct PluginsView: View {
                 Image(systemName: "square.and.arrow.down.on.square")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.accentColor)
-                Text("已安装到 Agent")
+            AppLocalizedText("已安装到 Agent")
                     .font(.system(size: 13, weight: .semibold))
                 Spacer()
                 Text("\(communitySkills.installedAgentCount(for: skill)) / \(communitySkills.detectedAgents.count)")
@@ -1334,7 +1339,7 @@ struct PluginsView: View {
             }
 
             if communitySkills.detectedAgents.isEmpty {
-                Text("未检测到任何 Agent（Claude Code / Cursor / Gemini CLI）。")
+                AppLocalizedText("未检测到任何 Agent（Claude Code / Cursor / Gemini CLI）。")
                     .font(.system(size: 11.5))
                     .foregroundColor(.secondary)
             } else {

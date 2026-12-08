@@ -20,6 +20,17 @@ import ClipSlotsKit
             return window.convertToScreen(host.convert(host.bounds, to: nil))
                 .insetBy(dx: -2, dy: -2).contains(rect)
         }
+        func mouse(_ type: NSEvent.EventType, _ point: CGPoint, in window: NSWindow) {
+            guard let event = NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: point),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else { return }
+            NSApp.postEvent(event, atStart: false)
+        }
+        func click(_ rect: CGRect, in window: NSWindow) {
+            let point = CGPoint(x: rect.maxX - 6, y: rect.midY)
+            mouse(.leftMouseDown, point, in: window)
+            mouse(.leftMouseUp, point, in: window)
+        }
         func capture(_ host: NSView, _ name: String) throws -> String {
             host.layoutSubtreeIfNeeded()
             guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
@@ -47,17 +58,36 @@ import ClipSlotsKit
                                   styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             defer { window.close() }
-            var saves = 0, cancellations = 0
+            var saves = 0, cancellations = 0, pluginOpens = 0
             for dark in [false, true] {
                 NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 UserDefaults.standard.set(dark ? "dark" : "light", forKey: AppearanceDefaults.key)
                 for width in [760, 1080] {
                     let suffix = "\(dark ? "dark" : "light")-\(width)"
                     let host = NSHostingView(rootView: SettingsView(config: AppConfig(),
-                        onSave: { _ in saves += 1 }, onClose: { cancellations += 1 }))
+                        onSave: { _ in saves += 1 }, onClose: { cancellations += 1 },
+                        onOpenPlugins: { pluginOpens += 1 }))
                     window.contentView = host; window.setContentSize(NSSize(width: width, height: 700))
                     window.makeKeyAndOrderFront(nil)
                     await settle()
+                    let rows = SettingsCategory.allCases.compactMap {
+                        find(host, "settings-category-\($0.rawValue)")?.accessibilityFrame?()
+                    }
+                    check(rows.count == 8 && rows.allSatisfy { abs($0.width - 168) < 1 && abs($0.height - 32) < 1 },
+                          "\(suffix) eight full-width navigation rows in the original 188-point sidebar")
+                    if let target = find(host, "settings-category-slot")?.accessibilityFrame?() {
+                        mouse(.leftMouseDown, CGPoint(x: target.maxX - 6, y: target.midY), in: window)
+                        await settle()
+                        check(find(host, "settings-slot-count-6") == nil,
+                              "\(suffix) mouse-down gives feedback without selecting before release")
+                        mouse(.leftMouseUp, CGPoint(x: target.maxX + 24, y: target.midY), in: window)
+                        await settle()
+                        check(find(host, "settings-slot-count-6") == nil, "\(suffix) release outside cancels navigation")
+                        click(target, in: window)
+                        await settle()
+                        check(visible(find(host, "settings-slot-count-6"), in: host),
+                              "\(suffix) blank trailing area activates the slot category")
+                    }
                     for category in SettingsCategory.allCases {
                         check(find(host, "settings-category-\(category.rawValue)")?.accessibilityPerformPress?() == true,
                               "\(suffix)/\(category.rawValue) category opens")
@@ -75,11 +105,13 @@ import ClipSlotsKit
                                   "\(suffix) toast toggles retain distinct actions")
                         }
                     }
+                    check(find(host, "settings-open-plugins")?.accessibilityPerformPress?() == true,
+                          "\(suffix) plugins remains an action and does not replace the selected category")
                     check(find(host, "settings-cancel")?.accessibilityPerformPress?() == true,
                           "\(suffix) cancel remains actionable")
                 }
             }
-            check(saves == 0 && cancellations == 4, "browsing settings never writes configuration")
+            check(saves == 0 && cancellations == 4 && pluginOpens == 4, "browsing settings never writes configuration")
             let canvasRoot = root.appendingPathComponent("canvas-fixture")
             let storage = CanvasStorage(rootOverride: canvasRoot)
             let projects = CanvasProjectStorage(rootOverride: canvasRoot)
@@ -90,6 +122,43 @@ import ClipSlotsKit
             }
             check(storage.save(CanvasDocument(nodes: nodes), projectId: initial.activeProjectId), "isolated tool fixtures saved")
             let canvas = CanvasStore(storage: storage, projectStorage: projects)
+            let archive = try store.specialStorage.createPage(name: "镜头资料", defaultGroupName: "素材与参考")
+            store.reloadAll()
+            if let group = archive.defaultGroup {
+                for dark in [false, true] {
+                    let suffix = dark ? "dark" : "light"
+                    NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                    var target: (String, String, Int)?
+                    let host = NSHostingView(rootView: CanvasArchivePicker(store: store, canvas: canvas,
+                        request: .init(projectID: canvas.activeProjectId, nodes: nodes),
+                        archive: { _, pageID, groupID, slot in target = (pageID, groupID, slot) }, close: {}))
+                    window.contentView = host
+                    window.setContentSize(.init(width: 660, height: 460))
+                    window.makeKeyAndOrderFront(nil)
+                    await settle()
+                    let pageID = "archive-page-\(archive.page.id)"
+                    let groupID = "archive-group-\(group.id)"
+                    guard let pageRow = find(host, pageID)?.accessibilityFrame?() else {
+                        check(false, "\(suffix) archive page is visible"); continue
+                    }
+                    click(pageRow, in: window)
+                    await settle()
+                    check(find(host, groupID)?.accessibilityPerformPress?() == true,
+                          "\(suffix) page opens from the row edge and group responds to accessible press")
+                    await settle()
+                    click(pageRow, in: window)
+                    await settle()
+                    _ = try capture(host, "archive-sidebar-\(suffix)")
+                    if let slotRow = find(host, "archive-slot-1")?.accessibilityFrame?() {
+                        click(slotRow, in: window)
+                        await settle()
+                        check(target?.0 == archive.page.id && target?.1 == group.id && target?.2 == 1,
+                              "\(suffix) clicking the already selected page preserves the chosen group and destination")
+                    } else {
+                        check(false, "\(suffix) selected archive group stays open")
+                    }
+                }
+            } else { check(false, "archive group created") }
             for dark in [false, true] {
                 NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 for width in [800, 1080] {
@@ -101,8 +170,13 @@ import ClipSlotsKit
                         window.contentView = host; window.makeKeyAndOrderFront(nil)
                         await settle()
                         let suffix = "\(node.kind.rawValue)-\(dark ? "dark" : "light")-\(width)"
-                        check(visible(find(host, "tool-export"), in: host) && visible(find(host, "tool-apply"), in: host),
-                              "\(suffix) tool actions stay visible")
+                        if node.kind.isRetired {
+                            check(visible(find(host, "tool-export"), in: host) && find(host, "tool-apply") == nil,
+                                  "\(suffix) retired tool keeps export but has no editing action")
+                        } else {
+                            check(visible(find(host, "tool-export"), in: host) && visible(find(host, "tool-apply"), in: host),
+                                  "\(suffix) tool actions stay visible")
+                        }
                         check(visible(find(host, "tool-editor-help"), in: host), "\(suffix) contextual help stays visible")
                         _ = try capture(host, "tool-\(suffix)")
                         check(find(host, "tool-editor-help")?.accessibilityPerformPress?() == true,

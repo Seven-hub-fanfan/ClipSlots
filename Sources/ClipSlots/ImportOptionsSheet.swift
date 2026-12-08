@@ -17,7 +17,7 @@ struct ImportOptionsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("批量导入")
+            AppLocalizedText("批量导入")
                 // v2.9.18: 主标题统一到 AppTheme.Fonts.title（18pt），消除 17/18 摇摆。
                 .font(AppTheme.Fonts.title)
 
@@ -26,7 +26,7 @@ struct ImportOptionsSheet: View {
                 .foregroundColor(.secondary)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("选择导入方式")
+                AppLocalizedText("选择导入方式")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(.secondary)
 
@@ -49,8 +49,8 @@ struct ImportOptionsSheet: View {
 
             HStack {
                 Spacer()
-                Button("取消", action: onCancel)
-                Button("开始导入") {
+                Button(localized: "取消", action: onCancel)
+                Button(localized: "开始导入") {
                     onConfirm(selectedChoice)
                 }
                 .keyboardShortcut(.defaultAction)

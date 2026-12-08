@@ -1,0 +1,6292 @@
+{
+ "_meta": {
+  "about": "地面扇形画法表（2026-09-27 涂绘 · 地面画法调研）。每条配方 id → 该显示哪些画法、默认哪个、点放是什么、画圈是否铺满、每种画法的提示文字。",
+  "report": "procgen/ground/GESTURES-2026-09-27.md",
+  "lookup": "查找顺序：gestures[recipe.id] → _defaults[recipe.group]（如「地表·现代」）→ _defaults[recipe.cat] → _defaults[\"*\"]。提示里的 {name} / {name_en} 换成配方的中 / 英名（没有 name_en 用 name）。",
+  "fields": {
+   "gestures": "要显示的画法，按推荐顺序（第一个 = default）。扇形里建议仍按固定槽位 paint → line → place 摆（手记得住方向），推荐度只体现在默认选中哪个。塑形不在这里：建议单独入口（见报告第 5 节）。",
+   "default": "选中这条配方时默认选中的画法。",
+   "place": "\"grow\" = 点一下就地长一座（推荐实现：点一下自动按住 growSecs 秒、按住不放继续长，一次撤销）；\"kit\" = 放一件地貌件（kits 第一件为默认，可 R 转向）；null = 不显示点放。",
+   "kits": "place = \"kit\" 时可点放的件 id（第一件默认），都已在 ground.scatter.kits 里。",
+   "growSecs": "place = \"grow\" 时「点一下」自动按住的秒数（按住曲线在这附近长到位）。",
+   "loop": "true = 涂抹画成闭合圈时松手铺满圈内（先 op.cancel() 撤掉这一圈环笔，再按圈的多边形铺满，一次撤销）；false = 画圈只当一条闭合的线（墙围一圈、护城河围一圈），不铺满。",
+   "hints": "{ paint | line | place: [中, 英] }：扇形底部一行「画法名 + 这一笔会长出什么」的后半句。中 ≤ 14 字，英 ≤ 6 词。",
+   "via": "\"water\" = 这条配方也是水工具的水型（waterType），画线 / 点放直接走 window.__waterTool 的 pen() / 点放（钢笔河的纵断面、入海、形状点放都已调好），涂抹照旧。",
+   "note": "人工备注（为什么这样定 / 已知问题）。"
+  },
+  "line": "画线回放：钢笔连完后沿曲线恒速回放 terr 的 down / move / up；每步 ≤ 1 m、dt = 1/60（一帧可以跑多步，按 ≤ 6 ms 预算分帧）。步长 3 m 时山脊 / 方山 / 峡谷矮 30–40%（见报告 3.2）。",
+  "generated": "2026-09-27",
+  "counts": {
+   "paint": 270,
+   "line": 112,
+   "place": {
+    "grow": 77,
+    "kit": 19,
+    "null": 174
+   },
+   "loop": 207,
+   "def": {
+    "paint": 205,
+    "place": 39,
+    "line": 26
+   },
+   "n": 270
+  }
+ },
+ "_defaults": {
+  "*": {
+   "gestures": [
+    "paint"
+   ],
+   "default": "paint",
+   "place": null,
+   "loop": true,
+   "hints": {
+    "paint": [
+     "刷出{name}",
+     "Paint {name_en}"
+    ]
+   }
+  },
+  "地形": {
+   "gestures": [
+    "paint",
+    "line"
+   ],
+   "default": "paint",
+   "place": null,
+   "loop": true,
+   "hints": {
+    "paint": [
+     "拖出{name}",
+     "Drag out {name_en}"
+    ],
+    "line": [
+     "沿线长出{name}",
+     "{name_en} follows your line"
+    ]
+   }
+  },
+  "地貌件": {
+   "gestures": [
+    "paint",
+    "place"
+   ],
+   "default": "paint",
+   "place": "kit",
+   "loop": true,
+   "hints": {
+    "paint": [
+     "刷出一簇簇{name}",
+     "Paint clusters of {name_en}"
+    ],
+    "place": [
+     "点一下放一个{name}",
+     "Click to place {name_en}"
+    ]
+   }
+  },
+  "植被": {
+   "gestures": [
+    "paint",
+    "place"
+   ],
+   "default": "paint",
+   "place": "grow",
+   "growSecs": 1.5,
+   "loop": true,
+   "hints": {
+    "paint": [
+     "刷出一片{name}",
+     "Paint {name_en}"
+    ],
+    "place": [
+     "点一下长出一丛{name}",
+     "Click to grow {name_en}"
+    ]
+   }
+  },
+  "水": {
+   "gestures": [
+    "paint",
+    "place"
+   ],
+   "default": "paint",
+   "place": "grow",
+   "growSecs": 1.5,
+   "loop": true,
+   "hints": {
+    "paint": [
+     "刷出一片{name}",
+     "Paint {name_en}"
+    ],
+    "place": [
+     "点一下放一片{name}",
+     "Click to drop {name_en}"
+    ]
+   }
+  },
+  "铺装": {
+   "gestures": [
+    "paint",
+    "line"
+   ],
+   "default": "paint",
+   "place": null,
+   "loop": true,
+   "hints": {
+    "paint": [
+     "刷出{name}",
+     "Paint {name_en}"
+    ],
+    "line": [
+     "沿线铺一条{name}",
+     "Pave {name_en} along it"
+    ]
+   }
+  },
+  "地表": {
+   "gestures": [
+    "paint"
+   ],
+   "default": "paint",
+   "place": null,
+   "loop": true,
+   "hints": {
+    "paint": [
+     "刷出{name}",
+     "Paint {name_en}"
+    ]
+   }
+  },
+  "地表·现代": {
+   "gestures": [
+    "paint",
+    "line"
+   ],
+   "default": "paint",
+   "place": null,
+   "loop": true,
+   "hints": {
+    "paint": [
+     "刷出{name}",
+     "Paint {name_en}"
+    ],
+    "line": [
+     "沿线铺一条{name}",
+     "Pave {name_en} along it"
+    ]
+   }
+  },
+  "地表·古代": {
+   "gestures": [
+    "paint",
+    "line"
+   ],
+   "default": "paint",
+   "place": null,
+   "loop": true,
+   "hints": {
+    "paint": [
+     "刷出{name}",
+     "Paint {name_en}"
+    ],
+    "line": [
+     "沿线铺一条{name}",
+     "Pave {name_en} along it"
+    ]
+   }
+  },
+  "地表·科幻": {
+   "gestures": [
+    "paint",
+    "line"
+   ],
+   "default": "paint",
+   "place": null,
+   "loop": true,
+   "hints": {
+    "paint": [
+     "刷出{name}",
+     "Paint {name_en}"
+    ],
+    "line": [
+     "沿线铺一条{name}",
+     "Lay {name_en} along it"
+    ]
+   }
+  },
+  "自然": {
+   "gestures": [
+    "paint"
+   ],
+   "default": "paint",
+   "place": null,
+   "loop": true,
+   "hints": {
+    "paint": [
+     "刷出一片{name}",
+     "Paint {name_en}"
+    ]
+   }
+  },
+  "乡村": {
+   "gestures": [
+    "paint"
+   ],
+   "default": "paint",
+   "place": null,
+   "loop": true,
+   "hints": {
+    "paint": [
+     "刷出一片{name}",
+     "Paint {name_en}"
+    ]
+   }
+  },
+  "科幻奇幻": {
+   "gestures": [
+    "paint"
+   ],
+   "default": "paint",
+   "place": null,
+   "loop": true,
+   "hints": {
+    "paint": [
+     "刷出一片{name}",
+     "Paint {name_en}"
+    ]
+   }
+  },
+  "城市": {
+   "gestures": [
+    "paint"
+   ],
+   "default": "paint",
+   "place": null,
+   "loop": true,
+   "hints": {
+    "paint": [
+     "刷出一片{name}",
+     "Paint {name_en}"
+    ]
+   }
+  }
+ },
+ "alluvial_fan": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "从山口拖出一瓣冲积扇",
+    "Fan out from a mountain pass"
+   ]
+  },
+  "note": "默认笔刷（r14）扇形不明显，要大笔刷、从山口往外拖；画圈顶面有锯齿纹"
+ },
+ "badlands": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出沟脊交错的劣地",
+    "Paint gullied badlands"
+   ],
+   "line": [
+    "沿线切出劣地主沟",
+    "Main gully follows the line"
+   ]
+  }
+ },
+ "basin": {
+  "gestures": [
+   "place",
+   "paint",
+   "line"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下压出带湖盆地",
+    "Click to sink a lake basin"
+   ],
+   "paint": [
+    "拖出一道长条谷盆",
+    "Drag out a long basin"
+   ],
+   "line": [
+    "沿线压出长条谷盆",
+    "Basin follows the line"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "caldera": {
+  "gestures": [
+   "place",
+   "paint",
+   "line"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下长出破火山口",
+    "Click for a caldera lake"
+   ],
+   "paint": [
+    "拖出一串塌陷火山口",
+    "Drag a chain of craters"
+   ],
+   "line": [
+    "沿线塌出一串火山口",
+    "Craters follow the line"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "canyon": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出一道深峡谷",
+    "Drag to carve a canyon"
+   ],
+   "line": [
+    "沿线切出一道峡谷",
+    "Canyon follows your line"
+   ]
+  },
+  "note": "画圈会切成三叉峡谷网：圈只当闭合的线"
+ },
+ "cinder_cones": {
+  "gestures": [
+   "paint",
+   "line",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "拖出一串火山渣锥",
+    "Drag a chain of cinder cones"
+   ],
+   "line": [
+    "沿线排出一列渣锥",
+    "Cones line up along it"
+   ],
+   "place": [
+    "点一下长出一座渣锥",
+    "Click to raise a cinder cone"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "cirque": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "在坡上点一下咬出冰斗",
+    "Click a slope for a cirque"
+   ],
+   "paint": [
+    "在山坡上刨出冰斗",
+    "Scoop cirques into a slope"
+   ]
+  },
+  "growSecs": 2.2,
+  "note": "要点在山坡上（开口自动朝下坡）；平地上只有一个小窝"
+ },
+ "cliffs": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出一道断崖，崖面朝右",
+    "Cliff rises, face to the right"
+   ],
+   "line": [
+    "沿线立起一道断崖",
+    "Cliff follows your line"
+   ]
+  },
+  "note": "画圈铺满会抬成 27 m 尖塔（楔形只朝一侧）"
+ },
+ "cornice": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "顺山脊描出雪檐",
+    "Trace a ridge for cornices"
+   ],
+   "line": [
+    "沿脊线挂出雪檐",
+    "Cornice follows the ridge"
+   ]
+  }
+ },
+ "cuesta": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出单面山，陡崖在右",
+    "Ridge with a cliff on right"
+   ],
+   "line": [
+    "沿线长出一道单面山",
+    "Cuesta follows your line"
+   ]
+  }
+ },
+ "desert": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出横着笔画的沙波",
+    "Paint ripples across the stroke"
+   ]
+  }
+ },
+ "drumlins": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺冰流方向排出鼓丘",
+    "Drumlins line up with stroke"
+   ],
+   "line": [
+    "沿线排出一群鼓丘",
+    "Drumlins follow your line"
+   ]
+  }
+ },
+ "dunes": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "kit",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺风拖出新月沙丘",
+    "Drag downwind for barchans"
+   ],
+   "place": [
+    "点一下放一座新月沙丘",
+    "Click to place a barchan"
+   ]
+  },
+  "kits": [
+   "barchan_dune_large"
+  ]
+ },
+ "esker": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出一道弯弯的长岭",
+    "Drag a winding gravel ridge"
+   ],
+   "line": [
+    "沿线长出蛇形丘",
+    "Esker follows your line"
+   ]
+  }
+ },
+ "fjord": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "从海往陆地切出峡湾",
+    "Carve inland from the sea"
+   ],
+   "line": [
+    "沿线切出峡湾",
+    "Fjord follows your line"
+   ]
+  },
+  "via": "water",
+  "waterType": "fjord"
+ },
+ "flatten": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "压平到起笔高度",
+    "Level to the start height"
+   ],
+   "line": [
+    "沿线压出一条平路基",
+    "Level a strip along it"
+   ]
+  },
+  "note": "只在有起伏的地上有意义；和塑形的双击压平重复，保留是因为画线压路基好用"
+ },
+ "glacier": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "从山上往下拖出冰川",
+    "Drag downhill for a glacier"
+   ],
+   "line": [
+    "沿线流出一条冰川",
+    "Glacier flows along the line"
+   ]
+  }
+ },
+ "graben": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出一条断陷长谷",
+    "Drag out a rift valley"
+   ],
+   "line": [
+    "沿线拉出地堑",
+    "Rift follows your line"
+   ]
+  },
+  "note": "说明里「按住积湖」没实现"
+ },
+ "gully": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "顺坡往下拖出冲沟",
+    "Drag downhill for gullies"
+   ],
+   "line": [
+    "沿线切出一道冲沟",
+    "Gully follows your line"
+   ]
+  }
+ },
+ "hills": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "拖出一串圆丘",
+    "Drag a string of hills"
+   ],
+   "line": [
+    "沿线排出一列圆丘",
+    "Hills follow your line"
+   ]
+  }
+ },
+ "inselberg": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下拔起一座圆顶岩",
+    "Click to raise a rock dome"
+   ],
+   "paint": [
+    "拖出一道鲸背长岩",
+    "Drag a whaleback rock"
+   ]
+  },
+  "growSecs": 1.5,
+  "note": "画圈原来一座都不长（70 m 格点落空），2026-09-27 已修：圈里没有格点时圈心补一座"
+ },
+ "island": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "在水里点一下长出岛",
+    "Click in water for an island"
+   ],
+   "paint": [
+    "在水里拖出一座长岛",
+    "Drag in water for an island"
+   ]
+  },
+  "growSecs": 3
+ },
+ "linear_dunes": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺风拖出一道沙垄",
+    "Drag downwind for a dune ridge"
+   ],
+   "line": [
+    "沿线拉出一道沙垄",
+    "Dune ridge follows your line"
+   ]
+  }
+ },
+ "mars_canyon": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出分层的火星峡谷",
+    "Carve a layered Mars canyon"
+   ],
+   "line": [
+    "沿线切出火星峡谷",
+    "Canyon follows your line"
+   ]
+  }
+ },
+ "mars_dunes": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺风拖出火星沙丘",
+    "Drag downwind for Mars dunes"
+   ]
+  },
+  "note": "拐弯后沙脊仍朝起笔方向（paint.js 笔画方向冻结），修好后可开画线"
+ },
+ "mesa": {
+  "gestures": [
+   "paint",
+   "line",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "拖出平顶陡崖的方山",
+    "Drag a flat-topped mesa"
+   ],
+   "line": [
+    "沿线长出一道方山",
+    "Mesa follows your line"
+   ],
+   "place": [
+    "点一下长出一座方山",
+    "Click to raise a mesa"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "moraine_ridge": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "拖出一道冰碛垄",
+    "Drag a moraine ridge"
+   ],
+   "line": [
+    "沿线堆出冰碛垄",
+    "Moraine follows your line"
+   ]
+  }
+ },
+ "mountain": {
+  "gestures": [
+   "place",
+   "paint",
+   "line"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下长出一座山峰",
+    "Click to raise a peak"
+   ],
+   "paint": [
+    "拖出一串锯齿山峰",
+    "Drag a jagged chain of peaks"
+   ],
+   "line": [
+    "沿线排出一列山峰",
+    "Peaks line up along it"
+   ]
+  },
+  "growSecs": 2.5
+ },
+ "painted_hills": {
+  "gestures": [
+   "paint",
+   "line",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "拖出一串彩色圆丘",
+    "Drag a row of painted hills"
+   ],
+   "line": [
+    "沿线排出一串彩丘",
+    "Painted hills follow the line"
+   ],
+   "place": [
+    "点一下长出一座彩丘",
+    "Click to raise a painted hill"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "peak_forest": {
+  "gestures": [
+   "paint",
+   "line",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出一片石峰林",
+    "Paint a forest of stone towers"
+   ],
+   "line": [
+    "沿线排出一列石峰",
+    "Stone towers follow the line"
+   ],
+   "place": [
+    "点一下长出一丛石峰",
+    "Click to raise stone towers"
+   ]
+  },
+  "growSecs": 2
+ },
+ "rice_terraces": {
+  "gestures": [
+   "paint",
+   "line",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出顺等高线的梯田",
+    "Paint terraces along contours"
+   ],
+   "line": [
+    "沿线拉出一道梯田垄",
+    "Terraces follow your line"
+   ],
+   "place": [
+    "点一下隆起一座梯田山",
+    "Click for a terraced hill"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "rice_terraces"
+ },
+ "ridge": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出山脊，停住长主峰",
+    "Drag a ridge, pause for peaks"
+   ],
+   "line": [
+    "沿线拉出一道山脊",
+    "Ridge follows your line"
+   ]
+  },
+  "note": "按住会长主峰（和山峰重复，不单列点放）；画圈铺满成 42 m 尖山"
+ },
+ "saddle": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "横跨山脊压出垭口",
+    "Cross a ridge for a pass"
+   ],
+   "line": [
+    "沿线压出一道垭口",
+    "Pass follows your line"
+   ]
+  }
+ },
+ "scree_slope": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": false,
+  "hints": {
+   "paint": [
+    "沿崖脚刷出碎石坡",
+    "Paint scree at a cliff foot"
+   ],
+   "place": [
+    "在崖脚点一下堆倒石锥",
+    "Click a cliff foot for talus"
+   ]
+  },
+  "growSecs": 1.5,
+  "note": "要贴着崖脚；画圈铺满 46% 坡面 > 60°，成尖刺"
+ },
+ "sea_cliff": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "沿岸线拖出海崖",
+    "Drag along the shore for cliffs"
+   ]
+  }
+ },
+ "shield_volcano": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "画个圈长出盾状火山",
+    "Loop it for a shield volcano"
+   ]
+  },
+  "note": "拖动只在起笔处长一块（锚在起笔点），按住也只是矮盘；画圈铺满最好看——提示直接教画圈"
+ },
+ "sinkhole": {
+  "gestures": [
+   "place",
+   "paint",
+   "line"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下陷出一个天坑",
+    "Click to open a sinkhole"
+   ],
+   "paint": [
+    "拖出一串落水洞",
+    "Drag a chain of sinkholes"
+   ],
+   "line": [
+    "沿线陷出一串落水洞",
+    "Sinkholes follow the line"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "sky_isle": {
+  "gestures": [
+   "place",
+   "paint",
+   "line"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": false,
+  "hints": {
+   "place": [
+    "点一下升起一座浮空岛",
+    "Click to lift a sky island"
+   ],
+   "paint": [
+    "拖出一串浮空岛",
+    "Drag a string of sky islands"
+   ],
+   "line": [
+    "沿线升起一串浮岛",
+    "Islands follow your line"
+   ]
+  },
+  "growSecs": 3
+ },
+ "star_dune": {
+  "gestures": [
+   "place",
+   "paint",
+   "line"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": false,
+  "hints": {
+   "place": [
+    "点一下堆起一座星丘",
+    "Click to build a star dune"
+   ],
+   "paint": [
+    "拖出一串星形沙丘",
+    "Drag a chain of star dunes"
+   ],
+   "line": [
+    "沿线堆出一串星丘",
+    "Star dunes follow the line"
+   ]
+  },
+  "growSecs": 1.5,
+  "note": "画圈铺满只是一片平沙（拉一片不长星丘，待修）"
+ },
+ "tableland": {
+  "gestures": [
+   "paint",
+   "line",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "画到哪台地伸到哪",
+    "Tableland grows where you paint"
+   ],
+   "line": [
+    "沿线伸出一道台地",
+    "Tableland follows your line"
+   ],
+   "place": [
+    "点一下长出一块台地",
+    "Click to raise a tableland"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "terraces": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "在坡上削出一级级阶地",
+    "Carve steps into a slope"
+   ]
+  },
+  "note": "默认视角几乎看不出阶坎（高差 ±1.6 m）"
+ },
+ "u_valley": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出一道 U 形谷",
+    "Drag a U-shaped valley"
+   ],
+   "line": [
+    "沿线刨出 U 形谷",
+    "Valley follows your line"
+   ]
+  }
+ },
+ "valley": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出带小溪的山谷",
+    "Drag a valley with a stream"
+   ],
+   "line": [
+    "沿线压出一道山谷",
+    "Valley follows your line"
+   ]
+  }
+ },
+ "volcano": {
+  "gestures": [
+   "place",
+   "paint",
+   "line"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下长出一座火山",
+    "Click to raise a volcano"
+   ],
+   "paint": [
+    "拖出一串火山",
+    "Drag a chain of volcanoes"
+   ],
+   "line": [
+    "沿线排出一列火山",
+    "Volcanoes line up along it"
+   ]
+  },
+  "growSecs": 3
+ },
+ "wadi": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出平底旱谷",
+    "Drag a dry desert valley"
+   ],
+   "line": [
+    "沿线切出一道旱谷",
+    "Wadi follows your line"
+   ]
+  },
+  "note": "画圈铺满坑中央会立一道竖墙"
+ },
+ "wind_ridges": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺风刷出一条条雪脊",
+    "Paint wind-blown snow ridges"
+   ]
+  }
+ },
+ "salt_crust": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出白色盐壳",
+    "Paint white salt crust"
+   ]
+  }
+ },
+ "surface:alpine_meadow": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出高山草甸",
+    "Paint alpine meadow"
+   ]
+  }
+ },
+ "surface:asphalt": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出沥青地面",
+    "Paint asphalt"
+   ],
+   "line": [
+    "沿线铺一条沥青路",
+    "Asphalt road follows the line"
+   ]
+  },
+  "lineR": 4
+ },
+ "surface:bike_lane": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出彩色车道面",
+    "Paint a bike-lane surface"
+   ],
+   "line": [
+    "沿线铺一条自行车道",
+    "Bike lane follows your line"
+   ]
+  },
+  "lineR": 4
+ },
+ "surface:bluestone": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出青石板地",
+    "Paint bluestone paving"
+   ],
+   "line": [
+    "沿线铺一条青石路",
+    "Stone path follows the line"
+   ]
+  },
+  "lineR": 4
+ },
+ "surface:city_crosswalk": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出斑马线",
+    "Paint crosswalk stripes"
+   ]
+  }
+ },
+ "surface:cobble": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出卵石路面",
+    "Paint cobblestones"
+   ],
+   "line": [
+    "沿线铺一条卵石路",
+    "Cobble path follows the line"
+   ]
+  },
+  "lineR": 4
+ },
+ "surface:cracked_earth": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出龟裂旱地",
+    "Paint cracked earth"
+   ]
+  }
+ },
+ "surface:desert": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出沙漠地面",
+    "Paint desert sand"
+   ]
+  }
+ },
+ "surface:dirt_path": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出泥土地",
+    "Paint bare dirt"
+   ],
+   "line": [
+    "沿线踩出一条小路",
+    "Dirt path follows your line"
+   ]
+  },
+  "lineR": 2
+ },
+ "surface:fa_rune_band": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出符文刻线",
+    "Paint rune bands"
+   ]
+  }
+ },
+ "surface:fish_pond": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出鱼塘",
+    "Paint fish ponds"
+   ]
+  }
+ },
+ "surface:glacier": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出冰川面",
+    "Paint glacier ice"
+   ]
+  }
+ },
+ "surface:hz_rape": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出油菜花田",
+    "Paint canola fields"
+   ]
+  }
+ },
+ "surface:karesansui": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出耙纹白砂",
+    "Paint raked gravel"
+   ]
+  }
+ },
+ "surface:lawn": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出草坪",
+    "Paint lawn"
+   ]
+  }
+ },
+ "surface:lunar": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出月面",
+    "Paint lunar ground"
+   ]
+  }
+ },
+ "surface:maglev_band": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出磁悬浮轨道面",
+    "Paint maglev track bed"
+   ]
+  }
+ },
+ "surface:moss": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出苔藓地",
+    "Paint moss"
+   ]
+  }
+ },
+ "surface:post_road": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出车辙土路面",
+    "Paint rutted old road"
+   ],
+   "line": [
+    "沿线铺一条驿道",
+    "Old road follows your line"
+   ]
+  },
+  "lineR": 4
+ },
+ "surface:rail_ballast": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出铁路道砟",
+    "Paint rail ballast"
+   ],
+   "line": [
+    "沿线铺一条道砟带",
+    "Ballast follows your line"
+   ]
+  },
+  "lineR": 3
+ },
+ "surface:reed_bed": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出芦苇荡地面",
+    "Paint reed bed"
+   ]
+  }
+ },
+ "surface:roman_road": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出玄武岩大道面",
+    "Paint Roman paving"
+   ],
+   "line": [
+    "沿线铺一条罗马大道",
+    "Roman road follows the line"
+   ]
+  },
+  "lineR": 7
+ },
+ "surface:running_track": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出塑胶跑道面",
+    "Paint running track"
+   ]
+  }
+ },
+ "surface:rural_farm_track": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出田间土路面",
+    "Paint farm-track dirt"
+   ],
+   "line": [
+    "沿线铺一条田间路",
+    "Farm track follows the line"
+   ]
+  },
+  "lineR": 4
+ },
+ "surface:scree": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出岩屑坡面",
+    "Paint scree"
+   ]
+  }
+ },
+ "surface:stone_desert": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出石漠",
+    "Paint stony desert"
+   ]
+  }
+ },
+ "surface:tidal_flat": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出滩涂",
+    "Paint tidal flats"
+   ]
+  }
+ },
+ "surface:water": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出一片水",
+    "Paint water"
+   ]
+  }
+ },
+ "surface:wheat": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出麦田",
+    "Paint wheat fields"
+   ]
+  }
+ },
+ "alien_crystals": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下长出一团晶簇",
+    "Click to grow a crystal clump"
+   ],
+   "paint": [
+    "拖出一串晶团",
+    "Drag a trail of crystal clumps"
+   ]
+  },
+  "growSecs": 3
+ },
+ "arena": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下围出一座竞技场",
+    "Click to build an arena"
+   ],
+   "paint": [
+    "拖动定出竞技场长轴",
+    "Drag to set the arena's axis"
+   ]
+  },
+  "growSecs": 2
+ },
+ "basalt_causeway": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出六边形玄武岩柱",
+    "Paint hexagonal basalt columns"
+   ],
+   "place": [
+    "点一下立起一簇高柱",
+    "Click to raise a column cluster"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "beacons": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "顺山脊排出烽燧",
+    "Drag along ridges for beacons"
+   ]
+  }
+ },
+ "breakwater": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线砌出防波堤",
+    "Breakwater follows your line"
+   ],
+   "paint": [
+    "在水里拖出防波堤",
+    "Drag in water for a breakwater"
+   ]
+  },
+  "note": "画圈铺满会把海填成陆地"
+ },
+ "buttes": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": false,
+  "hints": {
+   "place": [
+    "点一下长出一座孤峰",
+    "Click to raise a butte"
+   ],
+   "paint": [
+    "拖出一串平顶孤峰",
+    "Drag a string of buttes"
+   ]
+  },
+  "growSecs": 2,
+  "note": "拖出来的孤峰偏矮；画圈出锯齿怪脊"
+ },
+ "crater": {
+  "gestures": [
+   "place",
+   "paint",
+   "line"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下砸出一个坑",
+    "Click to punch a crater"
+   ],
+   "paint": [
+    "拖出一串撞击坑",
+    "Drag a scatter of craters"
+   ],
+   "line": [
+    "沿线砸出一串坑",
+    "Craters follow your line"
+   ]
+  },
+  "growSecs": 2.5
+ },
+ "crater_chain": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出由大到小的坑链",
+    "Drag a shrinking crater chain"
+   ],
+   "line": [
+    "沿线砸出一串坑",
+    "Craters follow your line"
+   ]
+  }
+ },
+ "drystone_wall": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线砌一道石墙",
+    "Wall follows your line"
+   ],
+   "paint": [
+    "拖出一道干砌石墙",
+    "Drag a dry-stone wall"
+   ]
+  }
+ },
+ "fa_colonnade": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线立起柱廊",
+    "Colonnade follows your line"
+   ],
+   "paint": [
+    "拖出两排残柱",
+    "Drag a ruined colonnade"
+   ]
+  }
+ },
+ "fa_crystal_cluster": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "拖出一串水晶簇",
+    "Drag a trail of crystals"
+   ],
+   "place": [
+    "点一下长出一簇水晶",
+    "Click to grow a crystal cluster"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "fa_dragon_bones": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出一条龙骨架",
+    "Drag out a dragon skeleton"
+   ],
+   "line": [
+    "沿线摆出一条龙骨",
+    "Skeleton follows your line"
+   ]
+  }
+ },
+ "fa_ruin_wall": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线砌出城堡残墙",
+    "Ruined wall follows your line"
+   ],
+   "paint": [
+    "拖出断续的城堡残墙",
+    "Drag a ruined castle wall"
+   ]
+  }
+ },
+ "fa_ruin_wall_east": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线筑出夯土残墙",
+    "Earthen wall follows your line"
+   ],
+   "paint": [
+    "拖出断续的夯土残墙",
+    "Drag a ruined earthen wall"
+   ]
+  }
+ },
+ "frost_mounds": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "拖出一群冻胀丘",
+    "Drag clusters of frost mounds"
+   ],
+   "place": [
+    "点一下鼓起一座冻胀丘",
+    "Click to heave a frost mound"
+   ]
+  },
+  "growSecs": 4,
+  "note": "要按 4 s 以上才鼓起冰核丘（1.5 s 只有 1.6 m）"
+ },
+ "fumaroles": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出一道冒汽裂隙",
+    "Drag a steaming fissure"
+   ],
+   "line": [
+    "沿线裂开一串喷气孔",
+    "Vents follow your line"
+   ]
+  }
+ },
+ "geyser": {
+  "gestures": [
+   "place",
+   "paint",
+   "line"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下冒出间歇泉",
+    "Click to open a geyser"
+   ],
+   "paint": [
+    "拖出一串间歇泉",
+    "Drag a trail of geysers"
+   ],
+   "line": [
+    "沿线冒出一串间歇泉",
+    "Geysers follow your line"
+   ]
+  },
+  "growSecs": 3
+ },
+ "haystacks": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "kit",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "在田里刷出草垛",
+    "Paint haystacks over fields"
+   ],
+   "place": [
+    "点一下放一堆草垛",
+    "Click to place hay bales"
+   ]
+  },
+  "kits": [
+   "square_bale_stack",
+   "round_hay_bale",
+   "haystack"
+  ]
+ },
+ "hoodoos": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下长出一簇蘑菇石",
+    "Click for a hoodoo cluster"
+   ],
+   "paint": [
+    "刷出一簇簇蘑菇石",
+    "Paint clusters of hoodoos"
+   ]
+  },
+  "growSecs": 1.5,
+  "note": "拖动时蘑菇石只在笔尾长，前段空"
+ },
+ "ice_lineae": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出顺滑的冰脊",
+    "Drag smooth ice ridges"
+   ],
+   "line": [
+    "沿线刻出一道冰脊",
+    "Ice ridge follows your line"
+   ]
+  }
+ },
+ "lava_flow": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出熔岩流，停住下爬",
+    "Drag lava; pause to creep"
+   ],
+   "line": [
+    "沿线流出一道熔岩",
+    "Lava flows along your line"
+   ]
+  }
+ },
+ "reef": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "kit",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "沿水边刷出礁石",
+    "Paint reefs along the shore"
+   ],
+   "place": [
+    "点一下放一块礁石",
+    "Click to place a reef rock"
+   ]
+  },
+  "kits": [
+   "rock_shelf_block",
+   "beach_granite_boulders"
+  ]
+ },
+ "sandbar": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "在水里拖出沙坝",
+    "Drag in water for a sandbar"
+   ],
+   "line": [
+    "沿线堆出一道沙坝",
+    "Sandbar follows your line"
+   ]
+  }
+ },
+ "sea_stacks": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "在近岸水里刷出海蚀柱",
+    "Paint sea stacks offshore"
+   ],
+   "place": [
+    "点一下放一根海蚀柱",
+    "Click to place a sea stack"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "seracs": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺冰流拖出冰塔带",
+    "Drag for bands of seracs"
+   ],
+   "line": [
+    "沿线排出冰塔带",
+    "Seracs follow your line"
+   ]
+  }
+ },
+ "solar": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "kit",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出整齐的光伏方阵",
+    "Paint a solar farm grid"
+   ],
+   "place": [
+    "点一下放一块光伏阵",
+    "Click to place a solar block"
+   ]
+  },
+  "kits": [
+   "solar_array_block"
+  ]
+ },
+ "tombs": {
+  "gestures": [
+   "paint",
+   "line",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "拖出一组组封土墓",
+    "Drag groups of burial mounds"
+   ],
+   "line": [
+    "沿线排出一列墓冢",
+    "Tombs follow your line"
+   ],
+   "place": [
+    "点一下起一座主墓",
+    "Click for a main tomb"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "wreck_field": {
+  "gestures": [
+   "paint",
+   "line",
+   "place"
+  ],
+  "default": "paint",
+  "place": "kit",
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出一道坠毁残骸带",
+    "Drag a crash debris trail"
+   ],
+   "line": [
+    "沿线撒出一道残骸",
+    "Debris follows your line"
+   ],
+   "place": [
+    "点一下放一块大残骸",
+    "Click to place a wreck"
+   ]
+  },
+  "kits": [
+   "sdsf_spaceship_cockpit_section",
+   "sdna_jet_engine_wreck"
+  ]
+ },
+ "yardang": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "kit",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下放一座雅丹",
+    "Click to place a yardang"
+   ],
+   "paint": [
+    "顺风拖出一排排雅丹",
+    "Drag downwind for yardangs"
+   ]
+  },
+  "kits": [
+   "yardang_ridge"
+  ],
+  "note": "默认笔刷涂抹 / 画线几乎看不出雅丹，只有画圈成形；点放一座雅丹件最直接"
+ },
+ "bamboo": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出一片竹林",
+    "Paint a bamboo grove"
+   ],
+   "place": [
+    "点一下长出一丛竹",
+    "Click to grow a bamboo clump"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "center_pivot": {
+  "gestures": [
+   "place",
+   "paint",
+   "line"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下长出一块圆田",
+    "Click for a pivot field"
+   ],
+   "paint": [
+    "拖出一串相切圆田",
+    "Drag a row of pivot circles"
+   ],
+   "line": [
+    "沿线排出一串圆田",
+    "Circles follow your line"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "clearing": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "在林子里刷出空地",
+    "Paint clearings in a forest"
+   ],
+   "line": [
+    "沿线开出一条林间道",
+    "A clearing follows your line"
+   ]
+  }
+ },
+ "deadfall": {
+  "gestures": [
+   "paint",
+   "line",
+   "place"
+  ],
+  "default": "paint",
+  "place": "kit",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺风刷出一片倒木",
+    "Paint windthrown logs"
+   ],
+   "line": [
+    "沿线倒下一带树",
+    "Windthrow follows your line"
+   ],
+   "place": [
+    "点一下放一棵倒木",
+    "Click to place a fallen tree"
+   ]
+  },
+  "kits": [
+   "fallen_tree",
+   "wd_uprooted_tree",
+   "deadfall_logs"
+  ]
+ },
+ "desert_scrub": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "kit",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出沙地灌丛",
+    "Paint desert scrub"
+   ],
+   "place": [
+    "点一下种一棵胡杨",
+    "Click to plant a poplar"
+   ]
+  },
+  "kits": [
+   "sdna_desert_poplar",
+   "proc:camelthorn"
+  ]
+ },
+ "dune_belt": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺岸刷出沙丘草带",
+    "Paint grassy dunes on the shore"
+   ]
+  },
+  "note": "沙丘脊段件像白色方板"
+ },
+ "fa_fairy_ring": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": false,
+  "hints": {
+   "place": [
+    "点一下长出一圈蘑菇",
+    "Click to grow a fairy ring"
+   ],
+   "paint": [
+    "拖出一串蘑菇圈",
+    "Drag a trail of fairy rings"
+   ]
+  },
+  "growSecs": 3
+ },
+ "fa_moss_court": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线铺出飞石小径",
+    "Stepping stones follow the line"
+   ],
+   "paint": [
+    "拖出飞石小径和苔庭",
+    "Drag a moss-garden path"
+   ]
+  }
+ },
+ "ferns": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "kit",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出一片蕨丛",
+    "Paint a fern carpet"
+   ],
+   "place": [
+    "点一下放一丛蕨",
+    "Click to place ferns"
+   ]
+  },
+  "kits": [
+   "wd_fern_rosette",
+   "ferns"
+  ]
+ },
+ "fields": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺笔画分出田块",
+    "Paint fields along the stroke"
+   ],
+   "line": [
+    "沿线分出一条条田",
+    "Strip fields follow the line"
+   ]
+  }
+ },
+ "flowers": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出一片单色花",
+    "Paint a patch of flowers"
+   ],
+   "place": [
+    "点一下长出一片花",
+    "Click to grow a flower patch"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "forest": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出一片树林",
+    "Paint a woodland"
+   ],
+   "place": [
+    "点一下长出一小片林",
+    "Click to grow a grove"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "grass_tufts": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "kit",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出顺风倒伏的草丛",
+    "Paint wind-bent grass tufts"
+   ],
+   "place": [
+    "点一下放一丛草",
+    "Click to place a grass tuft"
+   ]
+  },
+  "kits": [
+   "sdan_overgrown_weed_clump",
+   "tall_grass",
+   "grass_tuft"
+  ]
+ },
+ "hedgerow": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "line": [
+    "沿线种出一道树篱",
+    "Hedge follows your line"
+   ],
+   "paint": [
+    "顺田界刷出树篱",
+    "Paint hedges on field edges"
+   ]
+  }
+ },
+ "jungle": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出一片雨林",
+    "Paint a jungle"
+   ],
+   "place": [
+    "点一下长出一簇雨林",
+    "Click to grow jungle"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "lawn": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出割草条纹草坪",
+    "Paint a striped lawn"
+   ]
+  }
+ },
+ "lone_tree": {
+  "gestures": [
+   "place",
+   "paint",
+   "line"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": false,
+  "hints": {
+   "place": [
+    "点一下长出一棵树",
+    "Click to grow a lone tree"
+   ],
+   "paint": [
+    "拖出一串孤树",
+    "Drag to dot lone trees"
+   ],
+   "line": [
+    "沿线种一串孤树",
+    "Trees follow your line"
+   ]
+  },
+  "growSecs": 3
+ },
+ "mangrove": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "沿水边刷出红树林",
+    "Paint mangroves along water"
+   ],
+   "place": [
+    "点一下长出一丛红树",
+    "Click to grow mangroves"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "meadow": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "kit",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出顺风的草浪",
+    "Paint a wind-swept meadow"
+   ],
+   "place": [
+    "点一下放一丛草",
+    "Click to place a grass clump"
+   ]
+  },
+  "kits": [
+   "sdan_overgrown_weed_clump",
+   "tall_grass",
+   "wildflowers_daisy"
+  ]
+ },
+ "olive_grove": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出错位成行的橄榄园",
+    "Paint an olive grove"
+   ],
+   "place": [
+    "点一下种一棵橄榄",
+    "Click to plant an olive tree"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "orchard": {
+  "gestures": [
+   "paint",
+   "line",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺笔画刷出果园行列",
+    "Paint orchard rows"
+   ],
+   "line": [
+    "沿线种出果树行",
+    "Tree rows follow your line"
+   ],
+   "place": [
+    "点一下种一棵果树",
+    "Click to plant a fruit tree"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "paddy": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出小块水田",
+    "Paint small paddies"
+   ],
+   "line": [
+    "沿线分出一串水田",
+    "Paddies follow your line"
+   ]
+  },
+  "via": "water",
+  "waterType": "paddy"
+ },
+ "palm_grove": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "kit",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "沿岸刷出椰林",
+    "Paint palms along the shore"
+   ],
+   "place": [
+    "点一下种一棵椰树",
+    "Click to plant a palm"
+   ]
+  },
+  "kits": [
+   "sdna_leaning_coconut_palm",
+   "palm"
+  ]
+ },
+ "pasture": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "kit",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出有牛羊的牧场",
+    "Paint pasture with herds"
+   ],
+   "place": [
+    "点一下放一群牲口",
+    "Click to place a herd"
+   ]
+  },
+  "kits": [
+   "sheep_flock",
+   "cr_cow_grazing",
+   "cattle_shed"
+  ],
+  "note": "牲口件太小，远看只是白点"
+ },
+ "pines": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出一片松林",
+    "Paint a pine forest"
+   ],
+   "place": [
+    "点一下长出一小片松",
+    "Click to grow a pine stand"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "reeds": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "沿水边刷出芦苇",
+    "Paint reeds along the water"
+   ],
+   "place": [
+    "点一下长出一丛芦苇",
+    "Click to grow a reed clump"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "reeds"
+ },
+ "savanna": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出疏落的稀树草原",
+    "Paint scattered savanna trees"
+   ],
+   "place": [
+    "点一下种一棵伞形树",
+    "Click to plant an acacia"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "shrubs": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出一团团灌丛",
+    "Paint clumps of shrubs"
+   ],
+   "place": [
+    "点一下放一丛灌木",
+    "Click to place a shrub"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "spore_forest": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "kit",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出一片片孢子林",
+    "Paint patches of spore trees"
+   ],
+   "place": [
+    "点一下长出一片孢子林",
+    "Click to grow a spore grove"
+   ]
+  },
+  "kits": [
+   "proc:spore_stalk",
+   "proc:moss_cushion"
+  ]
+ },
+ "tea": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出一垄垄茶园",
+    "Paint rows of tea"
+   ],
+   "line": [
+    "沿线拉出茶垄",
+    "Tea rows follow your line"
+   ]
+  }
+ },
+ "vineyard": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出成行的葡萄园",
+    "Paint vineyard rows"
+   ],
+   "place": [
+    "点一下长出一小块葡萄园",
+    "Click for a patch of vines"
+   ]
+  },
+  "growSecs": 1.5,
+  "note": "涂抹时架段朝向乱（件朝向冻结在起笔方向）"
+ },
+ "windbreak": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线种一排防风林",
+    "Tree row follows your line"
+   ],
+   "paint": [
+    "顺笔画种出一排林带",
+    "Drag a row of windbreak trees"
+   ]
+  }
+ },
+ "alpine_lake": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下放一汪高原湖",
+    "Click to drop an alpine lake"
+   ],
+   "paint": [
+    "刷出一汪清透的湖",
+    "Paint a clear mountain lake"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "alpine_lake"
+ },
+ "barrier_lake": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下放一汪堰塞湖",
+    "Click to drop a dammed lake"
+   ],
+   "paint": [
+    "刷出碎石坝挡住的湖",
+    "Paint a rockfall-dammed lake"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "barrier_lake"
+ },
+ "bay": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下放一片海湾",
+    "Click to drop a bay"
+   ],
+   "paint": [
+    "刷出海平面的海湾",
+    "Paint a sea-level bay"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "bay"
+ },
+ "big_river": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线流出一条大河",
+    "River flows along your line"
+   ],
+   "paint": [
+    "拖出一条宽阔大河",
+    "Drag a wide river"
+   ]
+  },
+  "via": "water",
+  "waterType": "big_river"
+ },
+ "brook": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线流出一条山涧",
+    "Brook follows your line"
+   ],
+   "paint": [
+    "顺坡拖出跌水山涧",
+    "Drag downhill for a brook"
+   ]
+  },
+  "via": "water",
+  "waterType": "brook"
+ },
+ "canal": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线砌出一条水渠",
+    "Canal follows your line"
+   ],
+   "paint": [
+    "拖出一条石砌水渠",
+    "Drag a stone canal"
+   ]
+  },
+  "via": "water",
+  "waterType": "canal"
+ },
+ "cascade": {
+  "gestures": [
+   "line",
+   "paint",
+   "place"
+  ],
+  "default": "line",
+  "place": "grow",
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线跌出一级级叠瀑",
+    "Cascade follows your line"
+   ],
+   "paint": [
+    "顺坡拖出一级级叠瀑",
+    "Drag downhill for cascades"
+   ],
+   "place": [
+    "点一下放一道叠瀑",
+    "Click to place a cascade"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "cascade",
+  "note": "直接用配方刷（不走水工具）会刷出竖直水墙和尖柱；必须走水工具"
+ },
+ "coast": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线画出一道岸线",
+    "Shoreline follows your line"
+   ],
+   "paint": [
+    "拖出岸线，海在右手",
+    "Shoreline, sea on your right"
+   ]
+  },
+  "via": "water",
+  "waterType": "coast"
+ },
+ "coral": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "kit",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "在浅水里刷出珊瑚礁",
+    "Paint coral in shallow water"
+   ],
+   "place": [
+    "点一下放一块珊瑚丘",
+    "Click to place a coral mound"
+   ]
+  },
+  "kits": [
+   "coral_reef_mound",
+   "lagoon_reef_flat"
+  ],
+  "via": "water",
+  "waterType": "coral"
+ },
+ "crater_lake": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下长出火山口湖",
+    "Click for a crater lake"
+   ],
+   "paint": [
+    "拖出一串火山口湖",
+    "Drag a chain of crater lakes"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "crater_lake"
+ },
+ "delta": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出分汊的三角洲",
+    "Drag a branching delta"
+   ]
+  },
+  "via": "water",
+  "waterType": "delta",
+  "note": "画线时汊流一出发就分叉、几股冲出笔画很远；先只给涂抹"
+ },
+ "dry_wash": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出分汊的干河床",
+    "Drag a braided dry wash"
+   ],
+   "line": [
+    "沿线切出一道干河床",
+    "Dry wash follows your line"
+   ]
+  },
+  "via": "water",
+  "waterType": "dry_wash",
+  "note": "河床跟弯，但槽纹不跟弯（地表纹冻结在起笔方向）"
+ },
+ "earth_ditch": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线挖出一条土渠",
+    "Ditch follows your line"
+   ],
+   "paint": [
+    "拖出一条窄土渠",
+    "Drag a narrow ditch"
+   ]
+  },
+  "via": "water",
+  "waterType": "earth_ditch"
+ },
+ "estuary": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线流进海里成河口",
+    "Widens into the sea"
+   ],
+   "paint": [
+    "从陆地拖进海成河口",
+    "Drag into the sea for estuary"
+   ]
+  },
+  "via": "water",
+  "waterType": "estuary"
+ },
+ "farm_pond": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下放一口水塘",
+    "Click to drop a pond"
+   ],
+   "paint": [
+    "刷出一口水塘",
+    "Paint a farm pond"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "farm_pond"
+ },
+ "fish_pond": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下放一口方塘",
+    "Click to place a fish pond"
+   ],
+   "paint": [
+    "刷出方正的鱼塘",
+    "Paint square fish ponds"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "fish_pond"
+ },
+ "grand_canal": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线挖出一条运河",
+    "Canal follows your line"
+   ],
+   "paint": [
+    "拖出一条宽运河",
+    "Drag a wide canal"
+   ]
+  },
+  "via": "water",
+  "waterType": "grand_canal"
+ },
+ "hotspring": {
+  "gestures": [
+   "paint",
+   "line",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": false,
+  "hints": {
+   "paint": [
+    "按住起泉丘，拖出钙华池",
+    "Hold for a mound, drag terraces"
+   ],
+   "line": [
+    "沿线排出钙华梯池",
+    "Terraces follow your line"
+   ],
+   "place": [
+    "点一下冒出温泉池",
+    "Click for a hot spring"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "hotspring"
+ },
+ "ice": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "kit",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "在水面上刷出冰",
+    "Paint ice over water"
+   ],
+   "place": [
+    "点一下放一座冰山",
+    "Click to place an iceberg"
+   ]
+  },
+  "kits": [
+   "iceberg_large",
+   "iceberg",
+   "ice_floe_cluster"
+  ]
+ },
+ "ice_lake": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下放一汪冰湖",
+    "Click for a frozen lake"
+   ],
+   "paint": [
+    "刷出一片冰冻的湖",
+    "Paint a frozen lake"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "ice_lake"
+ },
+ "irrigation_ditch": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线修出一条灌渠",
+    "Channel follows your line"
+   ],
+   "paint": [
+    "拖出一条水泥灌渠",
+    "Drag an irrigation channel"
+   ]
+  },
+  "via": "water",
+  "waterType": "irrigation_ditch"
+ },
+ "koi_pond": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下放一口锦鲤池",
+    "Click to place a koi pond"
+   ],
+   "paint": [
+    "刷出精致的锦鲤池",
+    "Paint a koi pond"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "koi_pond"
+ },
+ "lagoon": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下放一汪潟湖",
+    "Click for a lagoon"
+   ],
+   "paint": [
+    "在海边刷出一汪潟湖",
+    "Paint a lagoon by the sea"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "lagoon"
+ },
+ "lake": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下放一片湖",
+    "Click to drop a lake"
+   ],
+   "paint": [
+    "刷出一片湖",
+    "Paint a lake"
+   ]
+  },
+  "growSecs": 3,
+  "via": "water",
+  "waterType": "lake"
+ },
+ "lotus_pond": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下放一口荷塘",
+    "Click for a lotus pond"
+   ],
+   "paint": [
+    "刷出长满荷叶的塘",
+    "Paint a lotus pond"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "lotus_pond"
+ },
+ "mangrove_water": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出长红树的浅水",
+    "Paint mangrove shallows"
+   ],
+   "place": [
+    "点一下放一片红树林",
+    "Click for mangrove shallows"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "mangrove_water"
+ },
+ "marsh": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出成群水洼的沼泽",
+    "Paint a marsh of pools"
+   ]
+  },
+  "via": "water",
+  "waterType": "marsh"
+ },
+ "meander": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线蜿蜒出一条河",
+    "River meanders along the line"
+   ],
+   "paint": [
+    "拖出来回摆的河",
+    "Drag a meandering river"
+   ]
+  },
+  "via": "water",
+  "waterType": "meander"
+ },
+ "meltwater": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线流出一条融水溪",
+    "Meltwater follows your line"
+   ],
+   "paint": [
+    "拖出乳白色辫状溪",
+    "Drag a braided meltwater stream"
+   ]
+  },
+  "via": "water",
+  "waterType": "meltwater"
+ },
+ "moat": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线围出一道护城河",
+    "Moat follows your line"
+   ],
+   "paint": [
+    "拖出一道护城河",
+    "Drag a moat"
+   ]
+  },
+  "via": "water",
+  "waterType": "moat"
+ },
+ "oasis": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下放一处绿洲",
+    "Click to drop an oasis"
+   ],
+   "paint": [
+    "刷出带绿环的泉水",
+    "Paint a pool ringed with green"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "oasis"
+ },
+ "oxbow_lake": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下放一弯牛轭湖",
+    "Click for an oxbow lake"
+   ],
+   "paint": [
+    "刷出一弯静水",
+    "Paint a still oxbow"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "oxbow_lake"
+ },
+ "pond": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下放一口池塘",
+    "Click to drop a pond"
+   ],
+   "paint": [
+    "刷出一口池塘",
+    "Paint a pond"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "pond"
+ },
+ "reflecting_pool": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下放一口方池",
+    "Click to place a pool"
+   ],
+   "paint": [
+    "刷出石边景观池",
+    "Paint a formal pool"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "reflecting_pool"
+ },
+ "reservoir": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "line": [
+    "沿线筑坝，水涨起来",
+    "Dam follows your line"
+   ],
+   "paint": [
+    "横跨山谷拖出大坝",
+    "Drag a dam across a valley"
+   ]
+  },
+  "via": "water",
+  "waterType": "reservoir"
+ },
+ "river": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线流出一条河",
+    "River flows along your line"
+   ],
+   "paint": [
+    "拖出一条河",
+    "Drag a river"
+   ]
+  },
+  "via": "water",
+  "waterType": "river"
+ },
+ "river_isles": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线流出河心洲",
+    "Islands follow your line"
+   ],
+   "paint": [
+    "拖出带沙洲的河",
+    "Drag a river with islands"
+   ]
+  },
+  "via": "water",
+  "waterType": "river_isles"
+ },
+ "sea": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出海，岸边自动成滩",
+    "Paint sea with auto beaches"
+   ]
+  },
+  "via": "water",
+  "waterType": "sea"
+ },
+ "spring": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下冒出泉眼小溪",
+    "Click for a spring and trickle"
+   ],
+   "paint": [
+    "拖出一串泉水",
+    "Drag a trail of springs"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "spring"
+ },
+ "stream": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线流出一条小溪",
+    "Stream follows your line"
+   ],
+   "paint": [
+    "拖出一条小溪",
+    "Drag a stream"
+   ]
+  },
+  "via": "water",
+  "waterType": "stream"
+ },
+ "surf_line": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "沿海岸刷出浪花线",
+    "Paint surf along the beach"
+   ]
+  },
+  "via": "water",
+  "waterType": "surf_line",
+  "note": "浪花线太淡"
+ },
+ "tidal_creek": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线切出一道潮沟",
+    "Creek follows your line"
+   ],
+   "paint": [
+    "从海往岸拖出潮沟",
+    "Drag inland for tidal creeks"
+   ]
+  },
+  "via": "water",
+  "waterType": "tidal_creek"
+ },
+ "tide_pools": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "在岩岸刷出潮池",
+    "Paint tide pools on rocks"
+   ],
+   "place": [
+    "点一下放一组潮池石",
+    "Click to place tide-pool rocks"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "tide_pools"
+ },
+ "tropical_river": {
+  "gestures": [
+   "line",
+   "paint"
+  ],
+  "default": "line",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "line": [
+    "沿线流出一条热带河",
+    "River follows your line"
+   ],
+   "paint": [
+    "拖出自己蜿蜒的热带河",
+    "Drag a winding jungle river"
+   ]
+  },
+  "via": "water",
+  "waterType": "tropical_river",
+  "note": "直接用配方刷时自带蜿蜒盖掉了 S 弯；水工具钢笔 meander 0.12 能跟线"
+ },
+ "tundra_pools": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出星星点点的水洼",
+    "Paint scattered tundra pools"
+   ],
+   "place": [
+    "点一下长出一群水洼",
+    "Click for a cluster of pools"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "tundra_pools"
+ },
+ "waterfall": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": false,
+  "hints": {
+   "place": [
+    "点一下放一道瀑布",
+    "Click to place a waterfall"
+   ],
+   "paint": [
+    "按住起崖，再拖出瀑布",
+    "Hold for a ledge, then drag"
+   ]
+  },
+  "growSecs": 1.5,
+  "via": "water",
+  "waterType": "waterfall",
+  "note": "点放走水工具：崖口 + 深潭（水朝镜头落下）"
+ },
+ "region:bocage": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出树篱围着的田",
+    "Paint hedged fields"
+   ]
+  }
+ },
+ "region:farmland": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺笔画刷出田园",
+    "Paint mixed farmland"
+   ]
+  }
+ },
+ "region:great_plains": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出正南北的圆田网格",
+    "Paint a grid of pivot fields"
+   ]
+  }
+ },
+ "region:hani_terraces": {
+  "gestures": [
+   "paint",
+   "line",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出层层梯田山",
+    "Paint terraced mountains"
+   ],
+   "line": [
+    "沿线拉出一道梯田山梁",
+    "Terraced ridge follows the line"
+   ],
+   "place": [
+    "点一下隆起一座梯田山",
+    "Click for a terraced mountain"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "region:japan_paddy": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出整齐的稻田",
+    "Paint tidy rice paddies"
+   ]
+  }
+ },
+ "region:mediterranean": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出葡萄橄榄田",
+    "Paint vineyards and olives"
+   ]
+  }
+ },
+ "region:north_plain": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出长条旱田",
+    "Paint long dry-farm strips"
+   ]
+  }
+ },
+ "region:pastoral": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出石墙围的牧场",
+    "Paint walled pastures"
+   ]
+  }
+ },
+ "region:rice_land": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出河网稻田",
+    "Paint canals and paddies"
+   ]
+  }
+ },
+ "region:tea_hills": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出绕山的茶垄",
+    "Paint tea-terraced hills"
+   ],
+   "place": [
+    "点一下长出一座茶山",
+    "Click for a tea hill"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "alien": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出一片外星丛林",
+    "Paint an alien jungle"
+   ]
+  }
+ },
+ "crystal": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "kit",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出一簇簇水晶",
+    "Paint crystal clusters"
+   ],
+   "place": [
+    "点一下长出一簇水晶",
+    "Click to grow crystals"
+   ]
+  },
+  "kits": [
+   "crystal_spire_cluster"
+  ]
+ },
+ "dragon": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下刨出一个龙巢",
+    "Click to dig a lair"
+   ],
+   "paint": [
+    "刷出焦岩龙巢",
+    "Paint a scorched dragon lair"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "lunar": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出坑坑洼洼的月面",
+    "Paint cratered moon ground"
+   ]
+  }
+ },
+ "mars": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺风刷出火星地表",
+    "Paint windblown Mars ground"
+   ]
+  }
+ },
+ "mushrooms": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出一片巨蘑菇林",
+    "Paint a giant mushroom forest"
+   ],
+   "place": [
+    "点一下长出一圈巨蘑菇",
+    "Click for a mushroom ring"
+   ]
+  },
+  "growSecs": 2
+ },
+ "region:cyber_city": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺笔画铺出城市甲板",
+    "Paint cyber city decking"
+   ]
+  }
+ },
+ "region:elven_forest": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出带空地的精灵林",
+    "Paint an elven forest"
+   ],
+   "place": [
+    "点一下长出一片精灵林",
+    "Click to grow an elven grove"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "region:fairy_vale": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "拖出一道花谷",
+    "Drag a flowering vale"
+   ]
+  }
+ },
+ "region:ice_moon": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出交错冰脊地表",
+    "Paint crossing ice ridges"
+   ]
+  }
+ },
+ "region:magic_plaza": {
+  "gestures": [
+   "place",
+   "paint"
+  ],
+  "default": "place",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "place": [
+    "点一下放一座魔法阵",
+    "Click to place a magic circle"
+   ],
+   "paint": [
+    "刷出对称魔法阵广场",
+    "Paint a magic circle plaza"
+   ]
+  },
+  "growSecs": 1.5,
+  "note": "点一下就是一整座小广场；画圈最好看"
+ },
+ "region:nuclear_winter": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出冲击波倒伏的荒原",
+    "Paint a blast-flattened waste"
+   ]
+  }
+ },
+ "region:wasteland": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "kit",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出残骸遍地的废土",
+    "Paint a rusted wasteland"
+   ],
+   "place": [
+    "点一下放一堆残骸",
+    "Click to place wreckage"
+   ]
+  },
+  "kits": [
+   "sdur_rubble_mound",
+   "proc:wreck_plate"
+  ]
+ },
+ "sky_islands": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出一群浮空岛",
+    "Paint floating islands"
+   ],
+   "place": [
+    "点一下升起一组浮岛",
+    "Click to lift sky islands"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "spaceport": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "kit",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺笔画铺出停机坪",
+    "Paint spaceport landing pads"
+   ],
+   "place": [
+    "点一下放一座停机塔",
+    "Click to place a launch tower"
+   ]
+  },
+  "kits": [
+   "spaceport_tower_base"
+  ]
+ },
+ "lava_field": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺流向刷出熔岩原",
+    "Paint lava fields downflow"
+   ],
+   "line": [
+    "沿线流出一道熔岩",
+    "Lava follows your line"
+   ]
+  }
+ },
+ "region:alluvial": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "拖出山前冲积扇裙",
+    "Drag a mountain front of fans"
+   ],
+   "line": [
+    "沿线长出山前扇裙",
+    "Fans follow your line"
+   ]
+  }
+ },
+ "region:alpine": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出高山草甸",
+    "Paint an alpine meadow"
+   ]
+  }
+ },
+ "region:archipelago": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出大小群岛",
+    "Paint an archipelago"
+   ]
+  }
+ },
+ "region:badlands": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出劣地荒原",
+    "Paint badlands"
+   ]
+  }
+ },
+ "region:bamboo_grove": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出一片竹林",
+    "Paint a bamboo forest"
+   ]
+  }
+ },
+ "region:basin": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出带湖的山间盆地",
+    "Paint a basin with a lake"
+   ],
+   "place": [
+    "点一下长出一个盆地",
+    "Click for a mountain basin"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "region:birch": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出透亮的白桦林",
+    "Paint a birch wood"
+   ]
+  }
+ },
+ "region:black_sand_coast": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出黑沙海岸",
+    "Drag a black-sand coast"
+   ],
+   "line": [
+    "沿线画出黑沙岸",
+    "Coast follows your line"
+   ]
+  }
+ },
+ "region:canyon_land": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出峡谷网和台原",
+    "Paint canyon country"
+   ],
+   "line": [
+    "沿线切出一道峡谷台原",
+    "Canyon follows your line"
+   ]
+  }
+ },
+ "region:canyonlands": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出分层台地峡谷",
+    "Paint layered mesas and canyons"
+   ]
+  }
+ },
+ "region:coastland": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "拖出沙滩海岸",
+    "Drag a sandy coast"
+   ],
+   "line": [
+    "沿线画出沙滩海岸",
+    "Coast follows your line"
+   ]
+  }
+ },
+ "region:cone_karst": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出峰丛洼地",
+    "Paint cone karst"
+   ]
+  }
+ },
+ "region:coral_sea": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出珊瑚礁海域",
+    "Paint a coral sea"
+   ]
+  }
+ },
+ "region:danxia": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出赤壁丹霞台地",
+    "Paint red danxia cliffs"
+   ]
+  }
+ },
+ "region:deciduous": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出温带落叶林",
+    "Paint a deciduous forest"
+   ]
+  }
+ },
+ "region:delta": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "拖出分汊三角洲",
+    "Drag a river delta"
+   ]
+  }
+ },
+ "region:desert": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺风刷出沙丘海",
+    "Paint a sea of dunes"
+   ]
+  }
+ },
+ "region:fault_block": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出平行断块山",
+    "Paint fault-block ranges"
+   ]
+  }
+ },
+ "region:fjord": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "拖出峡湾和两侧山",
+    "Drag a fjord with mountains"
+   ],
+   "line": [
+    "沿线切出一道峡湾",
+    "Fjord follows your line"
+   ]
+  }
+ },
+ "region:flower_sea": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出大块花海",
+    "Paint a sea of flowers"
+   ]
+  }
+ },
+ "region:geothermal": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出彩池喷气地热区",
+    "Paint geothermal pools"
+   ]
+  }
+ },
+ "region:gobi": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出砾石戈壁",
+    "Paint gravel gobi"
+   ]
+  }
+ },
+ "region:heath": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出石楠灌丛荒原",
+    "Paint heathland"
+   ]
+  }
+ },
+ "region:hill_country": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出起伏的丘陵",
+    "Paint rolling hill country"
+   ],
+   "line": [
+    "沿线起一道丘陵带",
+    "Hills follow your line"
+   ]
+  }
+ },
+ "region:hotspring_land": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出泉眼和钙华台",
+    "Paint hot springs and terraces"
+   ]
+  }
+ },
+ "region:ice_lakes": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出冰湖和蛇形丘",
+    "Paint frozen lakes and eskers"
+   ]
+  }
+ },
+ "region:icefield": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出平坦冰原",
+    "Paint an ice field"
+   ]
+  }
+ },
+ "region:karst": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出喀斯特峰林",
+    "Paint karst towers"
+   ]
+  }
+ },
+ "region:lagoon": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "沿岸刷出潟湖沙坝",
+    "Paint a lagoon behind a bar"
+   ],
+   "line": [
+    "沿线堆出潟湖沙坝",
+    "Barrier follows your line"
+   ]
+  }
+ },
+ "region:lakeland": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出大小湖泊",
+    "Paint a lake district"
+   ]
+  },
+  "note": "原来拉一片 / 画圈常常一个湖都不长（85 m 格点离格边 ≥ 17 m，圈落空）；2026-09-27 已修：圈里没有格点时圈心补一个湖。拖一笔仍看运气（沿格边拖可能一个都没有）"
+ },
+ "region:loess": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出塬梁峁黄土沟",
+    "Paint gullied loess plateau"
+   ],
+   "line": [
+    "沿线切出一道黄土沟",
+    "Gully follows your line"
+   ]
+  }
+ },
+ "region:mangrove_coast": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "沿水边刷出红树林",
+    "Paint a mangrove coast"
+   ]
+  }
+ },
+ "region:meadow": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出温带草原",
+    "Paint a temperate meadow"
+   ]
+  }
+ },
+ "region:moss": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出苔藓老林",
+    "Paint a mossy old forest"
+   ]
+  }
+ },
+ "region:mountains": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "拖出主脊带支脊的山脉",
+    "Drag a mountain range"
+   ],
+   "line": [
+    "沿线拉出一道山脉",
+    "Range follows your line"
+   ]
+  }
+ },
+ "region:oasis_land": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出沙丘围着的绿洲",
+    "Paint a desert oasis"
+   ]
+  }
+ },
+ "region:palm_cay": {
+  "gestures": [
+   "paint",
+   "line",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "在海里拖出椰林沙洲",
+    "Drag a palm cay at sea"
+   ],
+   "line": [
+    "沿线堆出一道沙洲",
+    "Cay follows your line"
+   ],
+   "place": [
+    "点一下长出一座沙洲",
+    "Click to raise a palm cay"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "region:patterned_ground": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出蜂窝状冻土地",
+    "Paint patterned permafrost"
+   ]
+  }
+ },
+ "region:plateau": {
+  "gestures": [
+   "paint",
+   "line",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出平顶高原",
+    "Paint a flat-topped plateau"
+   ],
+   "line": [
+    "沿线伸出一道高原",
+    "Plateau follows your line"
+   ],
+   "place": [
+    "点一下抬起一块高原",
+    "Click to raise a plateau"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "region:plateau_lake": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出台地上的湖",
+    "Paint a lake on a plateau"
+   ],
+   "place": [
+    "点一下抬起台地湖",
+    "Click for a plateau lake"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "region:rainforest": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出三层热带雨林",
+    "Paint a layered rainforest"
+   ]
+  }
+ },
+ "region:red_coast": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出红土海岸",
+    "Drag a red-earth coast"
+   ],
+   "line": [
+    "沿线画出红土海岸",
+    "Coast follows your line"
+   ]
+  }
+ },
+ "region:ridge_valley": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺笔画刷出平行岭谷",
+    "Paint parallel ridges"
+   ],
+   "line": [
+    "沿线拉出平行岭谷",
+    "Ridges follow your line"
+   ]
+  }
+ },
+ "region:river_plain": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "拖出河谷平原",
+    "Drag a river plain"
+   ],
+   "line": [
+    "沿线流出河谷平原",
+    "River plain follows the line"
+   ]
+  }
+ },
+ "region:rocky_coast": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "拖出礁石海岸",
+    "Drag a rocky coast"
+   ],
+   "line": [
+    "沿线画出礁石海岸",
+    "Coast follows your line"
+   ]
+  }
+ },
+ "region:salt_flats": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出白色盐湖",
+    "Paint salt flats"
+   ]
+  }
+ },
+ "region:savanna": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出稀树草原",
+    "Paint a savanna"
+   ]
+  }
+ },
+ "region:sea_cliffs": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出海崖海岸",
+    "Drag a cliffed coast"
+   ],
+   "line": [
+    "沿线立起海崖海岸",
+    "Cliffs follow your line"
+   ]
+  }
+ },
+ "region:snow_mountains": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "拖出雪山",
+    "Drag snowy mountains"
+   ],
+   "line": [
+    "沿线拉出一道雪山",
+    "Snowy range follows the line"
+   ]
+  }
+ },
+ "region:snowfield": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺风刷出雪原",
+    "Paint a snowfield"
+   ]
+  }
+ },
+ "region:stone_forest": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出成团的石林",
+    "Paint a desert stone forest"
+   ]
+  }
+ },
+ "region:taiga": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出针叶林",
+    "Paint a taiga forest"
+   ]
+  }
+ },
+ "region:tropical_island": {
+  "gestures": [
+   "paint",
+   "place"
+  ],
+  "default": "paint",
+  "place": "grow",
+  "loop": true,
+  "hints": {
+   "paint": [
+    "在海里刷出热带岛",
+    "Paint a tropical island"
+   ],
+   "place": [
+    "点一下长出一座热带岛",
+    "Click for a tropical island"
+   ]
+  },
+  "growSecs": 1.5
+ },
+ "region:tropical_karst": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出热带峰林",
+    "Paint tropical karst towers"
+   ]
+  }
+ },
+ "region:tundra": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出一团团苔原",
+    "Paint tundra"
+   ]
+  }
+ },
+ "region:volcanic": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出火山地带",
+    "Paint volcanic land"
+   ],
+   "line": [
+    "沿线冒出一串渣锥",
+    "Cones follow your line"
+   ]
+  }
+ },
+ "region:volcanic_island": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "在海里长出火山岛",
+    "Paint a volcanic island"
+   ]
+  }
+ },
+ "region:waterfall_gorge": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": false,
+  "hints": {
+   "paint": [
+    "拖出带瀑布的峡谷",
+    "Drag a waterfall gorge"
+   ],
+   "line": [
+    "沿线切出瀑布峡谷",
+    "Gorge follows your line"
+   ]
+  }
+ },
+ "region:wetland": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出带栈道的湿地",
+    "Paint wetland with boardwalk"
+   ],
+   "line": [
+    "沿线铺出木栈道湿地",
+    "Boardwalk follows your line"
+   ]
+  },
+  "via": "water",
+  "waterType": "wetland"
+ },
+ "region:woodland": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出混交林",
+    "Paint a mixed woodland"
+   ]
+  }
+ },
+ "region:yardang_land": {
+  "gestures": [
+   "paint"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "顺风刷出雅丹地貌",
+    "Paint yardang country"
+   ]
+  }
+ },
+ "surface:paver_walk": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:pedestrian_brick": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:tram_zone": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 3,
+  "auto": true
+ },
+ "surface:highway": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 7,
+  "auto": true
+ },
+ "surface:ashlar_road": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 4,
+  "auto": true
+ },
+ "surface:brick_road": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 4,
+  "auto": true
+ },
+ "surface:corridor_wood": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 4,
+  "auto": true
+ },
+ "surface:rampart_walk": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 4,
+  "auto": true
+ },
+ "surface:spirit_way": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 4,
+  "auto": true
+ },
+ "surface:holo_runway": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 7,
+  "auto": true
+ },
+ "surface:city_avenue": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 7,
+  "auto": true
+ },
+ "surface:city_street": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 4,
+  "auto": true
+ },
+ "surface:city_lane": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:city_sidewalk": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:bj_hutong_lane": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 4,
+  "auto": true
+ },
+ "surface:sh_plane_walk": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:jn_slab": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 4,
+  "auto": true
+ },
+ "surface:jn_brick_alley": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:hz_pebble_lane": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:ny_sidewalk": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:tk_lane": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 4,
+  "auto": true
+ },
+ "surface:paris_trottoir": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:bcn_panot": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:bcn_rambla": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:london_york": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:ams_klinker": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 4,
+  "auto": true
+ },
+ "surface:ams_stoep": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:ven_fondamenta": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:xx_steps": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:miao_step": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:steppe_track": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:fp_post_road": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:oa_street": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:jp_ishidatami": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 4,
+  "auto": true
+ },
+ "surface:jp_stone_steps": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 4,
+  "auto": true
+ },
+ "surface:jp_lane": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:med_marble": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:med_cobble": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 4,
+  "auto": true
+ },
+ "surface:ww_street": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:kh_laterite": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 4,
+  "auto": true
+ },
+ "surface:rural_tea_path": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ },
+ "surface:scifi_glow": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 3,
+  "auto": true
+ },
+ "surface:fa_rut": {
+  "gestures": [
+   "paint",
+   "line"
+  ],
+  "default": "paint",
+  "place": null,
+  "loop": true,
+  "hints": {
+   "paint": [
+    "刷出{name}",
+    "Paint {name_en}"
+   ],
+   "line": [
+    "沿线铺一条{name}",
+    "{name_en} along your line"
+   ]
+  },
+  "lineR": 2,
+  "auto": true
+ }
+}

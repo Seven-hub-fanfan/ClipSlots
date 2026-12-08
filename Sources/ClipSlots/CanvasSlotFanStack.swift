@@ -504,7 +504,7 @@ struct CanvasSlotFanStack: View {
                 VStack(spacing: s(4)) {
                     Image(systemName: "tray")
                         .font(.system(size: s(15), weight: .light))
-                    Text("空槽位")
+                    AppLocalizedText("空槽位")
                         .font(.system(size: fs(9), weight: .medium))
                         .canvasScreenFixedText(counter)
                         .opacity(cardTextVisible(fanCardSize))
@@ -671,7 +671,7 @@ struct CanvasSlotFanStack: View {
                 Text("+\(window.remaining)")
                     .font(.system(size: fs(18), weight: .bold))
                     .foregroundColor(.white)
-                Text("点击加载")
+                AppLocalizedText("点击加载")
                     .font(.system(size: fs(7.5), weight: .medium))
                     .foregroundColor(.white.opacity(0.85))
             }
@@ -704,7 +704,7 @@ struct CanvasSlotFanStack: View {
             RoundedRectangle(cornerRadius: s(17), style: .continuous)
                 .stroke(Color.white.opacity(overflowHot ? 0.6 : 0.35), lineWidth: s(1.2))
         )
-        .help("还有 \(window.remaining) 张，点击加载")
+        .localizedHelp("还有 %@ 张，点击加载", localizedArguments: { language in [String(describing: (window.remaining))] })
         .scaleEffect(layout.scale, anchor: .bottom)
         .rotationEffect(.degrees(layout.angle), anchor: .bottom)
         .offset(x: s(layout.offset.width), y: s(layout.offset.height))
@@ -781,7 +781,7 @@ struct CanvasSlotFanStack: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .help(forward ? (window.hasNext ? "后面几张" : "回到开头") : "前面几张")
+        .localizedHelp(content: { language in forward ? (window.hasNext ? AppInterfaceStrings.text("后面几张", language: language) : AppInterfaceStrings.text("回到开头", language: language)) : AppInterfaceStrings.text("前面几张", language: language) })
     }
 
     // MARK: - 操作气泡

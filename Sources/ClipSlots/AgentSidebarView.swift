@@ -33,6 +33,8 @@ struct AgentSidebarView: View {
     var legacyEditModel: AgentChatModel?
     var isReadOnly = false
     var entryMounts: CanvasNodeMountQueue?
+    var canvasBlankPrompt: CanvasBlankPrompt?
+    var onBlankPromptHandled: (UUID) -> Void = { _ in }
     var credentialStateProvider: (() async -> (hasKey: Bool, error: AgentKeychainError?))?
     var connectionController: AgentConnectionController?
     var marketSync: AgentMarketSyncStore = .shared
@@ -65,14 +67,25 @@ struct AgentSidebarView: View {
     @State private var showConfig = false
     @State private var credentialNotice: String?
     private enum CredentialState { case checking, missing, blocked, ready }
+    private enum APIPage { case automatic, conversation, picker }
     @State private var credentialState = CredentialState.checking
     @State private var credentialRevision = 0
     @State private var retryCredentialAccess = false
+    @State private var apiPage = APIPage.automatic
     private var showsConnectionPanel: Bool {
-        !isReadOnly && backendKind == .deepseek && model.requiresAPIKey && credentialState != .ready
+        guard checksDirectCredential else { return false }
+        if credentialState == .missing || apiPage == .picker { return true }
+        // Opening a sidebar with a locked key lands on the picker. Returning
+        // to chat dismisses it for this opening, even if the key is still locked.
+        return backendScope == .sidebar && apiPage == .automatic && credentialState == .blocked
+    }
+    private var checksDirectCredential: Bool {
+        !isReadOnly && backendKind == .deepseek && model.requiresAPIKey
     }
     private var backendScope: AgentBackendScope { model.usesWorkspaceBackend ? .workspace : .sidebar }
-    private var directProfile: ModelProfile? { AgentBackendCoordinator.directProfile(for: backendScope) }
+    private var modelPurpose: ModelPurpose { model.modelPurpose }
+    private var directProfile: ModelProfile? { AgentBackendCoordinator.directProfile(for: backendScope, purpose: modelPurpose) }
+    private var credentialTarget: String { backendKind.rawValue + ":" + (directProfile?.keyAccount ?? "") }
     @State private var showSkillPicker = false
     @State private var showAppMarket = false
     @State private var showSourceConnector = false
@@ -116,10 +129,9 @@ struct AgentSidebarView: View {
     private var modelLabel: String {
         switch backendKind {
         case .tika: return "Tika Agent"
-        case .deepseek: return directProfile?.model ?? modelName
+        case .deepseek: return directProfile?.name ?? "尚未配置"
         case .gateway:
-            return UserDefaults.standard.string(forKey: AgentGatewayPreferences.modelKey)
-                ?? AgentGatewayPreferences.defaultModel
+            return ModelConfigurationBridge.gatewayProfile(modelPurpose)?.name ?? "尚未配置网关"
         }
     }
     private var enabledSlugs: Set<String> { AgentPreferences.decodeEnabledSlugs(enabledSkillsRaw) }
@@ -145,51 +157,7 @@ struct AgentSidebarView: View {
             }
             section("transcript") {
                 if showsConnectionPanel {
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            AgentConnectionPanelHost(scope: backendScope, controller: connectionController,
-                                onConnected: {
-                                    credentialState = .ready
-                                    credentialNotice = nil
-                                    model.reloadBackendSelection()
-                                    inputFocusRequest += 1
-                                })
-                            // A delayed keychain result must not move the cards
-                            // underneath the pointer during opening or scrolling.
-                            if let credentialNotice {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "key.horizontal")
-                                        .font(.system(size: 12))
-                                        .foregroundColor(TapSkin.secondaryInk)
-                                        .accessibilityHidden(true)
-                                    AppLocalizedText("需授权访问密钥")
-                                        .font(.system(size: 11))
-                                        .foregroundColor(TapSkin.secondaryInk)
-                                        .lineLimit(1)
-                                        .help(credentialNotice)
-                                        .accessibilityIdentifier("agent-sidebar-credential-notice")
-                                    Spacer(minLength: 0)
-                                    Button(localized: "重新授权") {
-                                        retryCredentialAccess = true
-                                        credentialRevision += 1
-                                    }
-                                        .font(.system(size: 11, weight: .medium))
-                                        .foregroundColor(TapSkin.ink)
-                                        .padding(.horizontal, 9).frame(height: 24)
-                                        .background(TapSkin.tone(0xffffff, 0x292929))
-                                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                                        .overlay(RoundedRectangle(cornerRadius: 6)
-                                            .stroke(AppTheme.subtleBorder, lineWidth: 0.5))
-                                        .buttonStyle(.plain)
-                                        .accessibilityIdentifier("agent-sidebar-reauthorize")
-                                }
-                                .padding(.horizontal, 10).padding(.vertical, 4)
-                                .background(TapSkin.tone(0xf0f0ef, 0x1b1b1b))
-                                .clipShape(RoundedRectangle(cornerRadius: 9))
-                                .padding(.horizontal, 24).padding(.bottom, 12)
-                            }
-                        }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    connectionArea
                 } else { transcript }
             }
             if !showsConnectionPanel {
@@ -203,7 +171,7 @@ struct AgentSidebarView: View {
                     extensionEntry.padding(.bottom, 2)
                 }
                 if capture.needsPermission {
-                    Button("打开系统设置 · 屏幕录制权限") { capture.openPermissionSettings() }
+            Button(localized: "打开系统设置 · 屏幕录制权限") { capture.openPermissionSettings() }
                         .font(.system(size: 11)).padding(.horizontal, 12)
                         .accessibilityIdentifier("agent-capture-permission-settings")
                 }
@@ -259,18 +227,18 @@ struct AgentSidebarView: View {
             }
         }
         .sheet(isPresented: $showConfig, onDismiss: { credentialRevision += 1 }) {
-            AgentConfigView(isWorkspace: model.usesWorkspaceBackend, openAdvanced: showsConnectionPanel)
+            AgentConfigView(isWorkspace: model.usesWorkspaceBackend, openAdvanced: showsConnectionPanel, purpose: modelPurpose)
         }
         .sheet(isPresented: $showWorkflowLibrary, onDismiss: { inputFocusRequest += 1 }) {
             if let context = model.canvasContext { WorkflowSkillLibraryView(model: model, context: context) }
         }
         .alert("重命名对话", isPresented: $showRename) {
-            TextField("对话标题", text: $renameTitle)
+            TextField(localized: "对话标题", text: $renameTitle)
             Button(localized: "保存") { model.renameConversation(model.selectedConversationID, title: renameTitle) }
             Button(localized: "取消", role: .cancel) {}
         }
         .alert("编辑待发送消息", isPresented: $showQueueEdit) {
-            TextField("消息内容", text: $queueEditText)
+            TextField(localized: "消息内容", text: $queueEditText)
             Button(localized: "保存") { if let id = editingQueueID { model.editQueuedSubmission(id, text: queueEditText) } }
             Button(localized: "取消", role: .cancel) {}
         }
@@ -299,12 +267,15 @@ struct AgentSidebarView: View {
             contextPinned = false
             inputFocusRequest += 1
         }
-        .onChange(of: backendKind) { _ in credentialNotice = nil }
+        .onChange(of: credentialTarget) { _ in
+            credentialNotice = nil
+            apiPage = .automatic
+        }
         .onReceive(NotificationCenter.default.publisher(for: AgentBackendCoordinator.backendChangedNotification)) { note in
             guard AgentBackendCoordinator.scope(from: note).map({ $0 == backendScope }) ?? true else { return }
             credentialRevision += 1
         }
-        .task(id: backendKind.rawValue + ":" + (directProfile?.keyAccount ?? "") + ":\(credentialRevision)") {
+        .task(id: credentialTarget + ":\(credentialRevision)") {
             credentialNotice = nil
             guard !isReadOnly, model.requiresAPIKey else { credentialState = .ready; return }
             credentialState = .checking
@@ -319,18 +290,18 @@ struct AgentSidebarView: View {
             #endif
             let state: (hasKey: Bool, error: AgentKeychainError?)
             if let credentialStateProvider { state = await credentialStateProvider() }
-            else {
-                let profile = backendKind == .deepseek ? directProfile : nil
-                let result = await AgentKeychainProbe.keyState(service: profile?.keyService ?? AgentKeychain.service,
-                    account: profile?.keyAccount ?? AgentKeychain.account,
-                    retryAfterFailure: retryAfterFailure)
+            else if let profile = backendKind == .deepseek ? directProfile : nil {
+                let result = await ModelCredentialVault.keyState(for: profile, authorize: retryAfterFailure)
                 state = (result.hasKey, result.error)
-            }
+            } else { state = (false, nil) }
             guard !Task.isCancelled, model.requiresAPIKey else { return }
             credentialNotice = state.error?.localizedDescription
-            // Failed reads remain unknown; only confirmed usable credentials
-            // admit the normal conversation UI.
             credentialState = state.error != nil ? .blocked : state.hasKey ? .ready : .missing
+            if retryAfterFailure, state.error != nil {
+                apiPage = .picker
+            } else if credentialState == .ready {
+                apiPage = .automatic
+            }
         }
         .onDisappear { voice.cancel(); capture.cancel(); commitPanelWidth(); scrollTask?.cancel(); scrollTask = nil }
         .onAppear {
@@ -338,15 +309,46 @@ struct AgentSidebarView: View {
             AgentSkillLibrary.shared.refresh()
             refreshComposerSkills()
             inputFocusRequest += 1
+            consumeBlankCanvasPrompt()
         }
+        .onChange(of: canvasBlankPrompt) { _ in consumeBlankCanvasPrompt() }
+        .onChange(of: credentialState) { _ in consumeBlankCanvasPrompt() }
         .task { await marketSync.loadCached() }
         .onChange(of: model.needsConfiguration) { needs in
             guard needs, !isReadOnly else { return }
-            if backendKind == .deepseek { credentialState = .missing }
+            if backendKind == .deepseek { credentialRevision += 1 }
             else { showConfig = true }
             model.needsConfiguration = false
         }
         }
+    }
+
+    private var connectionArea: some View {
+        VStack(spacing: 0) {
+            if credentialState != .missing {
+                HStack {
+                    Button {
+                        apiPage = .conversation
+                        inputFocusRequest += 1
+                    } label: { Label(localized: "返回", systemImage: "chevron.left") }
+                        .buttonStyle(.plain).font(.system(size: 12, weight: .medium))
+                        .accessibilityIdentifier("agent-sidebar-return-to-chat")
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 24).padding(.top, 10)
+            }
+            ScrollView {
+                AgentConnectionPanelHost(scope: backendScope, purpose: modelPurpose, controller: connectionController,
+                    onConnected: {
+                        apiPage = .automatic
+                        credentialState = .ready
+                        credentialNotice = nil
+                        model.reloadBackendSelection()
+                        inputFocusRequest += 1
+                    })
+                    .id(modelPurpose)
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     @ViewBuilder
@@ -394,17 +396,17 @@ struct AgentSidebarView: View {
         HStack(spacing: 8) {
             Menu {
                 Button(localized: "新建对话", action: newConversation).disabled(isReadOnly)
-                Button("重命名对话") {
+                Button(localized: "重命名对话") {
                     renameTitle = model.currentConversationTitle; showRename = true
                 }.disabled(isReadOnly)
-                Button("从当前对话创建分支") { model.forkConversation() }.disabled(isReadOnly || model.isEmpty)
-                Button("删除当前对话", role: .destructive) { model.deleteConversation(model.selectedConversationID) }
+                Button(localized: "从当前对话创建分支") { model.forkConversation() }.disabled(isReadOnly || model.isEmpty)
+                Button(localized: "删除当前对话", role: .destructive) { model.deleteConversation(model.selectedConversationID) }
                     .disabled(isReadOnly)
                 if legacyCanvasModel != nil {
-                    Button("查看旧版画布记录") { showLegacyCanvas = true }
+                    Button(localized: "查看旧版画布记录") { showLegacyCanvas = true }
                 }
                 if legacyEditModel != nil {
-                    Button("查看旧版编辑记录") { showLegacyEdit = true }
+                    Button(localized: "查看旧版编辑记录") { showLegacyEdit = true }
                 }
                 if !model.recentConversations.isEmpty {
                     Section("最近会话") {
@@ -417,7 +419,7 @@ struct AgentSidebarView: View {
                         }
                     }
                 }
-                Button("复制当前对话") {
+                Button(localized: "复制当前对话") {
                     let text = model.transcript.compactMap { item -> String? in
                         switch item.kind {
                         case .user(let text): return "我：\(text)"
@@ -475,13 +477,13 @@ struct AgentSidebarView: View {
                 }
             }
             Menu {
-                Button("Agent 设置") { showConfig = true }
-                Button("管理技能") { showSkillPicker = true }
-                Button("重命名对话") {
+            Button(localized: "Agent 设置") { showConfig = true }
+            Button(localized: "管理技能") { showSkillPicker = true }
+            Button(localized: "重命名对话") {
                     renameTitle = model.currentConversationTitle; showRename = true
                 }
                 if !isFullPage, onToggleExpanded != nil {
-                    Button("收起侧栏") {
+            Button(localized: "收起侧栏") {
                         withAnimation(Anim.transition) { isVisible = false }
                     }.accessibilityIdentifier("agent-close-sidebar")
                 }
@@ -493,7 +495,11 @@ struct AgentSidebarView: View {
         .frame(height: 64)
     }
 
-    private var conversationTitle: String { model.currentConversationTitle }
+    @AppStorage(AppInterfaceLanguage.preferenceKey) private var interfaceLanguageRaw = AppInterfaceLanguage.chinese.rawValue
+    private var interfaceLanguage: AppInterfaceLanguage { AppInterfaceLanguage.resolve(interfaceLanguageRaw) }
+    private var conversationTitle: String {
+        model.snapshot.title.isEmpty ? AppInterfaceStrings.text("新建对话", language: interfaceLanguage) : model.snapshot.title
+    }
 
     private var conversationMenuWidth: CGFloat {
         let titleWidth = (conversationTitle as NSString).size(
@@ -554,7 +560,7 @@ struct AgentSidebarView: View {
                                                 Text(ref.text.isEmpty ? "无正文" : ref.text)
                                                     .textSelection(.enabled)
                                                 Text(ref.attachmentNames.joined(separator: "、"))
-                                                Button("定位素材") { context.locate(ref) }
+                                        Button(localized: "定位素材") { context.locate(ref) }
                                             }.font(.system(size: 11)).padding(.top, 8)
                                         }
                                     }
@@ -565,11 +571,11 @@ struct AgentSidebarView: View {
                                        !source.content.isEmpty {
                                         HStack(spacing: 16) {
                                             if !item.canvasChanged {
-                                                Button("预览并填入选中节点") {
+                                        Button(localized: "预览并填入选中节点") {
                                                     context.prepare(text: source.content, conversationID: model.selectedConversationID)
                                                 }.accessibilityIdentifier("agent-canvas-preview")
                                             }
-                                            Button("保存为 Skill") { model.prepareWorkflowSkill(messageID: item.id) }
+                                        Button(localized: "保存为 Skill") { model.prepareWorkflowSkill(messageID: item.id) }
                                                 .accessibilityIdentifier("agent-save-workflow-skill")
                                         }
                                         .font(.system(size: 11)).buttonStyle(.plain)
@@ -577,7 +583,7 @@ struct AgentSidebarView: View {
                                         .disabled(model.isRunning || isReadOnly)
                                     }
                                     if !isFailure, let message = model.messages.first(where: { $0.id.uuidString == item.id }) {
-                                        Button("从这里创建分支") { model.forkConversation(through: message.id) }
+                                Button(localized: "从这里创建分支") { model.forkConversation(through: message.id) }
                                             .font(.system(size: 10)).buttonStyle(.plain).foregroundColor(TapSkin.faintInk)
                                             .disabled(isReadOnly || model.isRunning).padding(.top, 5)
                                     }
@@ -619,7 +625,7 @@ struct AgentSidebarView: View {
                         if let persistenceError = model.persistenceError {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(persistenceError).font(.system(size: 11)).foregroundColor(.orange)
-                                Button("重试保存") { model.flushSession() }.buttonStyle(.plain)
+                                Button(localized: "重试保存") { model.flushSession() }.buttonStyle(.plain)
                             }
                         }
                         Color.clear.frame(height: 1).id("agent_bottom")
@@ -774,7 +780,7 @@ struct AgentSidebarView: View {
             if ProcessInfo.processInfo.environment["CLIPSLOTS_CONTROL_PROBE"] == "1" { var r = URLRequest(url: URL(string: "http://127.0.0.1:7784/event")!); r.httpMethod = "POST"; r.httpBody = try? JSONSerialization.data(withJSONObject: ["sessionId": "slot-input-controls", "runId": ProcessInfo.processInfo.environment["CANVAS_DEBUG_RUN"] ?? "pre-fix", "hypothesisId": "C-D", "msg": "[DEBUG] suggestion action", "data": ["session": model.displayName, "title": suggestion.title]]); URLSession.shared.dataTask(with: r).resume() }
             #endif
             // #endregion
-            draft = suggestion.prompt
+            draft = AppInterfaceStrings.text(suggestion.prompt, language: interfaceLanguage)
             inputFocusRequest += 1
         }
         .accessibilityIdentifier("agent-suggestion-\(index)")
@@ -803,7 +809,7 @@ struct AgentSidebarView: View {
     private func assistantBubble(text: String, reasoning: String?, isFailure: Bool, copyText: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if !isFullPage {
-                Label("ClipSlots", systemImage: "sparkles")
+                Label("ClipFlow", systemImage: "sparkles")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(TapSkin.secondaryInk)
             }
@@ -853,7 +859,7 @@ struct AgentSidebarView: View {
                         .equatable()
                 } else if reasoning.isEmpty && showsThinking {
                     HStack(spacing: 8) {
-                        CreativeLoadingMark().frame(width: 24, height: 24)
+                        AgentProcessingMark().frame(width: 24, height: 24).accessibilityHidden(true)
                         AppLocalizedText(model.isWaitingForCredential ? "正在读取凭据…" : "正在处理…")
                             .font(.system(size: 13)).foregroundColor(TapSkin.secondaryInk)
                     }
@@ -971,14 +977,25 @@ struct AgentSidebarView: View {
                 Text(error).font(.caption).foregroundColor(.orange).padding(.horizontal, 4)
             }
             if let credentialNotice {
-                HStack(alignment: .top, spacing: 8) {
-                    Text(credentialNotice).font(.system(size: 11)).foregroundColor(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button(localized: "设置") { showConfig = true }
-                        .buttonStyle(.plain).font(.system(size: 11))
+                HStack(spacing: 8) {
+                    Label { AppLocalizedText("需授权访问密钥") } icon: { Image(systemName: "key.horizontal") }
+                        .font(.system(size: 11))
+                        .foregroundStyle(TapSkin.secondaryInk)
+                        .help(credentialNotice)
+                        .accessibilityIdentifier("agent-sidebar-credential-notice")
+                    Spacer(minLength: 0)
+                    Button(localized: "选择其他 API") { apiPage = .picker }
+                        .font(.system(size: 11, weight: .medium))
+                        .accessibilityIdentifier("agent-sidebar-choose-api")
+                    Button(localized: "授权密钥") {
+                        retryCredentialAccess = true
+                        credentialRevision += 1
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .accessibilityIdentifier("agent-sidebar-reauthorize")
                 }
-                .padding(.horizontal, 4)
-                .accessibilityIdentifier("agent-credential-notice")
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(inputFill, in: RoundedRectangle(cornerRadius: 8))
             }
             VoiceRecordingStatus(voice: voice)
             }
@@ -1195,8 +1212,7 @@ struct AgentSidebarView: View {
         Button { showComposerAdd.toggle() } label: {
             Image(systemName: "plus").font(.system(size: 13))
                 .frame(width: 26, height: 26)
-                .background(inputFill, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(hairline.opacity(0.7), lineWidth: 0.5))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain).fixedSize()
         .accessibilityIdentifier("agent-composer-add")
@@ -1338,7 +1354,8 @@ struct AgentSidebarView: View {
     }
 
     private var canSend: Bool {
-        !isReadOnly && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.draftAttachments.isEmpty
+        !isReadOnly && (!checksDirectCredential || credentialState == .ready)
+            && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.draftAttachments.isEmpty
             || !model.draftReferences.isEmpty || !model.draftSkillReferences.isEmpty)
             && !model.isAddingSkill && !model.isPolishing && !model.isImportingAttachments
             && model.canvasContext?.isLoadingReferences != true
@@ -1385,7 +1402,7 @@ struct AgentSidebarView: View {
         .disabled(model.isAddingSkill)
         .contextMenu {
             if model.canvasProjectID == nil {
-                Button("管理可执行技能…") { showSkillPicker = true }
+            Button(localized: "管理可执行技能…") { showSkillPicker = true }
             }
         }
     }
@@ -1508,7 +1525,7 @@ struct AgentSidebarView: View {
             VStack(alignment: .leading, spacing: 10) {
                 AppLocalizedText("上下文占用").font(.system(size: 12, weight: .semibold))
                 HStack {
-                    Text("已用 token")
+                    AppLocalizedText("已用 token")
                     Spacer()
                     Text(contextUsedText)
                 }.font(.system(size: 11)).monospacedDigit()
@@ -1516,7 +1533,7 @@ struct AgentSidebarView: View {
                     .accessibilityLabel("已用 token：" + contextUsedText)
                     .accessibilityIdentifier("agent-context-used")
                 HStack {
-                    Text("占比")
+                    AppLocalizedText("占比")
                     Spacer()
                     Text(contextPercentageText)
                 }.font(.system(size: 11)).monospacedDigit()
@@ -1527,11 +1544,11 @@ struct AgentSidebarView: View {
                     Text(observation.statusLabel + " · " + observation.sourceLabel)
                         .font(.system(size: 10)).foregroundColor(TapSkin.secondaryInk)
                     if let capacity = observation.maxTokens {
-                        Text("容量 \(capacity.formatted()) tokens")
+                        AppLocalizedText("容量 %@ tokens", capacity.formatted())
                             .font(.system(size: 10)).foregroundColor(TapSkin.secondaryInk)
                     }
                 } else if let capacity = modelCatalog.models.first(where: { $0.id == modelLabel })?.contextWindow {
-                    Text("容量 \(capacity.formatted()) tokens").font(.system(size: 10)).foregroundColor(TapSkin.secondaryInk)
+                    AppLocalizedText("容量 %@ tokens", capacity.formatted()).font(.system(size: 10)).foregroundColor(TapSkin.secondaryInk)
                 }
                 if let usage = currentContextUsage {
                     Divider()
@@ -1545,7 +1562,7 @@ struct AgentSidebarView: View {
                     skillReferences: model.draftSkillReferences).wireContent)
                 if pending > 0 { contextRow("待发送内容", tokens: pending, color: TapSkin.secondaryInk) }
                 if currentContextUsage != nil || pending > 0 {
-                    Text("分项为文本估算；总量以服务返回为准，包含图像用量。")
+                    AppLocalizedText("分项为文本估算；总量以服务返回为准，包含图像用量。")
                     .font(.system(size: 10)).foregroundColor(TapSkin.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1567,7 +1584,7 @@ struct AgentSidebarView: View {
     private func contextRow(_ title: String, tokens: Int, color: Color) -> some View {
         HStack(spacing: 7) {
             Circle().fill(color).frame(width: 6, height: 6)
-            Text(title)
+            AppLocalizedText(title)
             Spacer()
             Text("≈ " + tokens.formatted()).monospacedDigit()
         }.font(.system(size: 11))
@@ -1579,16 +1596,16 @@ struct AgentSidebarView: View {
                                 thinkingRaw: thinkingRaw,
                                 reasoningEffort: reasoningEffort,
                                 endpoint: endpoint)
-        if backendKind == .gateway {
-            config.model = modelLabel
-            if let gatewayEndpoint = AgentGatewayPreferences.endpoint() { config.endpoint = gatewayEndpoint }
+        if backendKind == .gateway, let profile = ModelConfigurationBridge.gatewayProfile(modelPurpose) {
+            config.model = profile.model
+            if let gatewayEndpoint = URL(string: profile.endpoint) { config.endpoint = gatewayEndpoint }
         }
         if backendKind == .deepseek, let profile = directProfile, let url = URL(string: profile.endpoint) {
             config.endpoint = url
             config.model = profile.model
         }
         config.supportsImageInput = backendKind == .tika ? false : modelCatalog.supportsImages(
-            model: modelLabel,
+            model: config.model,
             endpoint: config.endpoint,
             gateway: backendKind == .gateway)
         return config
@@ -1599,7 +1616,6 @@ struct AgentSidebarView: View {
             showReferencePicker = false
             completion.dismiss()
             showModelPicker.toggle()
-            if showModelPicker { refreshModelCatalog() }
         } label: {
             AgentModelIndicator(presentation: .init(name: modelLabel, backend: backendKind))
                 .frame(width: 26, height: 30)
@@ -1612,10 +1628,10 @@ struct AgentSidebarView: View {
             .accessibilityIdentifier("agent-model-picker")
             .agentModelPopover(isPresented: $showModelPicker) {
                 AgentSidebarModelPicker(options: agentModelOptions, selected: backendKind == .deepseek
-                    ? directProfile.map { "profile:" + $0.id } ?? modelLabel : modelLabel,
+                    ? directProfile.map { "profile:" + $0.id } ?? modelLabel
+                    : backendKind == .gateway ? ModelConfigurationBridge.gatewayProfile(modelPurpose)?.model ?? modelLabel : modelLabel,
                     loading: modelCatalog.isLoading, notice: modelCatalog.error, compactDetails: false,
-                    refresh: refreshModelCatalog,
-                    settings: { showModelPicker = false; showConfig = true },
+                    settings: { showModelPicker = false; ModelConfigurationBridge.openCenter() },
                     reasoningEffort: reasoningEffort,
                     effortModelIDs: backendKind == .deepseek
                         ? Set(agentModelOptions.filter { $0.id.lowercased().hasPrefix("deepseek") }.map(\.id)) : [],
@@ -1632,49 +1648,30 @@ struct AgentSidebarView: View {
                         if choice.hasPrefix("profile:") {
                             let id = String(choice.dropFirst(8))
                             Task {
-                                await ModelWorkspaceStore.shared.setDefault(.agent, id: id)
-                                UserDefaults.standard.removeObject(forKey: AgentConnectionPreferences.key(scope: backendScope.rawValue))
-                                AgentBackendCoordinator.setKind(.deepseek, for: model.usesWorkspaceBackend ? .workspace : .sidebar)
+                                await ModelWorkspaceStore.shared.setDefault(modelPurpose, id: id)
+                                AgentBackendCoordinator.setKind(.deepseek, purpose: modelPurpose)
                                 model.reloadBackendSelection()
                             }
                             inputFocusRequest += 1
                             return
                         }
                         if backendKind == .deepseek {
-                            if var profile = AgentConnectionPreferences.profile(scope: backendScope.rawValue) {
-                                profile.model = choice
-                                try? AgentConnectionPreferences.save(profile, scope: backendScope.rawValue)
-                                model.reloadBackendSelection()
-                            } else { modelName = choice }
+                            ModelConfigurationBridge.openCenter()
                         }
                         if backendKind == .gateway {
-                            UserDefaults.standard.set(choice, forKey: AgentGatewayPreferences.modelKey)
-                            model.reloadBackendSelection()
+                            ModelConfigurationBridge.openCenter()
                         }
                         inputFocusRequest += 1
                     }
             }
     }
 
-    private func refreshModelCatalog() {
-        if backendKind == .tika { return }
-        if backendKind == .deepseek, directProfile != nil { return }
-        let selectedEndpoint = backendKind == .gateway
-            ? AgentGatewayPreferences.endpoint() : URL(string: endpoint)
-        if let selectedEndpoint { modelCatalog.refresh(endpoint: selectedEndpoint, gateway: backendKind == .gateway) }
-    }
-
     private var agentModelOptions: [AgentDiscoveredModel] {
-        if let profile = AgentConnectionPreferences.profile(scope: backendScope.rawValue), backendKind == .deepseek {
-            return [.init(id: profile.model, contextWindow: nil, supportsImages: profile.supportsImages,
-                          displayName: profile.name + " · " + profile.model,
-                          description: "在 Agent 设置中修改 API 与模型。")]
-        }
         let configured = ModelConfigurationBridge.agentProfiles().map { profile in
             AgentDiscoveredModel(id: "profile:" + profile.id, contextWindow: nil, supportsImages: profile.supportsImages,
                 displayName: profile.name, description: "\(profile.model) · \(profile.endpoint)")
         }
-        if !configured.isEmpty { return configured }
+        if backendKind == .deepseek { return configured }
         if backendKind != .tika, !modelCatalog.models.isEmpty {
             if modelCatalog.models.contains(where: { $0.id == modelLabel }) { return modelCatalog.models }
             return [.init(id: modelLabel, contextWindow: nil, supportsImages: nil,
@@ -1686,9 +1683,9 @@ struct AgentSidebarView: View {
             return [.init(id: "Tika Agent", contextWindow: nil, supportsImages: nil,
                           description: "模型由 Tika 后端配置。可在服务设置中管理连接。")]
         case .gateway:
-            let current = UserDefaults.standard.string(forKey: AgentGatewayPreferences.modelKey) ?? AgentGatewayPreferences.defaultModel
+            let current = ModelConfigurationBridge.gatewayProfile(modelPurpose)?.model ?? "尚未配置网关"
             return [.init(id: current, contextWindow: nil, supportsImages: nil,
-                          description: "模型与服务地址在 Agent 设置中配置。")]
+                          displayName: modelLabel, description: "在模型中心配置网关与独立密钥。")]
         case .deepseek:
             return [.init(id: modelName, contextWindow: nil, supportsImages: nil,
                           description: "使用已保存的模型 ID 和服务连接；查询成功后显示服务模型列表。")]
@@ -1707,6 +1704,18 @@ struct AgentSidebarView: View {
         if model.send(text: text, config: currentConfig, enabledSkills: currentSkills) { draft = "" }
     }
 
+    private func consumeBlankCanvasPrompt() {
+        guard let request = canvasBlankPrompt, request.projectID == model.canvasProjectID else { return }
+        if checksDirectCredential && credentialState == .checking { return }
+        onBlankPromptHandled(request.id)
+        // The draft lives in the project session even when the panel needs
+        // setup. Never send a different conversation's or an edited draft.
+        guard request.conversationID == model.selectedConversationID, draft == request.text,
+              model.draftAttachments.isEmpty, model.draftReferences.isEmpty, model.draftSkillReferences.isEmpty,
+              canSend, !showsConnectionPanel else { return }
+        send()
+    }
+
     private var queueView: some View {
         DisclosureGroup("待发送 · \(model.queuedSubmissions.count)") {
             ForEach(Array(model.queuedSubmissions.enumerated()), id: \.element.id) { index, submission in
@@ -1723,7 +1732,7 @@ struct AgentSidebarView: View {
                     } label: { Image(systemName: "pencil") }.localizedHelp("编辑")
                         .disabled(submission.hotRunID != nil)
                     if submission.hotReceipt?.state == .returned {
-                        Button("恢复草稿") { model.restoreReturnedSteerDraft(submission.id) }
+                        Button(localized: "恢复草稿") { model.restoreReturnedSteerDraft(submission.id) }
                     } else if backendKind == .gateway
                         && (model.isRunning || model.canResumeGateway || submission.hotRunID != nil) {
                         Button(submission.hotRunID != nil ? "核对追加"
@@ -1743,7 +1752,7 @@ struct AgentSidebarView: View {
             }
             if let reason = model.queuePauseReason {
                 Text(reason).foregroundColor(.orange)
-                Button("继续发送") { model.resumeQueue() }
+                Button(localized: "继续发送") { model.resumeQueue() }
                     .disabled(model.isRunning || model.canResumeGateway || model.isControllingRun || isReadOnly)
             }
         }
@@ -1861,7 +1870,7 @@ struct ReasoningDisclosure: View {
                     if isStreaming {
                         ProgressView().controlSize(.small).scaleEffect(0.65).frame(width: 14, height: 14)
                     }
-                    Text(isStreaming ? "正在思考" : "思考过程")
+                    AppLocalizedText(isStreaming ? "正在思考" : "思考过程")
                         .font(.system(size: 13))
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
                         .font(.system(size: 10, weight: .medium))

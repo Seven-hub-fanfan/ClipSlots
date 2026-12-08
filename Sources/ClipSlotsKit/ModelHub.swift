@@ -22,7 +22,12 @@ public struct ModelServiceConnection: Codable, Equatable, Identifiable, Sendable
             throw ModelWorkspaceError.invalid("请填写服务名称，并检查认证、并发与超时。")
         }
         try ModelProfile.validateURL(baseURL)
-        if !discoveryURL.isEmpty { try ModelProfile.validateURL(url(discoveryURL)) }
+        if !discoveryURL.isEmpty {
+            try ModelProfile.validateURL(url(discoveryURL))
+            guard ModelAPIEndpoint.origin(url(discoveryURL)) == ModelAPIEndpoint.origin(baseURL) else {
+                throw ModelWorkspaceError.invalid("模型发现地址必须与服务地址同源。")
+            }
+        }
     }
     public func url(_ path: String) -> String {
         if path.hasPrefix("https://") || path.hasPrefix("http://") { return path }
@@ -58,6 +63,9 @@ public enum ModelHubResolver {
         try service.validate()
         var result = profile
         result.endpoint = service.url(profile.endpoint)
+        guard ModelAPIEndpoint.origin(result.endpoint) == ModelAPIEndpoint.origin(service.baseURL) else {
+            throw ModelWorkspaceError.invalid("模型请求地址必须与关联服务同源。")
+        }
         if profile.contract == .asyncMedia { result.asynchronous.queryURL = service.url(profile.asynchronous.queryURL) }
         result.authHeader = service.authHeader; result.authPrefix = service.authPrefix
         result.requiresKey = service.requiresKey; result.timeout = service.timeout

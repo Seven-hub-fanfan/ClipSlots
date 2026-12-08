@@ -31,7 +31,7 @@ public struct AgentExternalProjectContext: Equatable, Sendable {
     public let liveLease: AgentLiveMCPLease?
 
     public init(scope: AgentArtifactScope, projectTitle: String, selectedContext: String = "",
-                documentationURLs: [URL] = [], cliPath: String = "/usr/local/bin/clipslots",
+                documentationURLs: [URL] = [], cliPath: String = "/usr/local/bin/clipflow-mcp",
                 mcpReadiness: AgentExternalMCPReadiness = .unavailable("需保存项目快照并在客户端连接"),
                 region: String = "global", language: String = "en", snapshotID: UUID? = nil, sessionID: UUID? = nil,
                 liveLease: AgentLiveMCPLease? = nil) {
@@ -58,7 +58,7 @@ public struct AgentExternalProjectContext: Equatable, Sendable {
             encoder.outputFormatting = [.sortedKeys]
             environment[AgentLiveMCPLease.environmentKey] = .string(String(decoding: try encoder.encode(liveLease), as: UTF8.self))
         }
-        return ["mcpServers": ["clipslots-project": [
+        return ["mcpServers": ["clipflow-project": [
             "command": .string(cliPath),
             "args": .array(args),
             "env": .object(environment)
@@ -89,9 +89,9 @@ public struct AgentExternalProjectContext: Equatable, Sendable {
         ]).encodedText(pretty: true)
         let permissions = liveLease == nil
             ? "This MCP route is read-only. Call clipslots_context first to obtain the fixed snapshot ID."
-            : "Call clipslots_context first. canvas_current/canvas_get_node read the live native canvas. Canvas and slot writes follow the current ClipSlots approval mode: manual mode requests native approval; automatic mode executes permitted safe operations. Deletions always require native confirmation. canvas_* actions edit, connect, move, group, lay out, undo or redo through native transactions. Slot tools use the native data layer without the ClipSlots CLI and obey the connection access mode. Read current revisions before writes, then read back results. canvas_generate uses the separately configured Crate/ByteArtist service and may consume credits. preview_canvas_mutation remains available for structural proposals that require native confirmation. This connection expires after 30 minutes or on project/session/access-mode change or cancellation."
+            : "Call clipslots_context first. canvas_current/canvas_get_node read the live native canvas. Canvas and slot writes follow the current ClipFlow approval mode: manual mode requests native approval; automatic mode executes permitted safe operations. Deletions always require native confirmation. canvas_* actions edit, connect, move, group, lay out, undo or redo through native transactions. Slot tools use the native data layer without the ClipFlow CLI and obey the connection access mode. Read current revisions before writes, then read back results. canvas_generate uses the separately configured Crate/ByteArtist service and may consume credits. preview_canvas_mutation remains available for structural proposals that require native confirmation. This connection expires after 30 minutes or on project/session/access-mode change or cancellation."
         let text = """
-        Continue work in this explicitly selected ClipSlots project/canvas only.
+        Continue work in this explicitly selected ClipFlow project/canvas only.
         Project scope:
         \(identity)
 
@@ -102,7 +102,7 @@ public struct AgentExternalProjectContext: Equatable, Sendable {
         \(documentationURLs.map(\.absoluteString).joined(separator: "\n"))
 
         \(status)
-        Proposed ClipSlots stdio MCP settings (never use a TapNow service):
+        Use this ClipFlow stdio MCP configuration for this project:
         \(try mcpConfiguration().encodedText(pretty: true))
 
         \(permissions)
@@ -242,12 +242,12 @@ public struct AgentExternalProviderCatalog: Sendable {
             return .init(id: id, name: name, desktopBundleID: bundle,
                          desktopTarget: desktop.flatMap(URL.init(string:)).map { .init(baseURL: $0) },
                          webTarget: .init(baseURL: url),
-                         connectionInstructions: "在客户端的 MCP 设置中添加 ClipSlots 项目配置，再粘贴项目提示词并确认。")
+                         connectionInstructions: "在客户端的 MCP 设置中添加 ClipFlow 项目配置，再粘贴项目提示词并确认。")
         }
         providers.insert(.init(id: "deepseek", name: "DeepSeek Harness",
             desktopBundleID: "com.deepseek.dsh",
             desktopTarget: .init(baseURL: URL(string: "dsh://open")!),
-            connectionInstructions: "在 DeepSeek Harness 的 MCP 设置中添加 ClipSlots 项目配置，再粘贴项目提示词并确认。"),
+            connectionInstructions: "在 DeepSeek Harness 的 MCP 设置中添加 ClipFlow 项目配置，再粘贴项目提示词并确认。"),
             at: 2)
         // The private initializer is limited to these constant, validated definitions.
         return Self(defaultProviders: providers)

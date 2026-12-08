@@ -169,7 +169,7 @@ actor AgentMarketCredentials {
         var request = URLRequest(url: issuer.appendingPathComponent("oauth/register"))
         request.httpMethod = "POST"; request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(JSONValue.object([
-            "client_name": "ClipSlots", "redirect_uris": [.string(redirect)],
+            "client_name": "ClipFlow", "redirect_uris": [.string(redirect)],
             "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
             "token_endpoint_auth_method": "none", "application_type": "native"
         ]))

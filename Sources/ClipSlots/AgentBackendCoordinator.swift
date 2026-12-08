@@ -9,6 +9,11 @@ enum AgentBackendScope: String, Equatable {
         self = workspaceMode == .agent ? .workspace : .sidebar
     }
 
+    var modelPurpose: ModelPurpose {
+        // Keep the persisted canvasAgent identifier for existing sidebar bindings.
+        self == .sidebar ? .canvasAgent : .agent
+    }
+
     var preferenceKey: String {
         switch self {
         case .sidebar: return TikaBackendPreferences.backendKindKey
@@ -77,15 +82,18 @@ enum AgentBackendCoordinator {
                           defaults: UserDefaults = .standard,
                           binding: AgentRunBinding? = nil,
                           journalRoot: URL? = nil,
-                          gatewayURL: URL? = nil) -> AgentBackendSelection {
+                          gatewayURL: URL? = nil,
+                          purpose: ModelPurpose? = nil) -> AgentBackendSelection {
+        let purpose = purpose ?? (binding?.projectID == nil ? .agent : .canvasAgent)
         // An explicit original URL is only for recovering an unresolved run.
         // It pins both provider identity and credential origin across changes.
-        let kind: AgentBackendKind = gatewayURL == nil ? kind(for: scope, defaults: defaults) : .gateway
-        let resolvedURL = kind == .gateway ? gatewayURL ?? AgentGatewayPreferences.endpoint(defaults: defaults) : nil
+        let kind: AgentBackendKind = gatewayURL == nil ? kind(for: scope, defaults: defaults, purpose: purpose) : .gateway
+        let gatewayProfile = kind == .gateway ? ModelConfigurationBridge.gatewayProfile(purpose, pinnedURL: gatewayURL) : nil
+        let resolvedURL = kind == .gateway ? gatewayURL ?? gatewayProfile.flatMap { URL(string: $0.endpoint) } : nil
         let backend = makeBackend(kind: kind, defaults: defaults, binding: binding,
-                                  journalRoot: journalRoot, gatewayURL: resolvedURL, scope: scope)
+                                  journalRoot: journalRoot, gatewayURL: resolvedURL, scope: scope, purpose: purpose)
         let gatewayConfig = kind == .gateway ? AgentConfig(
-            model: defaults.string(forKey: AgentGatewayPreferences.modelKey) ?? AgentGatewayPreferences.defaultModel,
+            model: gatewayProfile?.model ?? AgentGatewayPreferences.defaultModel,
             systemPrompt: defaults.string(forKey: AgentGatewayPreferences.systemPromptKey) ?? AgentConfig.defaultSystemPrompt,
             thinkingMode: defaults.string(forKey: AgentGatewayPreferences.thinkingModeKey)
                 .flatMap(AgentThinkingMode.init(rawValue:)) ?? .serverDefault) : nil
@@ -93,17 +101,16 @@ enum AgentBackendCoordinator {
             scope: scope,
             kind: kind,
             backend: backend,
-            requiresAPIKey: kind == .deepseek && (directProfile(for: scope, defaults: defaults)?.requiresKey
-                ?? !ModelConfigurationBridge.hasDefault(.agent)),
+            requiresAPIKey: kind == .deepseek && (directProfile(for: scope, defaults: defaults, purpose: purpose)?.requiresKey ?? true),
             supportsCanvasReadTools: true,
             gatewayConfiguration: gatewayConfig,
             gatewayBaseURL: resolvedURL,
-            modelProfile: kind == .deepseek ? directProfile(for: scope, defaults: defaults) : nil)
+            modelProfile: kind == .deepseek ? directProfile(for: scope, defaults: defaults, purpose: purpose) : nil)
     }
 
-    static func directProfile(for scope: AgentBackendScope, defaults: UserDefaults = .standard) -> ModelProfile? {
-        AgentConnectionPreferences.profile(scope: scope.rawValue, defaults: defaults)
-            ?? ModelConfigurationBridge.profile(.agent)
+    static func directProfile(for scope: AgentBackendScope, defaults: UserDefaults = .standard,
+                              purpose: ModelPurpose = .agent) -> ModelProfile? {
+        ModelConfigurationBridge.profile(purpose)
     }
 
     static func injected(_ backend: any AgentBackend,
@@ -119,9 +126,16 @@ enum AgentBackendCoordinator {
     }
 
     static func kind(for scope: AgentBackendScope,
-                     defaults: UserDefaults = .standard) -> AgentBackendKind {
-        defaults.string(forKey: scope.preferenceKey)
+                     defaults: UserDefaults = .standard, purpose: ModelPurpose? = nil) -> AgentBackendKind {
+        if let purpose, let value = defaults.string(forKey: "models.backend.\(purpose.rawValue)")
+            .flatMap(AgentBackendKind.init(rawValue:)) { return value }
+        return defaults.string(forKey: scope.preferenceKey)
             .flatMap(AgentBackendKind.init(rawValue:)) ?? .deepseek
+    }
+
+    static func setKind(_ kind: AgentBackendKind, purpose: ModelPurpose, defaults: UserDefaults = .standard) {
+        defaults.set(kind.rawValue, forKey: "models.backend.\(purpose.rawValue)")
+        broadcastChange()
     }
 
     static func setKind(_ kind: AgentBackendKind,
@@ -135,18 +149,17 @@ enum AgentBackendCoordinator {
                                     defaults: UserDefaults,
                                     binding: AgentRunBinding?,
                                     journalRoot: URL?,
-                                    gatewayURL: URL?, scope: AgentBackendScope) -> any AgentBackend {
+                                    gatewayURL: URL?, scope: AgentBackendScope, purpose: ModelPurpose) -> any AgentBackend {
         switch kind {
         case .deepseek:
-            if let profile = directProfile(for: scope, defaults: defaults), !profile.isCLI,
+            if let profile = directProfile(for: scope, defaults: defaults, purpose: purpose), !profile.isCLI,
                profile.contract.isText, (try? profile.validate()) != nil {
                 let secret: AgentSecretStore = profile.requiresKey
-                    ? AgentKeychain(service: profile.keyService, account: profile.keyAccount)
+                    ? ModelManagedSecretStore(profile: profile)
                     : AgentInMemorySecretStore(key: "unauthenticated")
                 return AgentService(transport: AgentProviderTransport(profile: profile), secretStore: secret)
             }
-            if ModelConfigurationBridge.hasDefault(.agent) { return UnavailableModelAgentBackend() }
-            return AgentService()
+            return UnavailableModelAgentBackend()
         case .tika:
             let cliPath = defaults.string(forKey: TikaBackendPreferences.tikaCLIPathKey)
                 .flatMap { $0.isEmpty ? nil : $0 } ?? "tikacli"
@@ -162,10 +175,13 @@ enum AgentBackendCoordinator {
                   AgentGatewayPreferences.credentialOrigin(url: url) != nil else {
                 return AgentGatewayUnavailableBackend()
             }
-            let credentials = AgentGatewayPreferences.keychain(url: url)
+            guard let profile = ModelConfigurationBridge.gatewayProfile(purpose, pinnedURL: url) else {
+                return AgentGatewayUnavailableBackend()
+            }
+            let credentials = ModelManagedSecretStore(profile: profile)
             return AgentGatewayBackend(baseURL: url, binding: binding,
                 journalRoot: journalRoot ?? AgentGatewayPreferences.defaultJournalRoot,
-                apiKeyProvider: { credentials.readAPIKey() })
+                apiKeyProvider: { credentials.readAPIKey() }, usageProfile: profile)
         }
     }
 

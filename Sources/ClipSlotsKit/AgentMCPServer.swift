@@ -8,7 +8,7 @@ public enum AgentMCPServer {
         if let plist, let data = try? Data(contentsOf: plist),
            let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
            let value = info["CFBundleShortVersionString"] as? String { return value }
-        return "2.17.107"
+        return "2.17.139"
     }
 
     public static func response(to request: JSONValue, tools: AgentToolExecuting) async -> JSONValue? {
@@ -20,7 +20,7 @@ public enum AgentMCPServer {
             let supported = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"]
             result = ["protocolVersion": .string(supported.contains(requested) ? requested : "2025-11-25"),
                       "capabilities": ["tools": [:]],
-                      "serverInfo": ["name": "clipslots", "version": .string(version)]]
+                      "serverInfo": ["name": "ClipFlow MCP", "version": .string(version)]]
         case "ping": result = [:]
         case "tools/list":
             result = ["tools": .array(tools.specs().map {

@@ -1,0 +1,1 @@
+const t=e=>/^(live:|kit:live_)/.test(e??"")?String(e)[c(0)](/^kit:live_/,"live:"):null,i=(e,n)=>e!==n&&t(e)!==null&&t(e)===t(n);function c(e,n){return e=e-0,l()[e]}function l(){const e=["replace"];return l=function(){return e},l()}export{i as liveAlias,t as liveKey};

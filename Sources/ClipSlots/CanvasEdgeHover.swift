@@ -82,7 +82,7 @@ struct CanvasEdgeScissors: View {
                 .animation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.2), value: hover.buttonHovered)
                 .position(visible.point)
                 .allowsHitTesting(false)
-                .accessibilityLabel("断开连接")
+                .localizedAccessibilityLabel("断开连接")
         }
     }
 }

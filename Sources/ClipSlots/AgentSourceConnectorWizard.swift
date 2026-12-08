@@ -56,10 +56,10 @@ struct AgentSourceConnectorWizard: View {
                     MarketArtwork(item: item, sync: sync).frame(width: 40, height: 40)
                 }
                 VStack(spacing: 4) {
-                    Text(auth?.stage == "create_app" ? "第 1/2 步：创建\(connectorName)应用" :
-                            auth?.stage == "authorize" ? "第 2/2 步：授权访问\(connectorName)" : "连接 \(connectorName)")
+                    AppLocalizedText(content: { language in auth?.stage == "create_app" ? AppInterfaceStrings.format("第 1/2 步：创建%@应用", language: language, arguments: [String(describing: (connectorName))]) :
+                            auth?.stage == "authorize" ? AppInterfaceStrings.format("第 2/2 步：授权访问%@", language: language, arguments: [String(describing: (connectorName))]) : AppInterfaceStrings.format("连接 %@", language: language, arguments: [String(describing: (connectorName))]) })
                         .font(.system(size: 18, weight: .semibold)).frame(minHeight: 28)
-                    Text("由创作平台提供").font(.system(size: 14)).foregroundStyle(TapSkin.secondaryInk)
+                    AppLocalizedText("由创作平台提供").font(.system(size: 14)).foregroundStyle(TapSkin.secondaryInk)
                         .frame(height: 20)
                 }
             }.frame(maxWidth: .infinity).overlay(alignment: .topTrailing) {
@@ -78,7 +78,7 @@ struct AgentSourceConnectorWizard: View {
                     VStack(alignment: .leading, spacing: 14) {
                     if let code = auth?.userCode {
                         HStack { Text(code).font(.system(size: 20, weight: .semibold)); Spacer()
-                            Button("复制") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(code, forType: .string) } }
+                            Button(localized: "复制") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(code, forType: .string) } }
                     }
                     ForEach(Array((auth?.fields ?? []).enumerated()), id: \.offset) { _, field in
                         let key = field["name"]?.stringValue ?? ""
@@ -95,13 +95,13 @@ struct AgentSourceConnectorWizard: View {
                         }
                     }
                     if auth?.kind == "external_approval" {
-                        Text("等待管理员批准").foregroundStyle(TapSkin.secondaryInk)
+                        AppLocalizedText("等待管理员批准").foregroundStyle(TapSkin.secondaryInk)
                     } else if auth?.status == "pending" && auth?.externalURL == nil && auth?.fields.isEmpty == true {
-                        HStack { ProgressView().controlSize(.small); Text("正在检查连接状态…") }
+                        HStack { ProgressView().controlSize(.small); AppLocalizedText("正在检查连接状态…") }
                     }
                     if let error { Text(error).foregroundStyle(.orange).accessibilityIdentifier("market-connector-error") }
                     if auth?.status == "error" || auth?.status == "expired" {
-                        Text(auth?.status == "expired" ? "授权已过期" : "连接失败").foregroundStyle(.orange)
+                        AppLocalizedText(content: { language in auth?.status == "expired" ? AppInterfaceStrings.text("授权已过期", language: language) : AppInterfaceStrings.text("连接失败", language: language) }).foregroundStyle(.orange)
                     }
                     }.padding(auth?.stage == "create_app" || auth?.kind == "redirect" ? 0 : 16)
                 }.font(.system(size: 14)).frame(maxWidth: .infinity, alignment: .leading)
@@ -115,22 +115,22 @@ struct AgentSourceConnectorWizard: View {
     }
     private var actions: some View {
         HStack(spacing: 12) {
-                Button("取消") {
+                Button(localized: "取消") {
                     closing = true
                     act { try await sync.cancelSourceConnection(reset: auth?.stage == "create_app"); values = [:]; onClose() }
                 }.buttonStyle(ConnectorButtonStyle(primary: false)).accessibilityIdentifier("market-connector-cancel")
                 if auth?.canSubmit == true {
-                    Button("连接") { act { try await sync.submitSourceConnection(values); if auth?.status != "error" { values = [:] } } }
+                    Button(localized: "连接") { act { try await sync.submitSourceConnection(values); if auth?.status != "error" { values = [:] } } }
                         .buttonStyle(ConnectorButtonStyle(primary: true)).accessibilityIdentifier("market-connector-submit")
                 } else if auth?.status == "error" || auth?.status == "expired" || auth?.status == "cancelled" {
-                    Button("重试") { act { values = [:]; try await sync.startSourceConnection(item, fresh: true) } }
+                    Button(localized: "重试") { act { values = [:]; try await sync.startSourceConnection(item, fresh: true) } }
                         .buttonStyle(ConnectorButtonStyle(primary: true))
                         .accessibilityIdentifier("market-connector-retry")
                 } else if let url = auth?.externalURL {
-                    Button("在 \(connectorName) 中继续") { NSWorkspace.shared.open(url) }
+                    Button(localized: "在 %@ 中继续", localizedArguments: { language in [String(describing: (connectorName))] }) { NSWorkspace.shared.open(url) }
                         .buttonStyle(ConnectorButtonStyle(primary: true)).accessibilityIdentifier("market-connector-continue")
                 } else if auth == nil {
-                    Button("开始连接") { act { try await sync.startSourceConnection(item) } }
+                    Button(localized: "开始连接") { act { try await sync.startSourceConnection(item) } }
                         .buttonStyle(ConnectorButtonStyle(primary: true))
                 }
             }.disabled(busy)
@@ -198,10 +198,10 @@ struct AgentConnectorPrompt: View {
         if let item = sync.connectionPrompt {
             HStack(spacing: 10) {
                 MarketArtwork(item: item, sync: sync).frame(width: 24, height: 24)
-                Text("连接 \(item.title)").font(.system(size: 12))
+                AppLocalizedText("连接 %@", localizedArguments: { language in [String(describing: (item.title))] }).font(.system(size: 12))
                 Spacer()
-                Button("稍后  esc") { sync.connectionPrompt = nil }.keyboardShortcut(.escape, modifiers: [])
-                Button("连接  ↵", action: onConnect).keyboardShortcut(.return, modifiers: [])
+                Button(localized: "稍后  esc") { sync.connectionPrompt = nil }.keyboardShortcut(.escape, modifiers: [])
+                Button(localized: "连接  ↵", action: onConnect).keyboardShortcut(.return, modifiers: [])
                     .accessibilityIdentifier("market-composer-connect")
             }.padding(12).background(TapSkin.tone(0xf0f0f2, 0x252525), in: RoundedRectangle(cornerRadius: 12))
                 .accessibilityIdentifier("market-composer-connection-prompt")

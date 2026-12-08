@@ -62,11 +62,38 @@ func runCanvasGroupTests(_ t: TestRunner) {
                            sourceFromPort: "bottom", sourceToPort: "top", sourceColorID: 3),
                  CanvasEdge(fromNodeId: ids[1], toNodeId: ids[2])]
     do {
-        let document = CanvasDocument(nodes: nodes, edges: edges, groups: normalized)
+        // Test group persistence with saved modern geometry. The default
+        // initializer above deliberately also supplies legacy-card fixtures.
+        let videoSize = CanvasNodeSizing.initialSize(for: .video)
+        let savedNodes = nodes.map { node in
+            var saved = node
+            saved.width = node.slot == 1 ? 420 : videoSize.width
+            saved.height = node.slot == 1 ? 250 : videoSize.height
+            return saved
+        }
+        let document = CanvasDocument(nodes: savedNodes, edges: edges, groups: normalized)
         let copy = try JSONDecoder().decode(CanvasDocument.self, from: JSONEncoder().encode(document))
         t.equal(copy.groups, normalized, "membership and titles survive reload")
         t.equal(copy.edges, edges, "library edge identity, ports, color and semantic role survive reload")
-        t.equal(copy.nodes, nodes, "groups do not alter node properties")
+        t.equal(copy.nodes, savedNodes, "group reload preserves modern and custom node frames and properties")
+
+        let oldDocument = CanvasDocument(nodes: nodes, edges: edges, groups: normalized)
+        let migrated = try JSONDecoder().decode(CanvasDocument.self, from: JSONEncoder().encode(oldDocument))
+        t.equal(migrated.nodes.map(\.frame.size), Array(repeating: videoSize, count: nodes.count),
+                "grouped legacy slots upgrade to full video size even in a crowded layout")
+        t.check(migrated.nodes.indices.allSatisfy { index in
+            var old = nodes[index]
+            let upgraded = migrated.nodes[index]
+            old.x = upgraded.x; old.y = upgraded.y; old.width = upgraded.width; old.height = upgraded.height
+            return old == upgraded && migrated.nodes.dropFirst(index + 1).allSatisfy {
+                !upgraded.frame.intersects($0.frame)
+            }
+        }, "migration only adjusts card geometry and leaves every upgraded card unobstructed")
+        t.equal(migrated.groups, normalized, "legacy slot migration keeps the same group membership")
+        t.equal(migrated.edges, edges, "legacy slot migration preserves connection identity and ports")
+        t.equal(try JSONDecoder().decode(CanvasDocument.self, from: JSONEncoder().encode(migrated)), migrated,
+                "reopening upgraded grouped slots does not move or resize them again")
+
         let legacy = try JSONDecoder().decode(CanvasDocument.self, from: JSONEncoder().encode(CanvasDocument(nodes: nodes)))
         t.check(legacy.groups.isEmpty && legacy.nodes.count == 5, "documents without groups remain compatible")
         let anchor = CGPoint(x: 80, y: 100)
@@ -130,5 +157,78 @@ func runCanvasGroupTests(_ t: TestRunner) {
         t.expectThrows("undo refuses to overwrite external edits") { try transfer.exchange(undo: true) }
         t.equal(storage.get(3, in: group.id).plainText, "外部新内容", "undo conflict preserves newer content")
         t.check(privateStorage.get(1, in: privateGroup.id).isEmpty, "conflict changes neither endpoint")
+    }
+    for width: CGFloat in [240, 300, 439, 440, 640, 900, 1000, 1600] {
+        for size: CGFloat in [88, 140, 240] {
+            let columns = CanvasLibraryLayout.columns(width: width, previewSize: size)
+            t.check((1...3).contains(columns), "library bounds columns at \(width)/\(size)")
+            if width < 440 { t.equal(columns, 1, "narrow library is a horizontal row") }
+        }
+    }
+    t.equal(CanvasLibraryLayout.columns(width: CanvasLibraryLayout.defaultWidth, previewSize: 140), 1, "first-open sidebar shows one column")
+    t.equal(CanvasLibraryLayout.preferredWidth(saved: 0), 410, "new library defaults to a fitted single column")
+    t.equal(CanvasLibraryLayout.preferredWidth(saved: 506), 410, "previous default migrates to a fitted single column")
+    t.equal(CanvasLibraryLayout.preferredWidth(saved: 656), 656, "manual expanded width remains unchanged")
+    for width: CGFloat in [410, 506, 580, 656, 800, 928] {
+        t.equal(CanvasLibraryLayout.cardWidth(for: width), 234, "preview size remains fixed at \(width)pt")
+        t.equal(CanvasLibraryLayout.directoryWidth(for: width), 152, "directory remains visible at \(width)pt")
+    }
+    t.equal(CanvasLibraryLayout.columns(width: 656, previewSize: 140), 2, "expanded library has two fixed columns")
+    t.equal(CanvasLibraryLayout.columns(width: 512, previewSize: 140), 1, "medium sidebar keeps directory and one image column")
+    t.equal(CanvasLibraryLayout.columns(width: 928, previewSize: 140), 3, "wide library has three fixed columns")
+    t.equal(CanvasLibraryLayout.width(preferred: 900, available: 900), 876, "library fits window with outer clearance")
+    let sidebar = CanvasLibraryLayout.frame(preferredWidth: CanvasLibraryLayout.defaultWidth,
+        viewport: .init(width: 1280, height: 850))
+    t.equal(sidebar, CGRect(x: 0, y: 0, width: 410, height: 850), "sidebar stays flush to the top left and bottom")
+    let remaining = CanvasLibraryLayout.referenceViewport(viewport: CGRect(x: 0, y: 70, width: 1280, height: 718), panel: sidebar)
+    t.check(!remaining.intersects(sidebar) && remaining.width > 0, "reference destination excludes library sidebar")
+    t.withFreshStore("asset merge and attachment batch") { storage in
+        let page = try storage.createPage(name: "合并页面", withDefaultGroup: false)
+        let group = try storage.createSpecialSlot(name: "合并组", pageId: page.page.id)
+        let privateStorage = SpecialSlotStorage.canvasPrivate
+        let privateGroup = try privateStorage.ensureReservedGroup(id: "__canvas__library-merge", name: "未入库")
+        var original = SlotContent(text: "新增文本")
+        original.attachments = [.init(name: "new.bin", type: .file, data: Data([7, 6, 5]))]
+        original.manualThumbnailId = UUID().uuidString
+        original.pendingManualThumbnailData = Data([8, 9])
+        var existing = SlotContent(text: "原始文本")
+        existing.label = "原资产"
+        existing.attachments = [.init(name: "old.bin", type: .file, data: Data([1, 2, 3]))]
+        t.check(privateStorage.set(1, content: original, in: privateGroup.id), "merge source stored")
+        t.check(storage.set(2, content: existing, in: group.id, replacingLabel: true), "occupied destination stored")
+        let source = CanvasArchiveTransfer.Location(storage: privateStorage, groupID: privateGroup.id, slot: 1)
+        let target = CanvasArchiveTransfer.Location(storage: storage, groupID: group.id, slot: 2)
+        let merge = try CanvasArchiveTransfer.begin(source: source, target: target, pageID: page.page.id, merge: true)
+        t.equal(storage.get(2, in: group.id).items.count, 2, "merge preserves both body items")
+        t.equal(storage.getLabel(2, in: group.id), "原资产", "merge preserves occupied label")
+        t.equal(storage.get(2, in: group.id).attachments.map { $0.resolveData() }, [Data([1,2,3]), Data([7,6,5])],
+                "merge preserves both attachment byte sets")
+        let summary = storage.slotStorage(for: group.id).librarySummaries(slotCount: 10)[2]
+        t.equal(summary?.attachments.count, 2, "library summary exposes separate attachment metadata")
+        t.check(summary?.attachments.allSatisfy { $0.data == nil && $0.storagePath != nil } == true,
+                "library previews remain lazy, disk-backed attachments")
+        for iteration in 1...3 {
+            try merge.exchange(undo: true)
+            t.equal(privateStorage.get(1, in: privateGroup.id).attachments.first?.resolveData(), Data([7,6,5]),
+                    "merge undo \(iteration) restores moved source bytes")
+            t.equal(storage.get(2, in: group.id).attachments.first?.resolveData(), Data([1,2,3]),
+                    "merge undo \(iteration) retains original destination bytes")
+            t.equal(storage.get(2, in: group.id).items.count, 1, "merge undo restores original body only")
+            try merge.exchange(undo: false)
+        }
+        try merge.exchange(undo: true)
+        let copy = try CanvasArchiveTransfer.begin(source: source, target: target, pageID: page.page.id,
+            attachmentIDs: original.attachments.map(\.id))
+        t.equal(privateStorage.get(1, in: privateGroup.id).attachments.first?.resolveData(), Data([7,6,5]),
+                "batch copy retains original slot attachments")
+        t.equal(storage.get(2, in: group.id).plainText, existing.plainText, "attachment-only copy leaves destination body intact")
+        t.equal(storage.get(2, in: group.id).attachments.count, 2, "batch appends attachments together")
+        try copy.exchange(undo: true)
+        t.equal(storage.get(2, in: group.id).attachments.count, 1, "batch undo removes exactly appended attachments")
+        try copy.exchange(undo: false)
+        t.equal(storage.get(2, in: group.id).attachments.last?.resolveData(), Data([7,6,5]), "batch redo reads original bytes safely")
+        t.expectThrows("copy refuses stale or missing attachment IDs") {
+            _ = try CanvasArchiveTransfer.begin(source: source, target: target, pageID: page.page.id, attachmentIDs: [UUID()])
+        }
     }
 }

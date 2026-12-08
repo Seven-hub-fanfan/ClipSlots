@@ -1,0 +1,1 @@
+import{_ as M}from"./c-gu6yfben.js";function o(s){let a=i((s-5.9)/12.6,-.25,1.25);return{az:95+170*a,el:64*Math.sin(Math.PI*a)}}var t,i,n,e=M({"dist/app/procgen/ambience/sun.js"(){t=Math.PI/180,i=(s,a,h)=>Math.min(h,Math.max(a,s)),n=(s,a,h)=>s.set(Math.cos(h*t)*Math.sin(a*t),Math.sin(h*t),-Math.cos(h*t)*Math.cos(a*t))}});export{n as d,e as i,o as s};

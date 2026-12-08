@@ -1,0 +1,1 @@
+import{i as a}from"./c-b5cjwiim.js";import{C as e,L as o,a as s,g as r,w as i}from"./c-b5cjwiim.js";import"./c-gu6yfben.js";a();export{e as CURRENT_GENERATION,o as LEGACY_GENERATION,s as generationForDocument,r as generationOf,i as withLifeGeneration};

@@ -6,6 +6,9 @@ final class EnvironmentSetupManager: ObservableObject {
     static let shared = EnvironmentSetupManager()
     @Published private(set) var statuses: [LocalTool: LocalToolStatus] = [:]
     @Published private(set) var auth: [LocalTool: String] = [:]
+    @Published private(set) var nativeBA: LocalToolStatus?
+    @Published private(set) var nativeBAAuth = false
+    @Published private(set) var nativeBALoginURL: URL?
     @Published private(set) var busy = false
     @Published private(set) var message = ""
     @Published private(set) var isError = false
@@ -31,6 +34,7 @@ final class EnvironmentSetupManager: ObservableObject {
             if Task.isCancelled { return }
             statuses[tool] = await chain.detect(tool, customPath: tool == .tika ? customTikaPath : nil)
         }
+        nativeBA = await chain.detectNativeByteArtist()
     }
 
     func install(includeREA: Bool = false) {
@@ -102,6 +106,57 @@ final class EnvironmentSetupManager: ObservableObject {
         }
     }
 
+    func installNativeBA() {
+        guard !busy else { return }
+        start {
+            try await self.installer.installNativeByteArtist { text in
+                await MainActor.run { self.message = text }
+            }
+            self.nativeBA = await LocalToolchain().detectNativeByteArtist()
+            self.message = "新版 ByteArtist 已就绪，请使用浏览器登录。"
+            ByteArtistCatalogStore.shared.reload()
+        }
+    }
+
+    func loginNativeBA() {
+        guard !busy else { return }
+        start {
+            let chain = LocalToolchain()
+            guard self.nativeBA?.ready == true, let path = chain.resolveNativeByteArtist() else {
+                throw ToolProcess.Failure.failed("请先安装新版 ByteArtist CLI。")
+            }
+            self.nativeBAAuth = false
+            self.nativeBALoginURL = nil
+            defer { self.nativeBALoginURL = nil }
+            self.message = "请在浏览器完成新版 ByteArtist 授权…"
+            let result = try await ToolProcess.run(path, ["auth", "login-web", "--output", "json"],
+                environment: chain.nativeByteArtistEnvironment(), timeout: 330, onStandardErrorLine: { [weak self] line in
+                    guard let url = Self.byteArtistAuthorizationURL(line) else { return }
+                    Task { @MainActor [weak self] in
+                        if self?.busy == true { self?.nativeBALoginURL = url }
+                    }
+                })
+            guard result.status == 0, (try? JSONValue.decode(jsonText: result.stdout))?["saved"] == true else {
+                throw ToolProcess.Failure.failed("新版 ByteArtist 授权未完成。")
+            }
+            try await ByteArtistRuntime(edition: .native).adapter.preflight()
+            self.nativeBAAuth = true
+            self.message = "新版 ByteArtist 登录成功"
+            ByteArtistCatalogStore.shared.reload()
+        }
+    }
+
+    private nonisolated static func byteArtistAuthorizationURL(_ line: String) -> URL? {
+        guard let token = line.split(whereSeparator: \.isWhitespace).first(where: { $0.hasPrefix("https://") }),
+              let url = URL(string: String(token)),
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.host == "byteartist.bytedance.net", parts.path == "/keys",
+              parts.user == nil, parts.password == nil, parts.port == nil,
+              parts.queryItems?.contains(where: { $0.name == "mode" && $0.value == "authorize" }) == true
+        else { return nil }
+        return url
+    }
+
     func cancel() {
         message = "正在取消…"
         operation?.cancel()
@@ -126,17 +181,18 @@ struct EnvironmentSetupView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Label("环境检测与安装", systemImage: "wrench.and.screwdriver")
+                Label(localized: "环境检测与安装", systemImage: "wrench.and.screwdriver")
                     .font(.system(size: 17, weight: .semibold))
                 Spacer()
-                Button("完成") { dismiss() }
+                Button(localized: "完成") { dismiss() }
                     .accessibilityIdentifier("environment-close")
             }
-            Text("自动检测并补齐 Crate、BA 生成与 Tika 对话所需环境，全程无需打开终端。")
+            AppLocalizedText("自动检测并补齐 Crate、BA 生成与 Tika 对话所需环境，全程无需打开终端。")
                 .font(.system(size: 12)).foregroundColor(.secondary)
             Divider()
             ForEach(LocalTool.allCases.filter { $0 != .rea || includeREA }) { tool in
                 row(tool)
+                if tool == .ba { nativeBARow }
             }
             Divider()
             if manager.busy {
@@ -144,7 +200,7 @@ struct EnvironmentSetupView: View {
                     ProgressView().controlSize(.small)
                     Text(manager.message).font(.system(size: 12))
                     Spacer()
-                    Button("取消") { manager.cancel() }
+                    Button(localized: "取消") { manager.cancel() }
                 }
             } else if !manager.message.isEmpty {
                 Text(manager.message).font(.system(size: 12))
@@ -152,20 +208,23 @@ struct EnvironmentSetupView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                Button("重新检测") { manager.check() }
+                Button(localized: "重新检测") { manager.check() }
                     .accessibilityIdentifier("environment-check")
                 Spacer()
-                Button("一键安装 / 修复") { manager.install(includeREA: includeREA) }
-                    .buttonStyle(.borderedProminent)
+                Button(localized: "一键安装 / 修复") { manager.install(includeREA: includeREA) }
+                    .buttonStyle(AppControlButtonStyle(role: .primary))
                     .accessibilityIdentifier("environment-install")
             }.disabled(manager.busy)
-            Text("使用官方源，优先复用可用环境。缺失组件安装到 ClipSlots 私有目录，无需管理员权限。账号授权由浏览器完成；REA 运行组件按需下载。")
+            AppLocalizedText("使用官方源，优先复用可用环境。缺失组件安装到 ClipFlow 私有目录，无需管理员权限。账号授权由浏览器完成；REA 运行组件按需下载。")
                 .font(.system(size: 10)).foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(22)
         .frame(width: 550)
         .background(AppTheme.windowBackground)
+        .buttonStyle(AppControlButtonStyle())
+        .tint(AppTheme.minimalControlInk)
+        .accentColor(AppTheme.minimalControlInk)
         .task { if !manager.busy { manager.check() } }
     }
 
@@ -175,8 +234,9 @@ struct EnvironmentSetupView: View {
             Image(systemName: status?.ready == true ? "checkmark.circle.fill" : "circle.dashed")
                 .foregroundColor(status?.ready == true ? .green : .secondary)
             VStack(alignment: .leading, spacing: 4) {
-                Text(tool.title).font(.system(size: 13, weight: .semibold))
-                Text(status?.ready == true ? "\(status?.version ?? "") · 可用" : status?.issue ?? "等待检测")
+                Text(tool == .ba ? "ByteArtist CLI · 旧版" : tool.title).font(.system(size: 13, weight: .semibold))
+                AppLocalizedText(status?.ready == true ? "%@ · 可用" : status?.issue ?? "等待检测",
+                                 arguments: status?.ready == true ? [status?.version ?? ""] : [])
                     .font(.system(size: 11)).foregroundColor(.secondary)
                 if let path = status?.path {
                     Text(path).font(.system(size: 9)).foregroundColor(.secondary)
@@ -186,7 +246,7 @@ struct EnvironmentSetupView: View {
             Spacer(minLength: 8)
             if tool == .crate || tool == .tika || tool == .ba {
                 VStack(spacing: 4) {
-                    Button("浏览器登录") { manager.login(tool) }
+                Button(localized: "浏览器登录") { manager.login(tool) }
                         .disabled(manager.busy || status?.ready != true)
                         .accessibilityIdentifier("environment-login-\(tool.rawValue)")
                     if let auth = manager.auth[tool] {
@@ -198,5 +258,34 @@ struct EnvironmentSetupView: View {
         .padding(.vertical, 4)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("environment-\(tool.rawValue)")
+    }
+
+    private var nativeBARow: some View {
+        let status = manager.nativeBA
+        return HStack(spacing: 12) {
+            Image(systemName: status?.ready == true ? "checkmark.circle.fill" : "circle.dashed")
+                .foregroundColor(status?.ready == true ? .green : .secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                AppLocalizedText("ByteArtist CLI · 新版").font(.system(size: 13, weight: .semibold))
+                AppLocalizedText(status?.ready == true ? "%@ · 可用" : status?.issue ?? "等待检测",
+                                 arguments: status?.ready == true ? [status?.version ?? ""] : [])
+                    .font(.system(size: 11)).foregroundColor(.secondary)
+            }
+            Spacer()
+            if let url = manager.nativeBALoginURL {
+                Button(localized: "打开授权页") { NSWorkspace.shared.open(url) }
+            } else if status?.ready == true {
+                Button(localized: manager.nativeBAAuth ? "重新登录" : "浏览器登录") { manager.loginNativeBA() }
+                    .disabled(manager.busy)
+                    .accessibilityIdentifier("environment-login-ba-native")
+            } else {
+                Button(localized: "安装新版") { manager.installNativeBA() }
+                    .disabled(manager.busy || status == nil)
+                    .accessibilityIdentifier("environment-install-ba-native")
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("environment-ba-native")
     }
 }

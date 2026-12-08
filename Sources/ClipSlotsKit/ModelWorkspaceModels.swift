@@ -1,5 +1,7 @@
 import Foundation
 
+public enum ModelManagedRuntime: String, Codable, Sendable { case gateway, cloud }
+
 public enum ModelKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case llm, image, video, audio
     public var id: String { rawValue }
@@ -21,17 +23,17 @@ public enum ModelDimension: String, Codable, CaseIterable, Identifiable, Sendabl
 }
 
 public enum ModelPurpose: String, Codable, CaseIterable, Identifiable, Sendable {
-    case agent, questions, canvasText, canvasImage, canvasVideo, canvasSpeech, canvasMusic, canvasSound, canvasAudio
+    case agent, canvasAgent, questions, canvasText, canvasImage, canvasVideo, canvasSpeech, canvasMusic, canvasSound, canvasAudio
     public var id: String { rawValue }
     public var title: String {
-        switch self { case .agent: return "Agent LLM"; case .questions: return "出题 LLM"
+        switch self { case .agent: return "Agent"; case .canvasAgent: return "侧边 Agent"; case .questions: return "出题 LLM"
         case .canvasText: return "画布文本润色"
         case .canvasImage: return "画布图像"; case .canvasVideo: return "画布视频"
         case .canvasSpeech: return "画布语音"; case .canvasMusic: return "画布音乐"
         case .canvasSound: return "画布音效"; case .canvasAudio: return "旧版音频回退" }
     }
     public var kind: ModelKind {
-        switch self { case .agent, .questions, .canvasText: return .llm; case .canvasImage: return .image
+        switch self { case .agent, .canvasAgent, .questions, .canvasText: return .llm; case .canvasImage: return .image
         case .canvasVideo: return .video; case .canvasAudio, .canvasSpeech, .canvasMusic, .canvasSound: return .audio }
     }
 }
@@ -89,6 +91,10 @@ public struct ModelProfile: Codable, Equatable, Identifiable, Sendable {
     public var catalogVariantKey: String?
     public var credentialAccount: String?
     public var credentialService: String?
+    public var credentialMigrationSource: ModelCredentialReference?
+    public var usageScope: ModelCredentialScope?
+    public var pricing: ModelPricing?
+    public var managedRuntime: ModelManagedRuntime?
     public var mapping: ModelInputMapping?
     public var outputPath: String?
     public var outputExtension: String?
@@ -105,6 +111,9 @@ public struct ModelProfile: Codable, Equatable, Identifiable, Sendable {
     public var isCLI: Bool { cliContext != nil }
     public var keyService: String { credentialService ?? (legacyKeyAccount == nil ? "com.clipslots.models" : AgentKeychain.service) }
     public func validate() throws {
+        guard pricing?.isValid != false else {
+            throw ModelWorkspaceError.invalid("价格需为非负有限数值，并选择受支持的币种。")
+        }
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               (1...14).contains(concurrency), (5...1800).contains(timeout) else {
@@ -155,9 +164,14 @@ public struct ModelProfile: Codable, Equatable, Identifiable, Sendable {
         }
         try mapping?.validate()
         if contract == .syncMedia, outputPath?.isEmpty != false { throw ModelWorkspaceError.invalid("请填写同步媒体输出 URL 路径。") }
+        try validateExtraHeaders()
+    }
+    func validateExtraHeaders() throws {
         for (field, value) in headers ?? [:] {
-            guard !field.isEmpty, !field.contains("\n"), !value.contains("\n"), !value.contains("\r"),
-                  !["authorization", "x-api-key", "x-goog-api-key", "cookie"].contains(field.lowercased()) else {
+            guard !field.isEmpty, !field.contains("\n"), !field.contains("\r"), !value.contains("\n"), !value.contains("\r"),
+                  field.lowercased() != authHeader.lowercased(),
+                  !["authorization", "proxy-authorization", "x-api-key", "xi-api-key", "wlt-api-key",
+                    "x-goog-api-key", "x-auth-token", "cookie", "set-cookie"].contains(field.lowercased()) else {
                 throw ModelWorkspaceError.invalid("认证请求头只能由钥匙串配置，附加请求头不可包含密钥。")
             }
         }
@@ -165,10 +179,11 @@ public struct ModelProfile: Codable, Equatable, Identifiable, Sendable {
     public static func validateURL(_ text: String) throws {
         guard let url = URL(string: text), ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
               url.host != nil, url.user == nil, url.password == nil, url.fragment == nil,
+              url.scheme?.lowercased() == "https" || ModelAPIEndpoint.isLocalHTTP(url),
               (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).allSatisfy({
                   ["api-version", "alt"].contains($0.name) && $0.value?.isEmpty == false
               }) else {
-            throw ModelWorkspaceError.invalid("需要完整的 HTTP(S) 接口地址；认证请使用密钥字段。")
+            throw ModelWorkspaceError.invalid("需要完整的 HTTPS 接口地址，本机服务可用 HTTP；认证请使用密钥字段。")
         }
     }
 }
@@ -250,7 +265,9 @@ public struct ModelEvaluationCell: Codable, Equatable, Identifiable, Sendable {
     public var scores: [String: Double] = [:]
     public var scoreSource = "人工"
     public var scoredAt: Date?
+    public var gsbVerdict: ModelGSBVerdict?
     public var attempt = 0
+    public var usageRecordID: String?
     public var terminalRemoteFailure = false
     public init(questionID: String, modelID: String) { self.questionID = questionID; self.modelID = modelID }
 }
@@ -263,6 +280,8 @@ public struct ModelEvaluationRun: Codable, Equatable, Identifiable, Sendable {
     public var cells: [ModelEvaluationCell]
     public var createdAt = Date()
     public var cancelled = false
+    public var gsbBaselineID: String?
+    public var datasetNames: [String: String]?
     public init(bank: ModelQuestionBank, models: [ModelProfile]) throws {
         guard (1...14).contains(models.count), Set(models.map(\.id)).count == models.count else {
             throw ModelWorkspaceError.invalid("一次请选择 1–14 个不同模型。")
@@ -281,23 +300,54 @@ public struct ModelEvaluationRun: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-public struct ModelNewsSource: Codable, Equatable, Identifiable, Sendable {
-    public var id = UUID().uuidString
-    public var name: String
-    public var url: String
-    public var enabled = true
-    public init(name: String, url: String) { self.name = name; self.url = url }
+public enum ModelGSBVerdict: String, Codable, CaseIterable, Identifiable, Sendable {
+    case good, same, bad
+    public var id: Self { self }
+    public var title: String {
+        switch self { case .good: return "胜"; case .same: return "平"; case .bad: return "负" }
+    }
 }
 
-public struct ModelNewsItem: Codable, Equatable, Identifiable, Sendable {
-    public var id: String { url }
-    public var title: String
-    public var url: String
-    public var sourceID: String
-    public var sourceName: String
-    public var summary: String
-    public var publishedAt: Date?
-    public var fetchedAt: Date
+public enum ModelGSB {
+    public struct Entry: Equatable, Sendable {
+        public let modelID: String
+        public let good: Int
+        public let same: Int
+        public let bad: Int
+        public var total: Int { good + same + bad }
+        public var net: Int { good - bad }
+    }
+
+    /// Only successfully generated candidate/baseline pairs may be voted on.
+    public static func canVote(run: ModelEvaluationRun, cell: ModelEvaluationCell) -> Bool {
+        guard let baseline = run.gsbBaselineID, cell.modelID != baseline, cell.state == .succeeded else { return false }
+        return run.cells.contains { $0.modelID == baseline && $0.questionID == cell.questionID && $0.state == .succeeded }
+    }
+
+    /// Ranks candidates on the intersection of judged question IDs. Group summaries
+    /// can instead display each candidate's full set of judged pairs.
+    public static func entries(run: ModelEvaluationRun, groupID: String? = nil, comparable: Bool = true) -> [Entry] {
+        guard let baseline = run.gsbBaselineID else { return [] }
+        let candidates = run.models.filter { $0.id != baseline }
+        let questions = Set(run.bank.questions.filter { groupID == nil || $0.groupID == groupID }.map(\.id))
+        let baselineSuccesses = Set(run.cells.filter { $0.modelID == baseline && $0.state == .succeeded }.map(\.questionID))
+        let byModel = Dictionary(grouping: run.cells.filter {
+            $0.modelID != baseline && $0.state == .succeeded && $0.gsbVerdict != nil &&
+                questions.contains($0.questionID) && baselineSuccesses.contains($0.questionID)
+        }, by: \.modelID)
+        let shared = candidates.map { Set((byModel[$0.id] ?? []).map(\.questionID)) }
+            .reduce(baselineSuccesses) { $0.intersection($1) }
+        return candidates.compactMap { model in
+            let votes = (byModel[model.id] ?? []).filter { !comparable || shared.contains($0.questionID) }.compactMap(\.gsbVerdict)
+            guard !votes.isEmpty else { return nil }
+            return Entry(modelID: model.id, good: votes.filter { $0 == .good }.count,
+                         same: votes.filter { $0 == .same }.count, bad: votes.filter { $0 == .bad }.count)
+        }.sorted { lhs, rhs in
+            if lhs.net != rhs.net { return lhs.net > rhs.net }
+            if lhs.good != rhs.good { return lhs.good > rhs.good }
+            return lhs.modelID < rhs.modelID
+        }
+    }
 }
 
 public struct ModelWorkspaceDocument: Codable, Equatable, Sendable {
@@ -305,19 +355,16 @@ public struct ModelWorkspaceDocument: Codable, Equatable, Sendable {
     public var revision = UUID().uuidString
     public var profiles: [ModelProfile] = []
     public var services: [ModelServiceConnection]?
+    public var credentialBindings: [String: ModelCredentialBinding]?
     public var defaults: [String: String] = [:]
     public var banks: [ModelQuestionBank] = []
     public var runs: [ModelEvaluationRun] = []
-    public var newsSources: [ModelNewsSource] = [
-        .init(name: "OpenAI", url: "https://openai.com/news/rss.xml"),
-        .init(name: "Google AI", url: "https://blog.google/innovation-and-ai/technology/ai/rss/"),
-        .init(name: "Hugging Face", url: "https://huggingface.co/blog/feed.xml")
-    ]
-    public var news: [ModelNewsItem] = []
-    public var newsRefreshedAt: Date?
-    public var newsErrors: [String: String] = [:]
     public var legacyImported = false
     public init() {}
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case schemaVersion, revision, profiles, services, credentialBindings
+        case defaults, banks, runs, legacyImported
+    }
 }
 
 public enum ModelWorkspaceError: LocalizedError {
@@ -335,7 +382,7 @@ public enum ModelWorkspaceError: LocalizedError {
     }
 }
 
-/// Independent actor and lock: canvas gestures never wait on model/news storage.
+/// Independent actor and lock: canvas gestures never wait on model storage.
 public actor ModelWorkspaceRepository {
     public let root: URL
     private let lock: StorageLock
@@ -357,12 +404,24 @@ public actor ModelWorkspaceRepository {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         return try lock.withLock(timeout: 0.5) {
             guard !lock.isDegraded else { throw ModelWorkspaceError.unreadable }
+            var original: [String: Any] = [:]
             if FileManager.default.fileExists(atPath: file.path) {
                 guard try read().revision == expectedRevision else { throw ModelWorkspaceError.conflict }
+                guard let fields = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any] else {
+                    throw ModelWorkspaceError.unreadable
+                }
+                original = fields
             } else if expectedRevision != nil { throw ModelWorkspaceError.conflict }
             var next = document; next.revision = UUID().uuidString
             let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-            try encoder.encode(next).write(to: file, options: .atomic)
+            guard var fields = try JSONSerialization.jsonObject(with: encoder.encode(next)) as? [String: Any] else {
+                throw ModelWorkspaceError.unreadable
+            }
+            // Preserve metadata owned by older or newer builds when updating
+            // this schema. Known optional fields still follow the current edit.
+            let known = Set(ModelWorkspaceDocument.CodingKeys.allCases.map(\.rawValue))
+            for (key, value) in original where !known.contains(key) { fields[key] = value }
+            try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]).write(to: file, options: .atomic)
             return next
         }
     }

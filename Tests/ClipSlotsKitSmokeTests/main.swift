@@ -85,6 +85,17 @@ private func coldStorage(forGroup gid: String) -> SlotStorage {
 
 let t = TestRunner()
 
+if CommandLine.arguments.contains("--canvas-projects-only") {
+    runCanvasProjectTests(t)
+    t.report()
+}
+
+if CommandLine.arguments.contains("--cinema-only") {
+    runCanvasCinemaTests(t)
+    runCanvasWorkflowTests(t)
+    t.report()
+}
+
 if CommandLine.arguments.contains("--mascot-only") {
     runMascotMotionTests(t)
     t.report()
@@ -127,7 +138,9 @@ do {
 t.withFreshStore("CANVAS-LIBRARY-SUMMARY") { storage in
     let gid = firstGroupId(storage)
     let body = String(repeating: "长正文", count: 1000)
-    storage.set(1, content: makeTextContent(body), in: gid)
+    var textWithImage = makeTextContent(body)
+    textWithImage.attachments = [.init(name: "reference.png", type: .image, data: Data([1, 2, 3]))]
+    storage.set(1, content: textWithImage, in: gid)
     storage.setLabel(1, label: "摘要标签", in: gid)
     var binary = SlotContent()
     binary.items = [[PasteboardItem(type: "public.png", data: Data(repeating: 0x42, count: 8_000_000))]]
@@ -137,6 +150,9 @@ t.withFreshStore("CANVAS-LIBRARY-SUMMARY") { storage in
     let summaries = cold.librarySummaries(slotCount: 10)
     t.equal(summaries[1]?.preview.count, 512, "侧栏正文摘要长度有界")
     t.equal(summaries[1]?.label, "摘要标签", "冷摘要保留独立标签")
+    t.check(summaries[1]?.cover == nil && summaries[1]?.attachments.first?.name == "reference.png",
+            "冷读时文字正文优先，参考图依旧单独列在附件中")
+    t.equal(summaries[2]?.cover?.name, "图片", "图片正文仍是封面，附件不覆盖")
     t.equal(summaries[2]?.isEmpty, false, "二进制槽位仍按非空展示")
     t.equal(summaries[2]?.attachmentCount, 1, "摘要保留入参文件计数")
     t.equal(summaries[3]?.isEmpty, true, "确认读到的空槽有明确空状态")
@@ -212,6 +228,13 @@ if CommandLine.arguments.contains("--ba-provision-live") {
 
 if CommandLine.arguments.contains("--ba-canvas-only") {
     runByteArtistCanvasTests(t)
+    runByteArtistNativeTests(t)
+    runByteArtistModelTests(t)
+    t.report()
+}
+
+if CommandLine.arguments.contains("--ba-native-install-only") {
+    runByteArtistNativeInstallTest(t)
     t.report()
 }
 
@@ -236,12 +259,18 @@ if CommandLine.arguments.contains("--groups-only") {
     t.report()
 }
 
+if CommandLine.arguments.contains("--space-trash-only") {
+    runSpaceTrashTests(t)
+    t.report()
+}
+
 if CommandLine.arguments.contains("--batch-only") {
     runBatchGenerationTests(t)
     t.report()
 }
 
 if CommandLine.arguments.contains("--workflow-only") {
+    runSlotPosterSizingTests(t)
     runCanvasWorkflowTests(t)
     runCanvasAgentReadTests(t)
     runWorkflowSkillTests(t)
@@ -6316,6 +6345,23 @@ do {
     t.equal(roomy.previewHeight, CanvasCardLayout.previewHeight(nodeHeight: 320),
             "高度宽裕时预览区拿到的就是原本那套比例规则的值（预算层不改既有观感）")
 
+    for rs in [0.25, 0.5, 1, 2, 4] as [CGFloat] {
+        for height in [80, 120, 300, 640] as [CGFloat] {
+            let slot = CanvasCardLayout.verticalPlan(nodeHeight: height, renderScale: rs,
+                headerFontSize: headerFont, footerFontSize: footerFont, reservesHeader: false)
+            let used = slot.previewHeight + slot.promptMaxHeight + slot.footerHeight
+                + (2 * CanvasCardLayout.cardPadding + CanvasCardLayout.previewToPromptGap
+                   + CanvasCardLayout.rowSpacing) * rs
+            t.check(slot.headerHeight == 0 && slot.previewHeight >= 0 && slot.promptMaxHeight >= 0
+                    && (!slot.fitsText || abs(used - height * rs) < 1e-6),
+                    "槽位取消空标题后，任意缩放的内容预算仍完整收口，底部入口不重叠")
+        }
+    }
+    let slotRoomy = CanvasCardLayout.verticalPlan(nodeHeight: 320, renderScale: 1,
+        headerFontSize: headerFont, footerFontSize: footerFont, reservesHeader: false)
+    t.equal(slotRoomy.promptMaxHeight - roomy.promptMaxHeight, 22,
+            "槽位卡的空标题与间距共 22pt 全部归还正文，预览区比例保持一致")
+
     // —— 文本节点：textNodePlan（用户问题 2：拖拽缩放时「+」区与输入框重叠）——
     let bodyFont: CGFloat = 13
     let minBoxAt1 = CanvasScreenText.lineHeight(bodyFont) + 2 * CanvasCardLayout.promptVerticalPadding
@@ -8170,7 +8216,9 @@ do {
 //   1. 归一化漏掉"列表空"或"activeId 失效" → 画布 UI 打开时没有当前项目，一片空白且建不出来。
 //   2. 私有组 id 规则写错 → 节点内容落到别的项目的暂存区（跨项目串数据，静默）。
 //   3. 迁移漏了 v2.12 的单画布文件 → 老用户升级后画布空了。
-do {
+runCanvasProjectTests(t)
+
+private func runCanvasProjectTests(_ t: TestRunner) {
     // ---- 私有组 id：持久化契约 ----
     let def = CanvasProject(id: CanvasProject.defaultId, name: "随便改个名")
     t.equal(def.privateGroupId, SpecialSlotStorage.unfiledGroupId,
@@ -8284,6 +8332,186 @@ do {
     let trash = (try? FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("canvas/.trash").path)) ?? []
     t.check(trash.contains { $0.contains("BBB") },
             "★★CANVAS-PROJ-31 项目文档必须进 .trash（删项目是破坏性操作，唯一的安全感来源就是可恢复）")
+
+    // Exercise the real storage APIs with filesystem failures, not replacement stores.
+    let deletionRoot = dir.appendingPathComponent("deletion")
+    let deletionStorage = CanvasProjectStorage(rootOverride: deletionRoot)
+    let deletionDocs = CanvasStorage(rootOverride: deletionRoot)
+    let initial = deletionStorage.load()
+    let victim = CanvasProject(id: "delete-fixture", name: "Deletion fixture")
+    let expected = CanvasProjectIndex(projects: initial.projects + [victim], activeProjectId: initial.activeProjectId)
+    t.check(deletionStorage.save(expected), "CANVAS-PROJ-32 Deletion fixture index commits")
+    let canvasDirectory = deletionRoot.appendingPathComponent("canvas")
+    let deletionIndexURL = canvasDirectory.appendingPathComponent("projects.json")
+    let savedIndexURL = canvasDirectory.appendingPathComponent("saved-index.json")
+    let fm = FileManager.default
+    try! fm.moveItem(at: deletionIndexURL, to: savedIndexURL)
+    try! fm.createDirectory(at: deletionIndexURL, withIntermediateDirectories: false)
+    try! Data("block atomic replacement".utf8).write(to: deletionIndexURL.appendingPathComponent("blocker"))
+    t.check(!deletionStorage.save(initial), "CANVAS-PROJ-33 Failed atomic index write reports failure")
+    t.equal(deletionStorage.load(), expected, "CANVAS-PROJ-34 Failed index save does not publish attempted cache")
+    try! fm.removeItem(at: deletionIndexURL)
+    try! fm.moveItem(at: savedIndexURL, to: deletionIndexURL)
+
+    let privateRoot = canvasDirectory.appendingPathComponent("private_slots")
+    let contents = SpecialSlotStorage(baseDirectory: privateRoot, role: .canvasPrivate)
+    _ = try! contents.ensureReservedGroup(id: victim.privateGroupId, name: victim.privateGroupName)
+    var body = makeTextContent("Retained project content")
+    let attachmentBytes = Data("private attachment bytes".utf8)
+    body.attachments = [.init(name: "sample.bin", type: .file, data: attachmentBytes)]
+    t.check(contents.set(1, content: body, in: victim.privateGroupId), "CANVAS-PROJ-35 Private fixture body writes")
+    try! contents.writeTitle(1, label: "Retained title", in: victim.privateGroupId)
+    t.check(contents.set(2, content: makeTextContent("Undo body"), in: victim.privateGroupId),
+            "CANVAS-PROJ-36 Undo fixture body writes")
+    t.check(contents.stashSlotForCanvasUndo(2, in: victim.privateGroupId), "CANVAS-PROJ-37 Undo fixture is stashed")
+    t.check(deletionDocs.save(CanvasDocument(nodes: [canvasNode(slot: 1, group: victim.privateGroupId)]),
+                               projectId: victim.id), "CANVAS-PROJ-38 Deletion fixture graph writes")
+    let graphURL = deletionStorage.docURL(projectId: victim.id)
+    let graphBytes = try! Data(contentsOf: graphURL)
+    let contentsIndexURL = privateRoot.appendingPathComponent("index.json")
+    let contentsIndex = try! Data(contentsOf: contentsIndexURL)
+    let documentTrash = canvasDirectory.appendingPathComponent(".trash")
+    let contentsTrash = privateRoot.appendingPathComponent(".trash")
+    try! Data("blocked trash".utf8).write(to: documentTrash)
+    do {
+        _ = try deletionStorage.deleteProject(id: victim.id, expected: expected, privateStorage: contents)
+        t.check(false, "CANVAS-PROJ-39 Document trash failure must reject deletion")
+    } catch CanvasProjectStorage.DeletionError.failed(let failure) {
+        t.check(failure.stage == .documents && !failure.requiresRecovery,
+                "CANVAS-PROJ-39 Document trash failure is typed and preserves live data")
+    } catch { t.check(false, "CANVAS-PROJ-39 Unexpected deletion error: \(error)") }
+    t.equal(try! Data(contentsOf: graphURL), graphBytes, "CANVAS-PROJ-40 Document move failure retains graph bytes")
+    t.equal(deletionStorage.load(), expected, "CANVAS-PROJ-41 Document move failure retains index cache")
+    try! fm.removeItem(at: documentTrash)
+    try! Data("blocked private trash".utf8).write(to: contentsTrash)
+    do {
+        try contents.deleteCanvasPrivateGroup(id: victim.privateGroupId)
+        t.check(false, "CANVAS-PROJ-42 Private group move failure must propagate")
+    } catch {
+        t.equal(try! Data(contentsOf: contentsIndexURL), contentsIndex,
+                "CANVAS-PROJ-42 Private group move failure preserves index bytes")
+    }
+    do {
+        _ = try deletionStorage.deleteProject(id: victim.id, expected: expected, privateStorage: contents)
+        t.check(false, "CANVAS-PROJ-43 Private trash failure must reject project deletion")
+    } catch CanvasProjectStorage.DeletionError.failed(let failure) {
+        t.check(failure.stage == .privateContents && !failure.requiresRecovery,
+                "CANVAS-PROJ-43 Private trash failure restores the document without recovery debt")
+    } catch { t.check(false, "CANVAS-PROJ-43 Unexpected deletion error: \(error)") }
+    t.equal(try! Data(contentsOf: graphURL), graphBytes, "CANVAS-PROJ-44 Private failure restores graph bytes")
+    t.equal(contents.get(1, in: victim.privateGroupId).plainText, body.plainText,
+            "CANVAS-PROJ-45 Private failure retains body and cached handle")
+    try! fm.removeItem(at: contentsTrash)
+    try! fm.createDirectory(at: documentTrash, withIntermediateDirectories: true)
+    // Existing index remains readable; its parent cannot host an atomic-write temp file.
+    try! fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: canvasDirectory.path)
+    do {
+        defer { try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: canvasDirectory.path) }
+        do {
+            _ = try deletionStorage.deleteProject(id: victim.id, expected: expected, privateStorage: contents)
+            t.check(false, "CANVAS-PROJ-46 Final index write failure must reject deletion")
+        } catch CanvasProjectStorage.DeletionError.failed(let failure) {
+            t.check(failure.stage == .index && !failure.requiresRecovery,
+                    "CANVAS-PROJ-46 Final index failure rolls back content, stash and graph")
+        } catch { t.check(false, "CANVAS-PROJ-46 Unexpected deletion error: \(error)") }
+    }
+    t.equal(try! Data(contentsOf: graphURL), graphBytes, "CANVAS-PROJ-47 Index failure restores graph bytes")
+    t.equal(contents.loadIndex().specialSlots.map(\.id), [victim.privateGroupId],
+            "CANVAS-PROJ-48 Index failure restores private group metadata")
+    t.equal(contents.stashedCanvasUndoSlots(in: victim.privateGroupId), Set([2]),
+            "CANVAS-PROJ-49 Index failure restores undo stash")
+    t.equal(deletionStorage.load(), expected, "CANVAS-PROJ-50 Index failure never publishes deleted cache")
+
+    let receipt = try! deletionStorage.deleteProject(id: victim.id, expected: expected, privateStorage: contents)
+    t.equal(try! Data(contentsOf: receipt.documentTrashURL!.appendingPathComponent("canvas.json")), graphBytes,
+            "CANVAS-PROJ-51 Committed deletion trashes actual graph bytes")
+    t.equal(receipt.privateContentsTrashURLs.count, 2, "CANVAS-PROJ-52 Content and undo stash both have recovery locations")
+    t.check(!fm.fileExists(atPath: graphURL.path), "CANVAS-PROJ-53 Committed deletion retires live graph")
+    let reopenedTrash = CanvasProjectStorage(rootOverride: deletionRoot)
+    let listed = try! reopenedTrash.trashEntries()
+    t.check(listed.count == 1 && listed.first?.project.name == victim.name,
+            "CANVAS-PROJ-54 Trash preserves the project name after reload")
+    _ = try! reopenedTrash.restoreTrashEntry(id: listed[0].id, privateStorage: contents)
+    let restoredContents = SpecialSlotStorage(baseDirectory: privateRoot, role: .canvasPrivate)
+    let restoredBody = restoredContents.get(1, in: victim.privateGroupId)
+    t.equal(restoredBody.plainText, body.plainText, "CANVAS-PROJ-55 Trash restoration preserves body")
+    t.equal(restoredContents.getLabel(1, in: victim.privateGroupId), "Retained title",
+            "CANVAS-PROJ-56 Trash restoration preserves title")
+    t.equal(restoredBody.attachments.first?.storagePath.flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) },
+            attachmentBytes, "CANVAS-PROJ-57 Trash restoration preserves external attachment bytes")
+    t.check(restoredContents.restoreCanvasUndoStash(2, in: victim.privateGroupId),
+            "CANVAS-PROJ-58 Restored undo stash remains usable")
+
+    _ = try! restoredContents.ensureUnfiledGroup()
+    t.check(restoredContents.set(1, content: makeTextContent("Default content"), in: SpecialSlotStorage.unfiledGroupId),
+            "CANVAS-PROJ-59 Default fixture writes")
+    let existingTrash = privateRoot.appendingPathComponent("saved-trash")
+    try! fm.moveItem(at: contentsTrash, to: existingTrash)
+    try! Data("blocked default backup".utf8).write(to: contentsTrash)
+    do {
+        try restoredContents.clearAllSlots(in: SpecialSlotStorage.unfiledGroupId)
+        t.check(false, "CANVAS-PROJ-60 Default clear must reject backup failure")
+    } catch {
+        t.equal(restoredContents.get(1, in: SpecialSlotStorage.unfiledGroupId).plainText, "Default content",
+                "CANVAS-PROJ-60 Backup failure preserves default contents")
+    }
+    try! fm.removeItem(at: contentsTrash)
+    try! fm.moveItem(at: existingTrash, to: contentsTrash)
+    try! restoredContents.clearAllSlots(in: SpecialSlotStorage.unfiledGroupId)
+    t.check(restoredContents.loadIndex().specialSlots.contains { $0.id == SpecialSlotStorage.unfiledGroupId },
+            "CANVAS-PROJ-61 Successful default clear retains reserved group identity")
+    t.check(restoredContents.get(1, in: SpecialSlotStorage.unfiledGroupId).isEmpty,
+            "CANVAS-PROJ-62 Successful default clear removes live contents")
+    t.check(restoredContents.set(1, content: makeTextContent("Default project backup"), in: SpecialSlotStorage.unfiledGroupId),
+            "CANVAS-PROJ-63 Default project deletion fixture writes")
+    t.check(deletionDocs.save(CanvasDocument(), projectId: CanvasProject.defaultId),
+            "CANVAS-PROJ-64 Default project graph writes")
+    let defaultReceipt = try! reopenedTrash.deleteProject(id: CanvasProject.defaultId,
+        expected: expected, privateStorage: restoredContents)
+    t.equal(defaultReceipt.index.activeProjectId, victim.id,
+            "CANVAS-PROJ-65 Default deletion commits the remaining active project")
+    t.check(restoredContents.loadIndex().specialSlots.contains { $0.id == SpecialSlotStorage.unfiledGroupId },
+            "CANVAS-PROJ-66 Default project deletion preserves the reserved group")
+    let defaultTrash = defaultReceipt.privateContentsTrashURLs.first { $0.lastPathComponent.hasPrefix("group_cleared_") }!
+    t.equal(SlotStorage(slotsDir: defaultTrash).get(1).plainText, "Default project backup",
+            "CANVAS-PROJ-67 Default project deletion retains actual body in trash")
+    let defaultEntry = try! reopenedTrash.trashEntries().first!
+    do {
+        try reopenedTrash.purgeTrashEntry(id: listed[0].id)
+        t.check(false, "CANVAS-PROJ-68 Restored projects cannot be purged by stale selection")
+    } catch {
+        t.check(fm.fileExists(atPath: graphURL.path), "CANVAS-PROJ-68 Stale selection preserves live graph")
+    }
+    try! reopenedTrash.purgeTrashEntry(id: defaultEntry.id)
+    t.check(!fm.fileExists(atPath: defaultTrash.path) &&
+            !fm.fileExists(atPath: defaultReceipt.documentTrashURL!.path) &&
+            (try! reopenedTrash.trashEntries()).isEmpty,
+            "CANVAS-PROJ-69 Permanent deletion removes indexed graph and private bytes")
+    t.equal(restoredContents.get(1, in: victim.privateGroupId).plainText, body.plainText,
+            "CANVAS-PROJ-70 Purging default never touches another project's contents")
+
+    let legacyProject = CanvasProject(id: UUID().uuidString, name: "Old project")
+    let oldTimestamp = 1_750_000_000
+    let legacyArchive = documentTrash.appendingPathComponent("\(legacyProject.id)-\(oldTimestamp)")
+    let legacySlotArchive = contentsTrash.appendingPathComponent("deleted_\(legacyProject.privateGroupId)_\(oldTimestamp).25")
+    let otherSlotArchive = contentsTrash.appendingPathComponent("deleted_\(legacyProject.privateGroupId)_\(oldTimestamp + 3).25")
+    try! fm.createDirectory(at: legacyArchive, withIntermediateDirectories: true)
+    try! JSONEncoder().encode(legacyDoc).write(to: legacyArchive.appendingPathComponent("canvas.json"))
+    try! fm.createDirectory(at: otherSlotArchive, withIntermediateDirectories: true)
+    t.check(SlotStorage(slotsDir: legacySlotArchive).set(1, content: makeTextContent("Old private content")),
+            "CANVAS-PROJ-71 Old private archive fixture writes")
+    let oldEntries = try! reopenedTrash.trashEntries()
+    t.check(oldEntries.count == 1 && oldEntries.first?.project.id == legacyProject.id
+            && oldEntries.first?.project.name.contains(legacyProject.id.prefix(8)) == true,
+            "CANVAS-PROJ-72 Old archives without a receipt are discoverable")
+    if let oldEntry = oldEntries.first {
+        _ = try! reopenedTrash.restoreTrashEntry(id: oldEntry.id, privateStorage: restoredContents)
+    }
+    t.check(deletionDocs.load(projectId: legacyProject.id).nodes.map(\.slot) == [5]
+            && restoredContents.get(1, in: legacyProject.privateGroupId).plainText == "Old private content",
+            "CANVAS-PROJ-73 Old archive restores its graph and uniquely matched contents")
+    t.check(fm.fileExists(atPath: otherSlotArchive.path),
+            "CANVAS-PROJ-74 Old restore leaves other backup timestamps alone")
 }
 
 // MARK: - CANVAS-RECON：画布私有内容与节点的对账（v2.14.0）
@@ -8905,6 +9133,48 @@ do {
     t.check(false, "文本节点兼容解码失败：\(error)")
 }
 
+func runSlotPosterSizingTests(_ t: TestRunner) {
+    do {
+        let size = CanvasNodeSizing.initialSize(for: .video)
+        let regular = CanvasNode(pageId: "p", groupId: "slots", slot: 1, kind: .slot, x: 0, y: 0)
+        let constrained = CanvasNode(pageId: "p", groupId: "slots", slot: 2, kind: .slot, x: 0, y: 600)
+        let neighbor = CanvasNode(pageId: "p", groupId: "slots", slot: 3, kind: .text, x: 320, y: 600)
+        let custom = CanvasNode(pageId: "p", groupId: "slots", slot: 4, kind: .slot, x: 1600, y: 0,
+                                width: 420, height: 250)
+        let compact = CanvasNode(pageId: "p", groupId: "slots", slot: 5, kind: .slot, x: 0, y: 1510,
+                                 width: 260, height: 146.25)
+        let video = CanvasNode(pageId: "p", groupId: "slots", slot: 6, kind: .video, x: 460, y: 1420,
+                               width: size.width, height: size.height)
+        let groupFrame = CGRect(x: -30, y: 1480, width: 330, height: 220)
+        let inner = CanvasNodeGroup(id: "inner", nodeIDs: [compact.id], containerFrame: groupFrame, parentGroupID: "outer")
+        let outer = CanvasNodeGroup(id: "outer", nodeIDs: [], containerFrame: groupFrame.insetBy(dx: -25, dy: -25))
+        let edge = CanvasEdge(fromNodeId: compact.id, toNodeId: video.id)
+        let original = CanvasDocument(nodes: [regular, constrained, neighbor, custom, compact, video],
+                                      edges: [edge], groups: [outer, inner])
+        let upgraded = try JSONDecoder().decode(CanvasDocument.self, from: JSONEncoder().encode(original))
+        t.equal(upgraded.nodes[0].frame, CGRect(origin: regular.frame.origin, size: size),
+                "unobstructed legacy slot keeps its origin and uses the video dimensions")
+        t.equal(upgraded.nodes[1].frame.size, size, "crowded legacy slot is never shrunk")
+        t.check(!upgraded.nodes[1].frame.intersects(neighbor.frame), "widened slot leaves room for its neighbor")
+        t.equal(upgraded.nodes[2].frame, neighbor.frame, "legacy migration never moves a neighboring node")
+        t.equal(upgraded.nodes[3].frame, custom.frame, "custom slot frame is preserved")
+        t.equal(upgraded.nodes[4].frame.size, video.frame.size, "2.17.217 compact fallback is restored to full video size")
+        t.equal(upgraded.nodes[4].frame.midY, compact.frame.midY, "compact slot keeps its established row centerline")
+        t.equal(upgraded.nodes[5].frame, video.frame, "connected video does not move")
+        t.check(!upgraded.nodes[4].frame.intersects(video.frame), "upgraded compact slot does not cover the connected video")
+        t.equal(upgraded.edges.map(\.id), [edge.id], "resizing keeps the original connection")
+        t.equal(upgraded.groups.first { $0.id == "inner" }?.nodeIDs, [compact.id], "group membership is preserved")
+        t.check(upgraded.groups.allSatisfy { $0.containerFrame?.contains(upgraded.nodes[4].frame) == true },
+                "nested containers grow to enclose the full slot")
+        let reopened = try JSONDecoder().decode(CanvasDocument.self, from: JSONEncoder().encode(upgraded))
+        t.equal(reopened.nodes.map(\.frame), upgraded.nodes.map(\.frame), "slot sizing upgrade is idempotent")
+        t.equal(reopened.groups, upgraded.groups, "container expansion does not repeat on reopen")
+    } catch {
+        t.check(false, "slot sizing upgrade decodes every node: \(error)")
+    }
+}
+runSlotPosterSizingTests(t)
+
 // V2.17.3: catalog ratio parsing and text-only image prompt outputs.
 do {
     for (ratio, expected) in [("1:1", 1.0), ("16:9 4K", 16.0/9), ("9:16", 9.0/16), ("3：4", 0.75), ("3/2", 1.5)] {
@@ -9408,10 +9678,13 @@ runWorkflowSkillTests(t)
 runWorkflowProjectTests(t)
 runBatchGenerationTests(t)
 runCanvasGroupTests(t)
+runSpaceTrashTests(t)
 runLocalToolchainTests(t)
 runGenerationAdapterTests(t)
 runCrateModelAlignmentTests(t)
 runByteArtistCanvasTests(t)
+runByteArtistNativeTests(t)
+runByteArtistModelTests(t)
 runAgentAttachmentTests(t)
 runAgentDirectoryTests(t)
 runTapNowReplicaTests(t)
@@ -9435,4 +9708,5 @@ runAgentCredentialWaitTests(t)
 runMascotMotionTests(t)
 runBlankTextSlotTests(t)
 runSlotUndoMediaTests(t)
+runFourNodeContractTests(t)
 t.report()

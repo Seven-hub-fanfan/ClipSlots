@@ -7,10 +7,14 @@ extension CanvasWorkspaceView {
         NotificationCenter.default.post(name: .canvasPileGalleryCloseRequested, object: id)
     }
 
+    func pileIsDragging(_ pile: CanvasPile) -> Bool {
+        draggingIds.contains(pile.id) || pileDragID == pile.id
+            || (groupDragID == pile.groupID && groupDragID != nil)
+    }
+
     func pileScreenFrame(_ pile: CanvasPile) -> CGRect {
         let frame = CanvasPileGeometry.frame(pile, nodes: canvas.nodes)
-        let delta = draggingIds.contains(pile.id) || pileDragID == pile.id
-            || (groupDragID == pile.groupID && groupDragID != nil) ? dragDelta : .zero
+        let delta = pileIsDragging(pile) ? dragDelta : .zero
         return CGRect(x: (frame.minX + delta.width) * zoom + effectivePan.width,
                       y: (frame.minY + delta.height) * zoom + effectivePan.height,
                       width: frame.width * zoom, height: frame.height * zoom)
@@ -51,41 +55,41 @@ extension CanvasWorkspaceView {
     }
 
     func unstackPile(_ pile: CanvasPile) {
-        let frame = pileScreenFrame(pile)
-        let visible = Array(CanvasPileGeometry.members(pile, nodes: canvas.nodes).suffix(5))
-        pileLandingFrames = CanvasPileGalleryMotion.pilePoses(visible, screenFrame: frame, zoom: zoom,
-            expansion: hoveredPileID == pile.id ? 2 : 1).mapValues(\.frame)
-        pileGalleryID = nil
-        canvas.unpile(pile.id)
+        guard let current = canvas.piles.first(where: { $0.id == pile.id }) else { return }
+        let reducedMotion = CanvasPileMotionAccessibility.shouldReduceMotion(systemReduceMotion)
+        let frame = CanvasPileGeometry.frame(current, nodes: canvas.nodes)
+        let visible = Array(CanvasPileGeometry.members(current, nodes: canvas.nodes).suffix(5))
+        let poses = CanvasPileGalleryMotion.pilePoses(visible, screenFrame: frame, zoom: 1,
+            expansion: hoveredPileID == current.id ? 2 : 1)
+        withTransaction(Transaction(animation: nil)) {
+            pileLanding = reducedMotion ? nil : CanvasPileLandingSession(starts: poses.mapValues(\.frame))
+            pileLandingFraction = reducedMotion ? 0 : 1
+            pileGalleryID = nil
+            canvas.unpile(current.id)
+        }
+    }
+
+    @MainActor func runPileLanding(id: UUID?) async {
+        guard let id else { return }
+        await CanvasDisplayClock.shared.nextFrame()
+        guard !Task.isCancelled, pileLanding?.id == id else { return }
+        pileLandingFraction = 0
+        do { try await Task.sleep(for: .seconds(CanvasPileGeometry.unstackDuration)) }
+        catch { return }
+        if pileLanding?.id == id { pileLanding = nil }
     }
 
     @ViewBuilder var pileLayer: some View {
         ForEach(canvas.piles) { pile in
             let frame = pileScreenFrame(pile)
             let visible = Array(CanvasPileGeometry.members(pile, nodes: canvas.nodes).suffix(5))
-            let expanded = hoveredPileID == pile.id && pileDragID == nil
-            let poses = CanvasPileGalleryMotion.pilePoses(visible, screenFrame: frame, zoom: zoom,
-                                                         expansion: expanded ? 2 : 1)
-            ZStack(alignment: .topLeading) {
-                ForEach(Array(visible.enumerated()), id: \.element.id) { index, member in
-                    let pose = poses[member.id] ?? CanvasPileMemberPose(frame: frame)
-                    CanvasPilePreviewMember(
-                        destination: pose.frame.center,
-                        origin: pileEntryFrames[member.id]?.center,
-                        rotation: pose.rotation, scale: pose.frame.width / max(member.width * layoutZoom, 1),
-                        shade: pose.shade, delay: Double(index) * 0.018) {
-                            nodeCard(member, isEditing: false)
-                    }
-                    .zIndex(Double(index))
-                }
-                Text("\(pile.memberIDs.count)")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(CanvasSkin.chromeInk)
-                    .padding(.horizontal, 7).padding(.vertical, 3)
-                    .background(Capsule().fill(CanvasSkin.chromeFill))
-                    .position(x: frame.maxX - 12, y: frame.maxY - 12)
-                    .zIndex(6)
-                    .accessibilityLabel("\(pile.memberIDs.count) 个堆叠成员")
+            let expanded = hoveredPileID == pile.id && !pileIsDragging(pile)
+            CanvasPilePreview(members: visible, memberCount: pile.memberIDs.count,
+                worldSize: CanvasPileGeometry.frame(pile, nodes: canvas.nodes).size,
+                screenFrame: frame, zoom: zoom, expanded: expanded, entryFrames: pileEntryFrames,
+                layoutScale: layoutZoom, cornerRadius: CanvasSkin.cardRadius * layoutZoom,
+                ink: CanvasSkin.chromeInk, fill: CanvasSkin.chromeFill) { member in
+                nodeCard(member, isEditing: false)
             }
             .allowsHitTesting(false)
             .opacity(pileGalleryID == pile.id ? 0 : 1)
@@ -96,21 +100,21 @@ extension CanvasWorkspaceView {
 
     @ViewBuilder var pileToolbarOverlay: some View {
         if let pile = canvas.selectedPile ?? canvas.piles.first(where: { $0.id == hoveredPileID }),
-           pileDragID == nil, pileGalleryID == nil, addMenu == nil {
+           !pileIsDragging(pile), pileGalleryID == nil, addMenu == nil {
             let frame = pileScreenFrame(pile)
             HStack(spacing: 8) {
-                Button { pileGalleryID = pile.id } label: { Label("浏览成员", systemImage: "square.grid.2x2") }
+                Button { pileGalleryID = pile.id } label: { Label(localized: "浏览成员", systemImage: "square.grid.2x2") }
                     .accessibilityIdentifier("pile-gallery")
-                Button { unstackPile(pile) } label: { Label("展开堆叠", systemImage: "square.stack.3d.up.slash") }
+                Button { unstackPile(pile) } label: { Label(localized: "展开堆叠", systemImage: "square.stack.3d.up.slash") }
                     .accessibilityIdentifier("pile-unstack")
                 Button {
                     canvas.select(id: pile.id, additive: false)
                     copySelectionContents()
-                } label: { Image(systemName: "doc.on.doc") }.help("复制成员内容")
+                } label: { Image(systemName: "doc.on.doc") }.localizedHelp("复制成员内容")
                 Button {
                     canvas.select(id: pile.id, additive: false)
                     copyCanvasStructure(duplicate: true)
-                } label: { Image(systemName: "plus.square.on.square") }.help("复制整个堆叠")
+                } label: { Image(systemName: "plus.square.on.square") }.localizedHelp("复制整个堆叠")
                     .accessibilityIdentifier("pile-duplicate")
             }
             .font(.system(size: 11, weight: .medium)).buttonStyle(.plain)
@@ -129,7 +133,7 @@ extension CanvasWorkspaceView {
             CanvasPileGallery(pile: pile, nodes: CanvasPileGeometry.members(pile, nodes: canvas.nodes),
                 text: { liveText(for: $0) }, media: { previewableMedia(of: $0) },
                 sourceFrame: pileScreenFrame(pile), canvasZoom: zoom,
-                sourceExpansion: hoveredPileID == pile.id && pileDragID == nil ? 2 : 1,
+                sourceExpansion: hoveredPileID == pile.id && !pileIsDragging(pile) ? 2 : 1,
                 close: { expansion in
                     hoveredPileID = expansion > 1 ? id : nil
                     pileGalleryID = nil
@@ -158,58 +162,27 @@ private extension CGRect {
     var center: CGPoint { CGPoint(x: midX, y: midY) }
 }
 
-private struct CanvasPilePreviewMember<Content: View>: View {
-    let destination: CGPoint
-    let origin: CGPoint?
-    let rotation: Double
-    let scale: CGFloat
-    let shade: Double
-    let delay: Double
-    @ViewBuilder let content: () -> Content
-    @State private var arrived = false
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    private var reduceMotion: Bool { CanvasPileMotionAccessibility.shouldReduceMotion(systemReduceMotion) }
-    var body: some View {
-        content()
-            .overlay(Color.black.opacity(shade))
-            .clipShape(RoundedRectangle(cornerRadius: CanvasSkin.cardRadius * CanvasZoomLayout.layoutBaseScale))
-            .scaleEffect(scale)
-            .rotationEffect(.degrees(arrived || origin == nil ? rotation : 0))
-            .position(arrived || origin == nil ? destination : origin ?? destination)
-            .animation(reduceMotion ? nil : .timingCurve(0.65, 0, 0.35, 1,
-                duration: CanvasPileGeometry.reflowDuration), value: destination)
-            .animation(reduceMotion ? nil : .timingCurve(0.65, 0, 0.35, 1,
-                duration: CanvasPileGeometry.reflowDuration), value: rotation)
-            .onAppear {
-                withAnimation(reduceMotion ? nil : .timingCurve(0.65, 0, 0.35, 1,
-                    duration: CanvasPileGeometry.entryDuration).delay(delay)) { arrived = true }
-            }
-    }
-}
-
 struct CanvasPileLanding: ViewModifier {
     let start: CGRect?
     let target: CGRect
-    let zoom: CGFloat
-    @State private var progress: CGFloat = 1
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    private var reduceMotion: Bool { CanvasPileMotionAccessibility.shouldReduceMotion(systemReduceMotion) }
+    let layoutScale: CGFloat
+    let fraction: CGFloat
+
     func body(content: Content) -> some View {
+        let remaining = start == nil ? 0 : fraction
         let scale = start.map { $0.width / max(target.width, 1) } ?? 1
         return content
-            .scaleEffect(1 + (scale - 1) * (1 - progress), anchor: .topLeading)
-            .offset(x: ((start?.minX ?? target.minX) - target.minX) * (1 - progress),
-                    y: ((start?.minY ?? target.minY) - target.minY) * (1 - progress))
-            .onAppear { animate() }
-            .onChange(of: start) { _ in animate() }
+            .scaleEffect(1 + (scale - 1) * remaining, anchor: .topLeading)
+            .offset(x: ((start?.minX ?? target.minX) - target.minX) * layoutScale * remaining,
+                    y: ((start?.minY ?? target.minY) - target.minY) * layoutScale * remaining)
+            .animation(remaining == 0 && start != nil
+                ? .timingCurve(0.65, 0, 0.35, 1, duration: CanvasPileGeometry.unstackDuration)
+                : nil, value: remaining)
     }
-    private func animate() {
-        guard start != nil, !reduceMotion else { progress = 1; return }
-        progress = 0
-        DispatchQueue.main.async {
-            withAnimation(.timingCurve(0.65, 0, 0.35, 1, duration: CanvasPileGeometry.unstackDuration)) {
-                progress = 1
-            }
-        }
-    }
+}
+
+/// A single expansion, owned by the workspace rather than by removable cards.
+struct CanvasPileLandingSession {
+    let id = UUID()
+    let starts: [String: CGRect]
 }

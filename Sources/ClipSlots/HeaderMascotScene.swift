@@ -197,7 +197,7 @@ final class HeaderMascotScene {
                 mat.diffuse.contents=hoodFabric ? hoodCloth : cloth
                 mat.roughness.contents=(hoodFabric ? hoodRoughness : clothRoughness) ?? NSColor(calibratedWhite:0.85,alpha:1)
                 mat.normal.contents=hoodFabric ? hoodNormal : clothNormal
-                mat.normal.intensity=0.11
+                mat.normal.intensity=hoodFabric ? 0.15 : 0.12
                 mat.metalness.contents=0
                 mat.diffuse.wrapS = .repeat;mat.diffuse.wrapT = .repeat
                 mat.normal.wrapS = .repeat;mat.normal.wrapT = .repeat
@@ -218,6 +218,21 @@ final class HeaderMascotScene {
                 mat.isDoubleSided=false
                 mat.readsFromDepthBuffer=true;mat.writesToDepthBuffer=true
                 mat.roughness.contents=0.35
+                if m.name.hasPrefix("iris-") {
+                    mat.diffuse.contents=NSColor(srgbRed:0.035,green:0.72,blue:0.91,alpha:1)
+                    mat.emission.contents=NSColor(srgbRed:0.01,green:0.48,blue:0.78,alpha:1)
+                    mat.emission.intensity=0.22
+                } else if m.name.hasPrefix("pupil-") {
+                    mat.lightingModel = .constant
+                    mat.diffuse.contents=NSColor(srgbRed:0.83,green:0.98,blue:1,alpha:1)
+                }
+            }
+            if m.name=="face" {
+                mat.diffuse.contents=NSColor(srgbRed:0.91,green:0.92,blue:0.94,alpha:1)
+                mat.roughness.contents=0.58
+            } else if m.name=="macbook-teal-lid" {
+                mat.diffuse.contents=NSColor(srgbRed:0.09,green:0.24,blue:0.245,alpha:1)
+                mat.roughness.contents=0.38
             }
             let surfaceUV:[SIMD2<Float>]
             if uv.isEmpty {
@@ -323,10 +338,10 @@ final class HeaderMascotScene {
             if type != .ambient { node.look(at:SCNVector3(0,0,0)) }
             scene.rootNode.addChildNode(node)
         }
-        light(.ambient,SCNVector3Zero,220,NSColor(calibratedWhite:0.9,alpha:1))
-        light(.directional,SCNVector3(-4,6,7),600,.white)
-        light(.directional,SCNVector3(6,3,4),180,.white)
-        light(.directional,SCNVector3(1,4,-6),350,.white)
+        light(.ambient,SCNVector3Zero,195,NSColor(calibratedWhite:0.93,alpha:1))
+        light(.directional,SCNVector3(-4,6,7),635,NSColor(srgbRed:1,green:0.98,blue:0.95,alpha:1))
+        light(.directional,SCNVector3(6,3,4),230,NSColor(srgbRed:0.87,green:0.95,blue:1,alpha:1))
+        light(.directional,SCNVector3(1,4,-6),470,NSColor(srgbRed:0.84,green:0.94,blue:1,alpha:1))
         let shadow=SCNNode(geometry:SCNPlane(width:1.5,height:0.8))
         shadow.eulerAngles.x = -.pi/2;shadow.position=SCNVector3(0,-1.39,0.15)
         let shadowMat=SCNMaterial();shadowMat.lightingModel = .constant

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import ClipSlotsKit
 
 /// Plain multiline input with no persistent scrollbar gutter, including macOS 13.
 struct AgentDraftEditor: NSViewRepresentable {
@@ -10,6 +11,10 @@ struct AgentDraftEditor: NSViewRepresentable {
     var replacementID: UUID? = nil
     var isEditable = true
     var placeholder = "随心输入"
+    @AppStorage(AppInterfaceLanguage.preferenceKey) private var languageRaw = AppInterfaceLanguage.chinese.rawValue
+    private var localizedPlaceholder: String {
+        AppInterfaceStrings.text(placeholder, language: AppInterfaceLanguage.resolve(languageRaw))
+    }
     var completion: AgentComposerCompletion? = nil
     var completionItems: [AgentComposerItem] = []
     var onCompletion: (AgentComposerItem.Action) -> Void = { _ in }
@@ -45,7 +50,7 @@ struct AgentDraftEditor: NSViewRepresentable {
         editor.delegate = context.coordinator
         editor.string = text
         editor.font = .systemFont(ofSize: 13)
-        editor.placeholder = placeholder
+        editor.placeholder = localizedPlaceholder
         editor.synchronizeAppearance()
         editor.drawsBackground = false
         editor.isRichText = false
@@ -61,7 +66,7 @@ struct AgentDraftEditor: NSViewRepresentable {
         editor.autoresizingMask = [.width]
         editor.textContainer?.widthTracksTextView = true
         editor.textContainer?.lineFragmentPadding = 5
-        editor.setAccessibilityLabel("Agent 输入")
+        editor.setAccessibilityLabel(AppInterfaceStrings.text("Agent 输入", language: AppInterfaceLanguage.resolve(languageRaw)))
         editor.onSend = onSend
         editor.onCommitDraft = { value in if text != value { text = value } }
         _ = configureCompletion(editor)
@@ -76,7 +81,8 @@ struct AgentDraftEditor: NSViewRepresentable {
             editor.isEditable = isEditable
         }
         let changedCompletion = configureCompletion(editor)
-        if editor.placeholder != placeholder { editor.placeholder = placeholder }
+        if editor.placeholder != localizedPlaceholder { editor.placeholder = localizedPlaceholder }
+        editor.setAccessibilityLabel(AppInterfaceStrings.text("Agent 输入", language: AppInterfaceLanguage.resolve(languageRaw)))
         editor.synchronizeAppearance()
         let changedConversation = context.coordinator.conversationID != conversationID
             || context.coordinator.sourceID != sourceID

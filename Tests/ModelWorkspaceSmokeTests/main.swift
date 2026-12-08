@@ -47,6 +47,8 @@ actor BudgetFixture {
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: root) }
+            for (name, value) in try await runModelManagementTests(root: root) { check(value, name) }
+            for (name, value) in try await runModelListTests() { check(value, name) }
             var profile = ModelProfile(); profile.name = "fixture"; profile.model = "fixture-llm"
             profile.endpoint = "http://127.0.0.1:1/chat/completions"; profile.requiresKey = false
             var bank = ModelQuestionBank(); bank.name = "fixture-bank"
@@ -80,12 +82,28 @@ actor BudgetFixture {
                 "canvas API selection and recovery association survive coding")
             let repository = ModelWorkspaceRepository(root: root.appendingPathComponent("store"))
             var doc = ModelWorkspaceDocument(); doc.profiles = [profile]; doc.banks = [bank]; doc.runs = [run]
-            let first = try await repository.save(doc, expectedRevision: nil)
+            var first = try await repository.save(doc, expectedRevision: nil)
             let loaded = try await repository.load()
             check(loaded == first, "model bank config and result snapshots round trip")
+            let file = root.appendingPathComponent("store/workspace.json")
+            var historical = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+            let retained: [String: Any] = [
+                "news": [["id": "historical-notice", "publishedAt": 1234.5]],
+                "newsSources": [["id": "source", "enabled": true]],
+                "futureExtension": ["counter": Int64.max, "nested": [NSNull(), "retained"]]
+            ]
+            for (key, value) in retained { historical[key] = value }
+            historical["services"] = []
+            try JSONSerialization.data(withJSONObject: historical).write(to: file)
+            first = try await repository.save(doc, expectedRevision: first.revision)
+            let upgraded = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+            check(retained.allSatisfy { key, value in
+                guard let actual = upgraded[key] else { return false }
+                return NSDictionary(dictionary: ["value": value]).isEqual(to: ["value": actual])
+            }, "saving model configuration preserves historical notices and unknown metadata exactly")
+            check(upgraded["services"] == nil, "known optional fields can still be cleared while retaining unknown metadata")
             do { _ = try await repository.save(doc, expectedRevision: "stale"); check(false, "stale write rejected") }
             catch { check(true, "stale write rejected") }
-            let file = root.appendingPathComponent("store/workspace.json")
             let broken = Data("broken-original".utf8)
             try broken.write(to: file)
             do { _ = try await repository.save(doc, expectedRevision: first.revision); check(false, "corrupt data not overwritten") }
@@ -123,22 +141,6 @@ actor BudgetFixture {
             let badOutput = FixtureHTTP([(#"{"status":"completed","unmapped":"https://example.com/guess.mp4"}"#, 200)])
             do { _ = try await ModelEvaluationService(transport: badOutput).query(profile: video, key: nil, taskID: "id"); check(false, "unmapped URLs never guessed") }
             catch { check(true, "unmapped URLs never guessed") }
-            let rss = Data("""
-            <rss version="2.0"><channel><item><title>AI &amp; model</title><link>https://example.com/a</link>
-            <description><![CDATA[<p>Source summary</p>]]></description><pubDate>Tue, 27 Oct 2026 08:00:00 +0000</pubDate></item>
-            <item><title>Undated</title><link>https://example.com/b</link></item></channel></rss>
-            """.utf8)
-            let source = ModelNewsSource(name: "Fixture RSS", url: "https://example.com/feed")
-            let news = try ModelNewsService.parse(rss, source: source)
-            check(news.count == 2 && news[0].title == "AI & model", "RSS parsed with entities")
-            check(news[0].summary == "Source summary" && news[0].publishedAt != nil, "source summary and original publish date separated")
-            check(news[1].publishedAt == nil, "undated news never assigned today")
-            let atom = Data(#"<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Atom</title><link rel="alternate" href="/article"/><published>2026-10-27T08:00:00.000Z</published><summary>Real summary</summary></entry></feed>"#.utf8)
-            let atomNews = try ModelNewsService.parse(atom, source: source)
-            check(atomNews.first?.url == "https://example.com/article" && atomNews.first?.publishedAt != nil, "Atom alternate relative link and fractional timestamp")
-            let newsService = ModelNewsService(transport: FixtureHTTP([(String(data: rss, encoding: .utf8) ?? "", 200)]))
-            let refresh = await newsService.refresh(sources: [source, .init(name: "Offline", url: "https://example.com/offline")])
-            check(refresh.items.count == 2 && refresh.errors.count == 1 && refresh.successfulSources.count == 1, "partial source failure preserves successful news")
             let input = root.appendingPathComponent("fixture.txt"); try Data("version1".utf8).write(to: input)
             let ref = ModelReference(path: input.path)
             check(ref.isCurrent, "reference captured with file version")

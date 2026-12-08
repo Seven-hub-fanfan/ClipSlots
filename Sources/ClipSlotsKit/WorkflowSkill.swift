@@ -1,7 +1,7 @@
 import Foundation
 
 /// Declarative, path-free workflow. Instructions never grant executable tools.
-public struct WorkflowSkill: Codable, Equatable {
+public struct WorkflowSkill: Codable, Equatable, Identifiable {
     public enum Scope: String, Codable, CaseIterable { case personal, project }
     public enum Value: Codable, Equatable {
         case text(String), integer(Int), boolean(Bool), resources([String])

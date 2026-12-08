@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' clipslots-home://media; font-src 'self'; connect-src 'none'; media-src http://127.0.0.1:*; object-src 'none'; frame-src 'none'; base-uri 'none'">
+  <title>Canvas | ClipFlow</title>
+  <link rel="stylesheet" href="shell.css">
+  <link rel="stylesheet" href="reference-base.css">
+  <link rel="stylesheet" href="reference-intent.css">
+</head>
+<body>
+  <main class="canvas-home dark" id="home" aria-label="选择画布项目">
+    <canvas class="ch-bg" id="horizon" aria-hidden="true"></canvas>
+    <div class="ch-grain" aria-hidden="true"></div>
+    <section class="ch-now" id="sentence" aria-label="项目操作">
+      <div class="ch-now-in ch-intent" id="intent">
+        <div class="ch-why" id="edited"></div>
+        <div class="ch-say" id="say"></div>
+        <div class="home-project-options" id="project-options" hidden></div>
+        <div class="home-tools"><button class="ch-blankgo" id="blank">从空白画布开始 <span>→</span></button><button class="ch-go" id="continue">接着做 <span>→</span></button></div>
+      </div>
+    </section>
+    <div class="home-status" id="status" role="status" aria-live="polite"></div>
+  </main>
+  <script src="adapter.js"></script>
+  <script src="reference-core.js"></script>
+  <script type="module" src="home.js"></script>
+</body>
+</html>

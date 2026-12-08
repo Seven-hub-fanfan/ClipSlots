@@ -128,9 +128,6 @@ struct CanvasTapNodeCard: View {
                     RoundedRectangle(cornerRadius: s(16)).fill(Color.black.opacity(0.7))
                         .allowsHitTesting(false)
                 }
-                if case .valid(let reverse) = connectionAppearance {
-                    CanvasCandidateBorder(scale: renderScale, reverse: reverse, hovered: hoverActive)
-                }
             }
             .overlay(alignment: .topTrailing) { hoverChips }
             // 信息角标的位置**随内容而变**，原因见 `infoBadge` 注释末尾那段。
@@ -192,14 +189,11 @@ struct CanvasTapNodeCard: View {
         if node.kind == .text && isBusy {
             CanvasTextGenerationSkeleton(scale: renderScale)
         } else if node.kind == .text, let document = textDocument {
-            CanvasLiveDocumentView(document: document) { value, binding in
+            CanvasLiveDocumentView(document: document) { value, _ in
                 if isEditing {
-                    CanvasPromptEditor(text: binding,
+                    CanvasDocumentEditor(document: document,
                         font: CanvasFontCatalog.nsFont(family: node.fontName, size: max(0.01, fs(node.resolvedBodyFontSize))),
-                        onCommit: { onCommitEdit(document.text) },
-                        onCancel: { document.saveSoon(); onCancelEdit() },
-                        onBlur: { onCommitEdit(document.text) },
-                        placeholder: "输入文字…", returnInsertsNewline: true, allowsLiveReplacement: true)
+                        placeholder: "输入文字…", onEnd: onCancelEdit)
                         .padding(s(8))
                 } else if value.isEmpty {
                     emptyGlyph

@@ -23,6 +23,9 @@ struct ShortcutCaptureField: NSViewRepresentable {
         return field
     }
     func updateNSView(_ field: ShortcutCaptureTextField, context: Context) { configure(field) }
+    static func dismantleNSView(_ field: ShortcutCaptureTextField, coordinator: ()) {
+        field.stopRecording()
+    }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: ShortcutCaptureTextField, context: Context) -> CGSize? {
         CGSize(width: proposal.width ?? 208, height: 34)
     }
@@ -45,21 +48,46 @@ final class ShortcutCaptureTextField: NSTextField {
     var recordingPrompt = ""
     var committedShortcut = ""
     private(set) var isRecording = false
+    private var recordingToken: UUID?
+    private var resignObserver: NSObjectProtocol?
 
     override var acceptsFirstResponder: Bool { true }
     override var canBecomeKeyView: Bool { !isHidden && isEnabled }
     override var intrinsicContentSize: NSSize { NSSize(width: 208, height: 34) }
     override func becomeFirstResponder() -> Bool {
+        if recordingToken == nil { recordingToken = HotKeyManager.shared.beginRecording() }
+        if resignObserver == nil, let window {
+            resignObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResignKeyNotification, object: window, queue: .main
+            ) { [weak self] _ in self?.stopRecording() }
+        }
         isRecording = true
         stringValue = recordingPrompt
         updateBorder()
         return true
     }
     override func resignFirstResponder() -> Bool {
+        stopRecording()
+        return true
+    }
+    func stopRecording() {
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+        resignObserver = nil
         isRecording = false
         showCommittedValue()
         updateBorder()
-        return true
+        if let token = recordingToken {
+            recordingToken = nil
+            HotKeyManager.shared.endRecording(token)
+        }
+    }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { stopRecording() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+    deinit {
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+        if let recordingToken { HotKeyManager.shared.endRecording(recordingToken) }
     }
     func updateBorder() {
         layer?.cornerRadius = 8
@@ -81,6 +109,8 @@ final class ShortcutCaptureTextField: NSTextField {
         else { window?.makeFirstResponder(self) }
     }
     override func keyDown(with event: NSEvent) {
+        guard isRecording else { return }
+        guard !event.isARepeat else { return }
         if event.keyCode == 53 { window?.makeFirstResponder(nil); return }
         if event.keyCode == 48 {
             let next = event.modifierFlags.contains(.shift) ? previousValidKeyView : nextValidKeyView
@@ -134,7 +164,9 @@ final class ShortcutCaptureTextField: NSTextField {
         case 103: key = "f11"
         case 111: key = "f12"
         default:
-            let typed = (event.charactersIgnoringModifiers ?? "").lowercased()
+            let typed = (HotKeyManager.character(forVirtualKeyCode: event.keyCode)
+                ?? event.characters(byApplyingModifiers: [])
+                ?? event.charactersIgnoringModifiers ?? "").lowercased()
             guard typed.count == 1, typed.range(of: "^[a-z0-9]$", options: .regularExpression) != nil else { return "" }
             key = allowsSlotPlaceholder ? "{n}" : typed
         }

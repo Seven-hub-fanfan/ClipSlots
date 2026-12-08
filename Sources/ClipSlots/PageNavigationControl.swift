@@ -5,6 +5,8 @@ import ClipSlotsKit
 /// invalidate the editor grid. Content and selection still come from the store.
 struct PageNavigationControl: View {
     @ObservedObject var store: SlotStoreObservable
+    @ObservedObject private var gate: SlotNavigationGate
+    let scope: String
     var onCreate: () -> Void
     var onRename: (String, String) -> Void
     var onDelete: (String, String) -> Void
@@ -15,16 +17,34 @@ struct PageNavigationControl: View {
     @State private var selectedPageIds: Set<String> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    init(store: SlotStoreObservable, scope: String = WorkspaceTeamDirectory.personalID, onCreate: @escaping () -> Void,
+         onRename: @escaping (String, String) -> Void,
+         onDelete: @escaping (String, String) -> Void) {
+        self.store = store
+        self.gate = store.transientUI.navigationGate
+        self.scope = scope
+        self.onCreate = onCreate
+        self.onRename = onRename
+        self.onDelete = onDelete
+    }
+
+    private var visiblePageID: String { gate.requestedPageID ?? store.currentPageId }
+    private var pages: [SlotPage] {
+        let assignments = WorkspaceTeamDirectory.shared.assignments(in: .space)
+        return store.pages.filter { (assignments[$0.id] ?? WorkspaceTeamDirectory.personalID) == scope }
+    }
+
     var body: some View {
         Button { isPresented.toggle() } label: {
             HStack(spacing: 7) {
                 Image(systemName: "square.grid.2x2.fill")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(Neu.subtleInk)
-                Text(store.currentPage?.name ?? "默认页面")
+                Text(pages.first(where: { $0.id == visiblePageID })?.name ?? "默认页面")
                     .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
-                Text("\(store.currentPageSlotGroups.count)")
+                    .frame(maxWidth: 136)
+                Text("\(store.specialSlots.filter { $0.pageId == visiblePageID }.count)")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundColor(Neu.subtleInk)
                     .padding(.horizontal, 6)
@@ -43,6 +63,7 @@ struct PageNavigationControl: View {
         .fixedSize()
         .accessibilityIdentifier("page-navigation-trigger")
         .popover(isPresented: $isPresented, arrowEdge: .bottom) { popover }
+        .onChange(of: scope) { _ in isPresented = false; selectedPageIds.removeAll(); expandedPageId = nil }
     }
 
     private var popover: some View {
@@ -52,7 +73,7 @@ struct PageNavigationControl: View {
         // Disclosure changes the rows inside a stable scroll viewport. Resizing
         // the native popover on every animation tick also relays out its host.
         let largestGroupCount = groupsByPage.values.map(\.count).max() ?? 0
-        let listHeight = min(300, max(72, CGFloat(store.pages.count * 39 + largestGroupCount * 33)))
+        let listHeight = min(300, max(72, CGFloat(pages.count * 39 + largestGroupCount * 33)))
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 9) {
                 ZStack {
@@ -66,8 +87,7 @@ struct PageNavigationControl: View {
                 Text("页面导航").font(.system(size: 13, weight: .semibold))
                 Spacer()
                 Button {
-                    isPresented = false
-                    onCreate()
+                    dismissThen(onCreate)
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 10, weight: .bold))
@@ -76,6 +96,7 @@ struct PageNavigationControl: View {
                 }
                 .buttonStyle(.plain)
                 .help("新建页面")
+                .accessibilityIdentifier("page-navigation-create")
             }
             .padding(.horizontal, 10)
             .padding(.top, 10)
@@ -83,8 +104,8 @@ struct PageNavigationControl: View {
 
             ScrollView {
                 LazyVStack(spacing: 3) {
-                    ForEach(store.pages) { page in
-                        let isCurrent = page.id == store.currentPageId
+                    ForEach(pages) { page in
+                        let isCurrent = page.id == visiblePageID
                         let isExpanded = expandedPageId == page.id || (expandedPageId == nil && isCurrent)
                         let isSelected = selectedPageIds.contains(page.id)
                         let groups = groupsByPage[page.id] ?? []
@@ -93,10 +114,10 @@ struct PageNavigationControl: View {
                                 if isSelected { selectedPageIds.remove(page.id) }
                                 else { selectedPageIds.insert(page.id) }
                             } else {
-                                if !isExpanded { store.switchToPage(id: page.id, fromNavigation: true) }
                                 withAnimation(reduceMotion ? nil : Anim.navigationReveal) {
                                     expandedPageId = isExpanded ? "" : page.id
                                 }
+                                if !isExpanded { store.switchToPage(id: page.id, fromNavigation: true) }
                             }
                         } label: {
                             HStack(spacing: 9) {
@@ -116,7 +137,7 @@ struct PageNavigationControl: View {
                                 if isMultiSelecting {
                                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                                         .font(.system(size: 12, weight: .semibold))
-                                        .foregroundColor(isSelected ? .accentColor : .secondary)
+                                        .foregroundColor(isSelected ? AppTheme.minimalControlInk : .secondary)
                                 } else {
                                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                                         .font(.system(size: 8, weight: .bold))
@@ -136,14 +157,14 @@ struct PageNavigationControl: View {
                         if isExpanded && !isMultiSelecting {
                             LazyVStack(spacing: 2) {
                                 ForEach(groups) { group in
-                                    let isCurrentGroup = group.id == store.currentSpecialSlotId
+                                    let isCurrentGroup = group.id == (gate.requestedGroupID ?? store.currentSpecialSlotId)
                                     Button {
-                                        store.switchSpecialSlot(id: group.id, fromNavigation: true)
                                         isPresented = false
+                                        store.switchSpecialSlot(id: group.id, fromNavigation: true)
                                     } label: {
                                         HStack(spacing: 8) {
                                             Rectangle()
-                                                .fill(isCurrentGroup ? Color.accentColor : Color.primary.opacity(0.10))
+                                                .fill(isCurrentGroup ? AppTheme.minimalControlInk : Color.primary.opacity(0.10))
                                                 .frame(width: 1, height: 24)
                                             Text(group.name)
                                                 .font(.system(size: 11, weight: .medium))
@@ -180,13 +201,12 @@ struct PageNavigationControl: View {
                         for id in selectedPageIds { store.deletePage(id: id) }
                         finishSelection()
                     } label: { Label("删除 \(selectedPageIds.count)", systemImage: "trash") }
-                    .disabled(selectedPageIds.isEmpty)
+                    .disabled(selectedPageIds.isEmpty || selectedPageIds.count >= pages.count)
                     Button("取消", action: finishSelection)
                 } else {
-                    if store.pages.count > 1, let page = store.currentPage {
+                    if pages.count > 1, let page = store.currentPage, pages.contains(where: { $0.id == page.id }) {
                         Button {
-                            isPresented = false
-                            onRename(page.id, page.name)
+                            dismissThen { onRename(page.id, page.name) }
                         } label: { Label("重命名", systemImage: "pencil") }
                         Button(role: .destructive) {
                             isPresented = false
@@ -210,6 +230,15 @@ struct PageNavigationControl: View {
             .padding(.bottom, 9)
         }
         .frame(width: 252)
+        .tint(AppTheme.minimalControlInk)
+        .accentColor(AppTheme.minimalControlInk)
+    }
+
+    private func dismissThen(_ action: @escaping () -> Void) {
+        isPresented = false
+        // Let the native popover finish closing before presenting the parent's
+        // sheet; doing both in one SwiftUI update drops the sheet presentation.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: action)
     }
 
     private func finishSelection() {

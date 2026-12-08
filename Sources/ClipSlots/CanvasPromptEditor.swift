@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ClipSlotsKit
 
 /// 画布节点卡片里的 inline 提示词编辑器（v2.11.7 hotfix20）。
 ///
@@ -22,6 +23,7 @@ import AppKit
 /// 异步抢 first responder：卡片位于被 `scaleEffect` 包裹的画布子树里，SwiftUI 的 `@FocusState`
 /// 在这种子树里实测抢不稳（会被下一次视图重建丢掉），而 NSTextView 自己抢是确定性的。
 struct CanvasPromptEditor: NSViewRepresentable {
+    @AppStorage(AppInterfaceLanguage.preferenceKey) private var languageRaw = AppInterfaceLanguage.chinese.rawValue
     static func owns(_ responder: NSResponder?) -> Bool { responder is FocusGrabbingTextView }
     @Binding var text: String
     let font: NSFont
@@ -49,7 +51,7 @@ struct CanvasPromptEditor: NSViewRepresentable {
 
         let textView = FocusGrabbingTextView()
         textView.autoFocus = autoFocus
-        textView.placeholder = placeholder
+        textView.placeholder = placeholder.map { AppInterfaceStrings.text($0, language: AppInterfaceLanguage.resolve(languageRaw)) }
         textView.onFocus = onFocus
         textView.delegate = context.coordinator
         textView.string = text
@@ -108,7 +110,8 @@ struct CanvasPromptEditor: NSViewRepresentable {
         context.coordinator.parent = self
         if let view = textView as? FocusGrabbingTextView {
             view.onFocus = onFocus
-            view.placeholder = placeholder
+            let localized = placeholder.map { AppInterfaceStrings.text($0, language: AppInterfaceLanguage.resolve(languageRaw)) }
+            if view.placeholder != localized { view.placeholder = localized; view.needsDisplay = true }
             let shouldFocus = autoFocus && !view.autoFocus
             view.autoFocus = autoFocus
             if shouldFocus { DispatchQueue.main.async { [weak view] in

@@ -108,17 +108,27 @@ extension CanvasWorkspaceView {
     /// 只采用当前存在的浮层。面板区域同步计算，避免上一帧 preference 造成穿透/幽灵遮挡。
     var activeControlRegions: [String: CGRect] {
         let visibleIDs = Set(visibleNodes.map(\.id))
-        return controlRegions.filter { key, _ in
-            for prefix in ["source-upload-", "node-chips-", "image-load-retry-", "slot-input-", "slot-fan-"] {
+        let regions = controlRegions
+        var active = regions.filter { key, frame in
+            if key.hasPrefix("slot-gallery-hit-") {
+                guard let slash = key.lastIndex(of: "/") else { return false }
+                let id = String(key.dropFirst("slot-gallery-hit-".count).prefix(upTo: slash))
+                return visibleIDs.contains(id) && editingNodeId != id
+                    && regions["slot-gallery-\(id)"]?.intersects(frame) == true
+            }
+            for prefix in ["source-upload-", "node-chips-", "image-load-retry-", "slot-input-", "slot-add-media-",
+                           "slot-fan-"] {
                 if key.hasPrefix(prefix) {
                     let id = String(key.dropFirst(prefix.count))
                     if prefix == "slot-fan-", usesIdleTextSurfaceForRouting(id) { return false }
                     return visibleIDs.contains(id)
                 }
             }
+            if key.hasPrefix("slot-gallery-") { return false }
             if key.hasPrefix("pile-toolbar-") {
-                return pileDragID == nil && pileGalleryID == nil && addMenu == nil
+                return pileGalleryID == nil && addMenu == nil
                     && canvas.piles.contains { "pile-toolbar-\($0.id)" == key &&
+                        !pileIsDragging($0) &&
                         (canvas.selectedNodeIds.contains($0.id) || hoveredPileID == $0.id) }
             }
             if key.hasPrefix("group-title-editor-") { return key == "group-title-editor-\(editingGroupID ?? "")" }
@@ -127,12 +137,17 @@ extension CanvasWorkspaceView {
             }
             // 正文预览也能起拖；松手未移动时才进入编辑。
             if key.hasPrefix("slot-prompt-") { return false }
+            if key.hasPrefix("slot-poster-caption-") { return false }
             // Media bounds are passive measurements for preview validation,
             // not controls. The native canvas still owns selection and dragging.
             if key.hasPrefix("canvas-image-pixels-") || key.hasPrefix("canvas-media-") { return false }
             if key.hasPrefix("slot-editor-") { return key == "slot-editor-\(editingNodeId ?? "")" }
             if key == "composer" { return false }
             if key.hasPrefix("composer-") { return composerFrame != nil }
+            if key.hasPrefix("tool-") {
+                return draggingNodeId == nil && addMenu == nil && linkDrag == nil &&
+                    visibleIDs.contains(where: { key.hasSuffix("-" + $0) })
+            }
             if key.hasPrefix("edge-") { return canvas.selectedEdgeId != nil && addMenu == nil && linkDrag == nil && draggingNodeId == nil }
             if key == "node-toolbar" { return canvas.soleSelectedNode != nil && addMenu == nil && draggingNodeId == nil && linkDrag == nil }
             if key == "selection-toolbar" { return selectedCanvasNodes.count > 1 && addMenu == nil && selectionLinkPoint == nil }
@@ -147,6 +162,12 @@ extension CanvasWorkspaceView {
             if key.hasPrefix("add-menu") { return addMenu != nil }
             return true
         }
+        for key in active.keys.filter({ $0.hasPrefix("slot-gallery-hit-") }) {
+            guard let slash = key.lastIndex(of: "/"), let rect = active[key] else { continue }
+            let id = String(key.dropFirst("slot-gallery-hit-".count).prefix(upTo: slash))
+            if let outer = regions["slot-gallery-\(id)"] { active[key] = rect.intersection(outer) }
+        }
+        return active
     }
 
     private func usesIdleTextSurfaceForRouting(_ id: String) -> Bool {
@@ -154,18 +175,32 @@ extension CanvasWorkspaceView {
         return usesIdleTextSurface(node, isEditing: editingNodeId == id)
     }
 
-    func canvasOverlayContains(_ point: CGPoint) -> Bool {
-        composerContains(point) || activeControlRegions.contains { $0.value.contains(point) }
+    func canvasOverlayContains(_ point: CGPoint, excludingControlIDs: Set<String> = []) -> Bool {
+        (canvas.isLibraryExpanded && libraryRect.contains(point))
+            || composerContains(point) || activeControlRegions.contains {
+                $0.key != "library-panel" && !excludingControlIDs.contains($0.key) && $0.value.contains(point)
+            }
     }
 
-    func isCanvasSurface(at point: CGPoint, allowingSlotPreview: Bool = false) -> Bool {
-        addMenu == nil && inputFilesNodeId == nil && point.x >= sidebarWidth
-            && point.x < viewSize.width && point.y >= 70 && point.y < viewSize.height - 62
+    func isCanvasSurface(at point: CGPoint, allowingSlotPreview: Bool = false,
+                         excludingControlIDs: Set<String> = []) -> Bool {
+        addMenu == nil && inputFilesNodeId == nil && containsCanvasStagePoint(point)
+            && !(canvas.isLibraryExpanded && libraryRect.contains(point))
+            && point.y >= (insideWorkspaceStage ? 0 : 70) && point.y < viewSize.height - 62
             && !composerContains(point)
             && !activeControlRegions.contains {
-                !(allowingSlotPreview && $0.key.hasPrefix("slot-fan-"))
+                $0.key != "library-panel" && !excludingControlIDs.contains($0.key) && !(allowingSlotPreview &&
+                    ($0.key.hasPrefix("slot-fan-") || $0.key.hasPrefix("slot-gallery-hit-")))
                     && $0.value.contains(point)
             }
+    }
+
+    func containsCanvasStagePoint(_ point: CGPoint) -> Bool {
+        let rect = CGRect(origin: .zero, size: viewSize)
+        guard insideWorkspaceStage else { return rect.contains(point) }
+        if canvas.projectHomePresented { return WorkspaceStageMetrics.contains(point, in: rect) }
+        // The grid extends behind the shared navigation; the input region does not.
+        return point.y >= desktopInset && rect.contains(point)
     }
 
     func cancelCanvasPointer() {
@@ -187,11 +222,20 @@ extension CanvasWorkspaceView {
         magnetGuideY = nil
         magnetState = CanvasMagnetGeometry.State()
         archiveDrag = nil
+        archiveCandidates = nil
+        clearLibraryDragGhost()
+        libraryArchiveSession.end()
         portMotions.reset()
     }
 
     func routeCanvasPointer(_ event: NSEvent, at point: CGPoint) -> Bool {
         controlRegionBuffer.end()
+        if let picker = timelineVideoPicker {
+            return routeTimelineVideoPointer(event, at: point, picker: picker)
+        }
+        if let target = audioReferenceTarget {
+            return routeAudioReferencePointer(event, at: point, target: target)
+        }
         #if DEBUG
         if ProcessInfo.processInfo.environment["CLIPSLOTS_MENU_LATENCY_PROBE"] == "1",
            event.type != .leftMouseDragged {
@@ -220,11 +264,13 @@ extension CanvasWorkspaceView {
             openAddMenu(atScreen: point, parentNodeId: nil)
             return true
         case .leftMouseDown:
+            if canvas.isLibraryExpanded && libraryRect.contains(point) { return false }
+            if isCanvasSurface(at: point) { libraryBrowser.deactivate() }
             let scissorsHit = edgeHover.hit(at: point)
             edgeHover.cancel()
             // The window monitor also sees the adjacent Agent panel. Only own
             // presses inside the canvas; an active drag still receives its release.
-            guard CGRect(origin: .zero, size: viewSize).contains(point) else {
+            guard containsCanvasStagePoint(point) else {
                 addMenu = nil
                 return false
             }
@@ -300,7 +346,7 @@ extension CanvasWorkspaceView {
                 if ProcessInfo.processInfo.environment["CLIPSLOTS_SLOT_AGENT_PROBE"] == "1" { var r = URLRequest(url: URL(string: "http://127.0.0.1:7783/event")!); r.httpMethod = "POST"; r.httpBody = try? JSONSerialization.data(withJSONObject: ["sessionId": "agent-slot-interactions", "runId": ProcessInfo.processInfo.environment["CANVAS_DEBUG_RUN"] ?? "pre-fix", "hypothesisId": "B", "msg": "[DEBUG] node pointer ownership", "data": ["kind": node.kind.rawValue, "point": NSStringFromPoint(point), "frame": NSStringFromRect(screenFrame(of: node)), "editing": editingNodeId ?? "", "selected": Array(canvas.selectedNodeIds)]]); URLSession.shared.dataTask(with: r).resume() }
                 #endif
                 // #endregion
-                guard !(node.kind == .text && editingNodeId == node.id) else { return false }
+                guard !([.text, .slot].contains(node.kind) && editingNodeId == node.id) else { return false }
                 endInlineEditing()
                 inputRouter.claimKeyboardFocus()
                 lastBlankClick = nil

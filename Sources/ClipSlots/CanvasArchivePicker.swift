@@ -29,7 +29,7 @@ struct CanvasArchivePicker: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("保存到槽位库").font(.system(size: 18, weight: .semibold))
+                    Text("保存到资产库").font(.system(size: 18, weight: .semibold))
                     Text(index < request.nodes.count
                          ? "\(canvas.nodeTitle(request.nodes[index]))  ·  \(index + 1) / \(request.nodes.count)"
                          : "已完成")
@@ -43,17 +43,20 @@ struct CanvasArchivePicker: View {
             HStack(alignment: .top, spacing: 10) {
                 column("1  页面") {
                     ForEach(pages) { page in
-                        row(page.name, symbol: "doc.on.doc", selected: pageID == page.id) {
+                        WorkspaceSidebarRow(title: page.name, icon: "doc.text", selected: pageID == page.id,
+                                            titleIsLiteral: true) {
+                            guard pageID != page.id else { return }
                             pageID = page.id; groupID = nil; error = nil
                         }.accessibilityIdentifier("archive-page-\(page.id)")
                     }
-                    if pages.isEmpty { hint("请先在槽位库创建页面") }
+                    if pages.isEmpty { hint("请先在资产库创建页面") }
                 }
                 column("2  槽位组") {
                     if pageID == nil { hint("先选择页面") }
                     else if groups.isEmpty { hint("此页面暂无槽位组") }
                     ForEach(groups) { group in
-                        row(group.name, symbol: group.icon, selected: groupID == group.id) {
+                        WorkspaceSidebarRow(title: group.name, icon: group.icon, selected: groupID == group.id,
+                                            titleIsLiteral: true) {
                             groupID = group.id; error = nil
                         }.accessibilityIdentifier("archive-group-\(group.id)")
                     }
@@ -64,10 +67,9 @@ struct CanvasArchivePicker: View {
                             let free = store.canvasSlotIsFree(groupId: groupID, slot: slot)
                                 && canvas.node(forGroupId: groupID, slot: slot) == nil
                             let label = store.canvasSlotLabel(groupId: groupID, slot: slot)
-                            row("\(slot)  ·  \(label?.isEmpty == false ? label! : (free ? "空槽位" : "已占用"))",
-                                symbol: free ? "tray" : "lock", selected: false) { choose(slot) }
+                            WorkspaceSidebarRow(title: "\(slot)  ·  \(label?.isEmpty == false ? label! : AppInterfaceStrings.text(free ? "空槽位" : "已占用"))",
+                                                icon: free ? "tray" : "lock", titleIsLiteral: true) { choose(slot) }
                                 .disabled(!free || saving)
-                                .opacity(free ? 1 : 0.45)
                                 .accessibilityIdentifier("archive-slot-\(slot)")
                         }
                     } else { hint("先选择槽位组") }
@@ -85,26 +87,12 @@ struct CanvasArchivePicker: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.system(size: 12, weight: .semibold))
             ScrollView {
-                VStack(alignment: .leading, spacing: 4, content: content)
+                VStack(alignment: .leading, spacing: WorkspaceSidebarStyle.rowGap, content: content)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(10).frame(maxWidth: .infinity).frame(height: 336)
-        .background(TapSkin.subtleFill, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func row(_ title: String, symbol: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol).frame(width: 14)
-                Text(title).lineLimit(2)
-                Spacer(minLength: 0)
-                if selected { Image(systemName: "checkmark") }
-            }
-            .font(.system(size: 12)).padding(8).frame(maxWidth: .infinity, alignment: .leading)
-            .background(selected ? Color.blue.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        .background(WorkspaceSidebarStyle.background, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func hint(_ text: String) -> some View {

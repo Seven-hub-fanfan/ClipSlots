@@ -76,7 +76,8 @@ enum CanvasWorkflowCapture {
 
     static func plan(node: CanvasNode, canvas: CanvasStore, store: SlotStoreObservable,
                      reusingSeed: Bool = false,
-                     upstreamResults: [String: String] = [:]) -> CanvasWorkflowResolver.Plan {
+                     upstreamResults: [String: String] = [:],
+                     polishingText: Bool = false) -> CanvasWorkflowResolver.Plan {
         let edges = canvas.edges.map { edge -> CanvasEdge in
             var copy = edge
             if edge.toNodeId == node.id { copy.fromNodeId = upstreamResults[edge.fromNodeId] ?? edge.fromNodeId }
@@ -88,7 +89,8 @@ enum CanvasWorkflowCapture {
         var fact = all[node.id] ?? .init(node: node, title: "", body: "", bodyRevision: "", bodyAvailable: false)
         fact.node = node
         return CanvasWorkflowResolver.resolve(fact, all: all, edges: edges,
-            model: CrateModelCatalogStore.shared.model(id: node.model), reusingSeed: reusingSeed)
+            model: CrateModelCatalogStore.shared.model(id: node.model), reusingSeed: reusingSeed,
+            polishingText: polishingText)
     }
 
     static func snapshot(canvas: CanvasStore, store: SlotStoreObservable,

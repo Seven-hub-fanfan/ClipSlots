@@ -40,15 +40,18 @@ public struct CanvasProject: Codable, Identifiable, Equatable {
     public var createdAt: Date
     /// 最后一次被打开或编辑的时间。切换器按它倒序排（最近用的在最上面）。
     public var updatedAt: Date
+    public var workspaceID: String?
 
     public init(id: String = UUID().uuidString,
                 name: String,
                 createdAt: Date = Date(),
-                updatedAt: Date = Date()) {
+                updatedAt: Date = Date(),
+                workspaceID: String? = nil) {
         self.id = id
         self.name = name
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.workspaceID = workspaceID
     }
 
     /// 该项目私有内容组的 id（画布自有内容的落点，存储在 `canvas/private_slots`）。
@@ -68,7 +71,7 @@ public struct CanvasProject: Codable, Identifiable, Equatable {
     public var privateGroupName: String { SpecialSlotStorage.unfiledGroupName }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, createdAt, updatedAt
+        case id, name, createdAt, updatedAt, workspaceID
     }
 
     /// 容错解码。项目索引丢一个字段不该让整个项目列表打不开（那等于用户所有画布一起消失）。
@@ -80,6 +83,7 @@ public struct CanvasProject: Codable, Identifiable, Equatable {
         name = rawName.isEmpty ? CanvasProject.defaultName : rawName
         createdAt = (try? c.decode(Date.self, forKey: .createdAt)) ?? Date()
         updatedAt = (try? c.decode(Date.self, forKey: .updatedAt)) ?? createdAt
+        workspaceID = try? c.decodeIfPresent(String.self, forKey: .workspaceID)
     }
 
     // MARK: - 命名

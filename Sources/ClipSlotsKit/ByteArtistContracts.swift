@@ -1,5 +1,15 @@
 import Foundation
 
+public enum ByteArtistCLIEdition: String, Codable, Sendable {
+    case legacy, native
+}
+
+extension GenerationCapability {
+    public var byteArtistEdition: ByteArtistCLIEdition {
+        metadata["cliEdition"]?.stringValue.flatMap(ByteArtistCLIEdition.init(rawValue:)) ?? .legacy
+    }
+}
+
 public struct ByteArtistWorkflowSummary: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let title: String
@@ -23,6 +33,7 @@ public struct ByteArtistCatalogDiscovery: Sendable {
 }
 
 public struct ByteArtistSlot: Equatable, Sendable {
+    public let name: String
     public let key: String
     public let format: String
     public let description: String
@@ -38,14 +49,29 @@ public enum ByteArtistContract {
         try GenerationSchema.validate(value, schema: schema)
     }
     public static func slots(_ reference: String, output: Bool = false) -> [ByteArtistSlot] {
-        guard let start = reference.range(of: output ? "\n## 输出\n" : "\n## 输入\n") else { return [] }
+        let native = reference.contains("\n## Input Schema\n")
+        let heading = native ? (output ? "Outputs" : "Inputs") : (output ? "输出" : "输入")
+        guard let start = reference.range(of: "\n## \(heading)\n") else { return [] }
         let section = reference[start.upperBound...].components(separatedBy: "\n## ").first ?? ""
         return section.split(separator: "\n").compactMap { line in
-            let cells = line.split(separator: "|", omittingEmptySubsequences: false)
-                .map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "<br/>", with: "\n") }
+            // The official generator escapes pipes inside descriptions and defaults.
+            var fields = [String]()
+            var cell = ""
+            var backslash = false
+            for char in line {
+                if char == "|" {
+                    if backslash { cell.removeLast(); cell.append(char) }
+                    else { fields.append(cell); cell = "" }
+                } else { cell.append(char) }
+                backslash = char == "\\" && !backslash
+            }
+            fields.append(cell)
+            let cells = fields.map {
+                $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "<br/>", with: "\n")
+            }
             guard cells.count >= (output ? 6 : 9), !cells[1].isEmpty,
-                  cells[1] != "名称", !cells[1].hasPrefix("---") else { return nil }
-            return ByteArtistSlot(key: cells[2].isEmpty ? cells[1] : cells[2], format: cells[3],
+                  cells[1] != "名称", cells[1] != "Name", !cells[1].hasPrefix("---") else { return nil }
+            return ByteArtistSlot(name: cells[1], key: cells[2].isEmpty ? cells[1] : cells[2], format: cells[3],
                                   description: output ? "" : cells[4], limits: output ? "" : cells[6])
         }
     }
@@ -98,6 +124,7 @@ public struct GenerationTaskDiagnostic: Codable, Equatable, Sendable {
     public var stageLabel: String {
         switch stage {
         case "preparing": return "检查输入"
+        case "local-queued": return "等待前一项 BA 任务"
         case "submitting": return "提交中"
         case "queued": return "排队中"
         case "running": return "生成中"

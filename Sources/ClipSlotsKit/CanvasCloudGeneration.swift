@@ -1,10 +1,10 @@
 import Foundation
-import Darwin
-import ImageIO
 
 public struct CanvasCloudConfiguration: Codable, Equatable {
     public enum Provider: String, Codable, CaseIterable {
         case elevenLabs, miniMax, tripo, worldLabs
+        public var isAvailable: Bool { self == .elevenLabs || self == .miniMax }
+        public static var available: [Self] { allCases.filter(\.isAvailable) }
         public var title: String {
             switch self { case .elevenLabs: return "ElevenLabs"; case .miniMax: return "MiniMax"
             case .tripo: return "Tripo"; case .worldLabs: return "World Labs" }
@@ -28,6 +28,9 @@ public struct CanvasCloudConfiguration: Codable, Equatable {
     /// Set only by the explicit "new task" action, never by changing a picker.
     public var replacesReceiptID: UUID?
     public init() {}
+    public var isAvailable: Bool {
+        provider.isAvailable && (mode == .music || (provider == .elevenLabs && mode == .sound))
+    }
     public var effectiveModel: String {
         model.isEmpty ? (supportedModels.first ?? "") : model
     }
@@ -214,9 +217,25 @@ public final class CanvasCloudHTTP {
         #if DEBUG
         transfer.dataObserver = didReceiveDataForTest
         #endif
-        return try await withTaskCancellationHandler(operation: {
+        let result: (Data, HTTPURLResponse) = try await withTaskCancellationHandler(operation: {
             try await withCheckedThrowingContinuation { transfer.start($0) }
         }, onCancel: { transfer.cancel() })
+        let authorization = request.value(forHTTPHeaderField: "Authorization")
+        let key = request.value(forHTTPHeaderField: "xi-api-key") ?? request.value(forHTTPHeaderField: "WLT-Api-Key")
+            ?? authorization.map { $0.hasPrefix("Bearer ") ? String($0.dropFirst(7)) : $0 }
+        if let key, !key.isEmpty {
+            guard result.0.range(of: Data(key.utf8)) == nil else { throw CanvasCloudError.remote }
+            guard !result.1.allHeaderFields.contains(where: {
+                String(describing: $0.key).contains(key) || String(describing: $0.value).contains(key)
+            }) else { throw CanvasCloudError.remote }
+            if let root = try? JSONDecoder().decode(JSONValue.self, from: result.0),
+               ModelSecretRedaction.contains(root, secret: key) { throw CanvasCloudError.remote }
+            if let object = CanvasCloudClient.responseObject(result.0),
+               let encoded = try? JSONSerialization.data(withJSONObject: object),
+               let root = try? JSONDecoder().decode(JSONValue.self, from: encoded),
+               ModelSecretRedaction.contains(root, secret: key) { throw CanvasCloudError.remote }
+        }
+        return result
     }
     private final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         let configuration: URLSessionConfiguration, request: URLRequest, limit: Int
@@ -293,7 +312,7 @@ public final class CanvasCloudHTTP {
             let authenticated = request.value(forHTTPHeaderField: "Authorization") != nil
                 || request.value(forHTTPHeaderField: "xi-api-key") != nil || request.value(forHTTPHeaderField: "WLT-Api-Key") != nil
             guard let url = newRequest.url, CanvasCloudClient.allowedDownloadURL(url),
-                  !authenticated || url.host == request.url?.host else {
+                  !authenticated || ModelAPIEndpoint.origin(url.absoluteString) == request.url.flatMap({ ModelAPIEndpoint.origin($0.absoluteString) }) else {
                 completionHandler(nil); finish(.failure(CanvasCloudError.invalid("云服务重定向被拒绝"))); return
             }
             completionHandler(newRequest)
@@ -319,12 +338,6 @@ public final class CanvasCloudClient {
             self.data=data;self.fileExtension=fileExtension;self.metadata=metadata
         }
     }
-    public struct Status {
-        public var done: Bool
-        public var url: URL?
-        public var metadata: CanvasCloudResourceMetadata
-        public var rigType: String?
-    }
     public let http: CanvasCloudHTTP
     public init(http: CanvasCloudHTTP = .init()) { self.http = http }
     public static func allowedDownloadURL(_ url: URL) -> Bool {
@@ -348,8 +361,7 @@ public final class CanvasCloudClient {
         switch provider {
         case .elevenLabs: base = "https://api.elevenlabs.io/v1/"; header = "xi-api-key"; value = key
         case .miniMax: base = "https://api.minimax.io/v1/"; header = "Authorization"; value = "Bearer \(key)"
-        case .tripo: base = "https://openapi.tripo3d.com/v3/"; header = "Authorization"; value = "Bearer \(key)"
-        case .worldLabs: base = "https://api.worldlabs.ai/marble/v1/"; header = "WLT-Api-Key"; value = key
+        case .tripo, .worldLabs: throw CanvasCloudError.invalid("此云生成服务已停用")
         }
         // Persisted routes may use an older API version, but always the same
         // provider origin. A changed global default cannot redirect an old task.
@@ -370,24 +382,11 @@ public final class CanvasCloudClient {
         }
         return request
     }
-    private func checked(_ response: HTTPURLResponse) throws {
-        if response.statusCode == 401 || response.statusCode == 403 { throw CanvasCloudError.unauthorized }
-        if response.statusCode == 402 { throw CanvasCloudError.balance }
-        guard (200...299).contains(response.statusCode) else { throw CanvasCloudError.remote }
-    }
     private func checkedSubmission(_ response: HTTPURLResponse) throws {
         if response.statusCode == 401 || response.statusCode == 403 { throw CanvasCloudError.unauthorized }
         if response.statusCode == 402 { throw CanvasCloudError.balance }
         if (400...499).contains(response.statusCode) { throw CanvasCloudError.rejected }
         guard (200...299).contains(response.statusCode) else { throw CanvasCloudError.unknownSubmission }
-    }
-    private func json(_ request: URLRequest) async throws -> [String: Any] {
-        let (data, response) = try await http.send(request, limit: 4 * 1024 * 1024); try checked(response)
-        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw CanvasCloudError.remote }
-        if let code = object["code"] as? Int, code != 0 {
-            if code == 2010 { throw CanvasCloudError.balance }; throw CanvasCloudError.remote
-        }
-        return object
     }
     /// Only a complete first JSON object can carry an accepted receipt. A
     /// truncated object is unknown; malformed bytes after it cannot erase its ID.
@@ -415,84 +414,8 @@ public final class CanvasCloudClient {
         }
         return nil
     }
-    private func submissionJSON(_ request: URLRequest,
-                                receipt: @escaping ([String: Any]) -> String?) async throws -> [String: Any] {
-        do {
-            let (data, response) = try await http.send(request, limit: 4 * 1024 * 1024,
-                cancellation: .receiveSubmission, acceptedResponse: { data, response in
-                    guard (200...299).contains(response.statusCode),
-                          let object = Self.responseObject(data),
-                          (object["code"] as? Int ?? 0) == 0,
-                          let id = receipt(object), self.validID(id) else { return false }
-                    return true
-                })
-            if response.statusCode == 401 || response.statusCode == 403 { throw CanvasCloudError.unauthorized }
-            if response.statusCode == 402 { throw CanvasCloudError.balance }
-            if (400...499).contains(response.statusCode) { throw CanvasCloudError.rejected }
-            guard (200...299).contains(response.statusCode),
-                  let object = Self.responseObject(data) else { throw CanvasCloudError.unknownSubmission }
-            if let code = object["code"] as? Int, code != 0 {
-                if code == 2010 { throw CanvasCloudError.balance }
-                throw CanvasCloudError.rejected
-            }
-            guard let id = receipt(object), validID(id) else { throw CanvasCloudError.unknownSubmission }
-            return object
-        } catch is CancellationError { throw CanvasCloudError.notSubmitted }
-        catch let error as CanvasCloudError {
-            switch error {
-            case .unauthorized, .balance, .rejected: throw error
-            default: throw CanvasCloudError.unknownSubmission
-            }
-        } catch { throw CanvasCloudError.unknownSubmission }
-    }
-    private func taskID(_ object: [String: Any]) throws -> String {
-        guard let id = object["task_id"] as? String, validID(id) else { throw CanvasCloudError.remote }; return id
-    }
-    private func validID(_ id: String) -> Bool {
-        CanvasCloudTask.validID(id)
-    }
-    static func referenceImage(_ url: URL, afterOpen: (() throws -> Void)? = nil) throws -> (data: Data, mime: String) {
-        let failure = CanvasCloudError.invalid("参考图需为完整 PNG / JPEG，最多 20 MiB；解码最多 6400 万像素")
-        guard url.isFileURL else { throw failure }
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard fd >= 0 else { throw failure }
-        defer { close(fd) }
-        var before = stat(), after = stat(), path = stat()
-        let limit = 20 * 1024 * 1024
-        guard fstat(fd, &before) == 0, before.st_mode & S_IFMT == S_IFREG,
-              before.st_size > 0, before.st_size <= limit else { throw failure }
-        try afterOpen?()
-        var data = Data(), buffer = [UInt8](repeating: 0, count: 8192)
-        while true {
-            let count = Darwin.read(fd, &buffer, buffer.count)
-            if count < 0 { if errno == EINTR { continue }; throw failure }
-            if count == 0 { break }
-            guard count <= limit - data.count else { throw failure }
-            data.append(contentsOf: buffer.prefix(count))
-        }
-        guard fstat(fd, &after) == 0, lstat(url.path, &path) == 0,
-              before.st_dev == after.st_dev, before.st_ino == after.st_ino,
-              before.st_size == after.st_size, data.count == after.st_size,
-              before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec,
-              before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec,
-              before.st_ctimespec.tv_sec == after.st_ctimespec.tv_sec,
-              before.st_ctimespec.tv_nsec == after.st_ctimespec.tv_nsec,
-              path.st_mode & S_IFMT == S_IFREG, path.st_dev == after.st_dev, path.st_ino == after.st_ino,
-              let source = CGImageSourceCreateWithData(data as CFData, nil),
-              CGImageSourceGetCount(source) == 1,
-              let type = CGImageSourceGetType(source) as String?,
-              ["public.png", "public.jpeg"].contains(type),
-              CGImageSourceGetStatus(source) == .statusComplete,
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
-              let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
-              let height = properties[kCGImagePropertyPixelHeight as String] as? Int,
-              width > 0, height > 0, width <= 32768, height <= 32768, width <= 64_000_000 / height,
-              CGImageSourceCreateImageAtIndex(source, 0, nil) != nil else { throw failure }
-        return (data, type == "public.png" ? "image/png" : "image/jpeg")
-    }
     public func audio(_ config: CanvasCloudConfiguration, key: String) async throws -> Result {
+        guard config.isAvailable else { throw CanvasCloudError.invalid("此云生成类型已停用") }
         if let error = config.validationError { throw CanvasCloudError.invalid(error) }
         guard config.task == nil else { throw CanvasCloudError.invalid("已有任务，请先取回结果或明确新建任务") }
         guard config.provider == .elevenLabs || config.provider == .miniMax else { throw CanvasCloudError.invalid("请选择音频服务") }
@@ -545,188 +468,5 @@ public final class CanvasCloudClient {
             audio.append(a * 16 + b)
         }
         return Result(data:audio,fileExtension:"mp3",metadata:.init(provider:.miniMax,taskID:nil))
-    }
-    public func uploadImage(_ url: URL, key: String) async throws -> String {
-        try Task.checkCancellation()
-        let image = try Self.referenceImage(url)
-        let ext = image.mime == "image/png" ? "png" : "jpg"
-        let boundary = "ClipSlots\(UUID().uuidString)"
-        var request = try request(.tripo,path:"files",key:key)
-        request.httpMethod = "POST"; request.setValue("multipart/form-data; boundary=\(boundary)",forHTTPHeaderField:"Content-Type")
-        var data = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"input.\(ext)\"\r\nContent-Type: \(image.mime)\r\n\r\n".utf8)
-        data.append(image.data); data.append(Data("\r\n--\(boundary)--\r\n".utf8)); request.httpBody = data
-        let object = try await json(request)
-        guard let output=object["data"] as? [String:Any],let token=output["file_token"] as? String,
-              validID(token) else { throw CanvasCloudError.remote }; return token
-    }
-    public func submit(_ config: CanvasCloudConfiguration, key: String, imageToken: String? = nil,
-                       rigCheck: CanvasCloudRigCheck? = nil,
-                       originalTask: CanvasCloudTask? = nil,
-                       checkpoint: ((CanvasCloudRigCheck) async throws -> Void)? = nil,
-                       beforeSubmission: (() async throws -> Void)? = nil) async throws -> CanvasCloudTask {
-        var validation = config
-        if let originalTask {
-            guard originalTask.provider == .tripo, originalTask.mode == .rig, config.provider == .tripo,
-                  config.mode == .rig, originalTask.id == nil, originalTask.state != .failed,
-                  originalTask.submissionStarted == false, originalTask.model?.isEmpty == false,
-                  (originalTask.model?.utf8.count ?? 0) <= 256,
-                  originalTask.service?.submissionPath == "animations/rig" else {
-                throw CanvasCloudError.invalid("原骨骼任务提交身份无效")
-            }
-            validation.model = "" // A saved model must not be replaced by today's catalog default.
-        }
-        if let error=validation.validationError { throw CanvasCloudError.invalid(error) }
-        guard config.task == nil else { throw CanvasCloudError.invalid("已有任务，请先继续查询或明确新建任务") }
-        if config.provider == .worldLabs {
-            let object = try await submissionJSON(request(.worldLabs,path:"worlds:generate",key:key,body:[
-                "display_name":"ClipSlots world","model":config.model.isEmpty ? "marble-1.1" : config.model,
-                "world_prompt":["type":"text","text_prompt":config.prompt],
-                "permission":["public":false,"allow_id_access":false,"allowed_readers":[],"allowed_writers":[]]]),
-                receipt: { $0["operation_id"] as? String })
-            guard let id=object["operation_id"] as? String,validID(id) else { throw CanvasCloudError.unknownSubmission }
-            return .init(configuration:config,id:id,state:.pending)
-        }
-        guard config.provider == .tripo else { throw CanvasCloudError.invalid("请选择 3D 服务") }
-        var body: [String:Any], route: String
-        var completedCheck: CanvasCloudRigCheck?
-        switch config.mode {
-        case .text3D,.image3D:
-            body=["model":config.model.isEmpty ? "v3.1-20260211" : config.model,"texture":true,"pbr":true,
-                  "texture_quality":config.detailedTexture ? "detailed" : "standard","face_limit":80000]
-            if config.mode == .text3D { route="generation/text-to-model";body["prompt"]=config.prompt }
-            else { guard let imageToken,validID(imageToken) else { throw CanvasCloudError.invalid("参考图尚未上传") }
-                route="generation/image-to-model";body["input"]=imageToken }
-        case .rig:
-            guard let source=config.sourceTaskID,validID(source) else { throw CanvasCloudError.invalid("模型任务 ID 无效") }
-            let checked = try await prepareRig(source: source, key: key, previous: rigCheck,
-                baseURL: originalTask?.service?.baseURL, checkpoint: checkpoint)
-            completedCheck = checked
-            guard checked.riggable == true, let rigType = checked.rigType, ["biped","quadruped"].contains(rigType) else {
-                throw CanvasCloudError.invalid("该模型尚不能自动绑定支持的骨骼类型")
-            }
-            route="animations/rig";body=["input":source,"model":originalTask?.model ?? config.effectiveModel,
-                "rig_type":rigType,"spec":"mixamo","out_format":"glb"]
-        case .animate:
-            guard let source=config.sourceTaskID,validID(source) else { throw CanvasCloudError.invalid("骨骼任务 ID 无效") }
-            route="animations/retarget";body=["input":source,"animation":"preset:\(config.animation)",
-                "out_format":"glb","animate_in_place":config.inPlace]
-        default: throw CanvasCloudError.invalid("Tripo 生成类型无效")
-        }
-        let submission = try request(.tripo,path:route,key:key,body:body,service:originalTask?.service)
-        if Task.isCancelled { throw CanvasCloudError.notSubmitted }
-        try await beforeSubmission?()
-        let object=try await submissionJSON(submission,
-            receipt: { ($0["data"] as? [String: Any])?["task_id"] as? String })
-        guard let output=object["data"] as? [String:Any] else { throw CanvasCloudError.unknownSubmission }
-        var task = CanvasCloudTask(configuration:config,id:try taskID(output),state:.pending)
-        if let originalTask { task.model = originalTask.model; task.service = originalTask.service }
-        task.rigCheck = completedCheck
-        if completedCheck != nil { task.submissionStarted = true }
-        return task
-    }
-    private func prepareRig(source: String, key: String, previous: CanvasCloudRigCheck?, baseURL: String?,
-                            checkpoint: ((CanvasCloudRigCheck) async throws -> Void)?) async throws -> CanvasCloudRigCheck {
-        var check = previous ?? .init(sourceTaskID: source,
-            service: .init(baseURL: baseURL ?? "https://openapi.tripo3d.com/v3/",
-                           submissionPath: "animations/rig-check", statusPrefix: "tasks/"))
-        guard check.sourceTaskID == source, check.service.submissionPath == "animations/rig-check",
-              check.service.statusPrefix == "tasks/" else { throw CanvasCloudError.invalid("骨骼检查回执身份不一致") }
-        // Validate the saved origin even when the saved output is already complete.
-        _ = try request(.tripo, path: check.service.submissionPath, key: key, service: check.service)
-        if previous == nil {
-            try Task.checkCancellation()
-            try await checkpoint?(check)
-            let object = try await submissionJSON(
-                request(.tripo, path: check.service.submissionPath, key: key, body: ["input": source], service: check.service),
-                receipt: { object in
-                    guard let data = object["data"] as? [String: Any] else { return nil }
-                    if let id = data["task_id"] as? String { return id }
-                    return data["riggable"] is Bool ? "synchronous-rig-check" : nil
-                })
-            guard let output = object["data"] as? [String: Any] else { throw CanvasCloudError.unknownSubmission }
-            if let id = output["task_id"] as? String {
-                guard validID(id) else { throw CanvasCloudError.unknownSubmission }
-                check.id = id; check.state = .pending
-            } else {
-                check.state = .complete; check.riggable = output["riggable"] as? Bool
-                check.rigType = output["rig_type"] as? String
-            }
-            // Local cancellation cannot bypass this durable receipt handoff.
-            try await checkpoint?(check)
-        } else if check.state == .submitting {
-            throw CanvasCloudError.unknownSubmission
-        }
-        if check.state == .pending {
-            guard let id = check.id, validID(id) else { throw CanvasCloudError.invalid("骨骼检查任务 ID 无效") }
-            for _ in 0..<150 {
-                try Task.checkCancellation()
-                if let output = try await tripoOutput(id, key: key, service: check.service) {
-                    guard let riggable = output["riggable"] as? Bool else { throw CanvasCloudError.remote }
-                    check.state = .complete; check.riggable = riggable; check.rigType = output["rig_type"] as? String
-                    try await checkpoint?(check)
-                    break
-                }
-                try await Task.sleep(nanoseconds: 2_000_000_000)
-            }
-            guard check.state == .complete else { throw CanvasCloudError.expired }
-        }
-        return check
-    }
-    private func tripoOutput(_ id: String,key: String, service: CanvasCloudServiceIdentity? = nil) async throws -> [String:Any]? {
-        guard validID(id) else { throw CanvasCloudError.invalid("任务 ID 无效") }
-        guard service?.statusPrefix == nil || service?.statusPrefix == "tasks/" else {
-            throw CanvasCloudError.invalid("保存的任务查询路由无效")
-        }
-        let object=try await json(request(.tripo,path:"tasks/\(id)",key:key,service:service))
-        guard let data=object["data"] as? [String:Any],try taskID(data) == id,
-              let status=data["status"] as? String else { throw CanvasCloudError.remote }
-        switch status {
-        case "queued","running":return nil
-        case "success":guard let output=data["output"] as? [String:Any] else { throw CanvasCloudError.remote };return output
-        default:throw CanvasCloudError.remote
-        }
-    }
-    public func status(_ task: CanvasCloudTask, quality: String = "100k", key: String) async throws -> Status {
-        guard let id=task.id,validID(id),task.state == .pending || task.state == .complete else { throw CanvasCloudError.invalid("无可恢复的云端任务 ID") }
-        var metadata=CanvasCloudResourceMetadata(provider:task.provider,taskID:id)
-        if task.provider == .tripo {
-            guard let output=try await tripoOutput(id,key:key,service:task.service) else { return Status(done:false,url:nil,metadata:metadata,rigType:nil) }
-            guard let string=output["model_url"] as? String,let url=URL(string:string),Self.allowedDownloadURL(url) else { throw CanvasCloudError.remote }
-            return Status(done:true,url:url,metadata:metadata,rigType:nil)
-        }
-        guard task.provider == .worldLabs,["100k","500k"].contains(quality) else { throw CanvasCloudError.invalid("世界任务无效") }
-        guard task.service?.statusPrefix == nil || task.service?.statusPrefix == "operations/" else {
-            throw CanvasCloudError.invalid("保存的任务查询路由无效")
-        }
-        let operation=try await json(request(.worldLabs,path:"operations/\(id)",key:key,service:task.service))
-        guard operation["operation_id"] as? String == id,let done=operation["done"] as? Bool else { throw CanvasCloudError.remote }
-        guard done else { return Status(done:false,url:nil,metadata:metadata,rigType:nil) }
-        if let error=operation["error"],!(error is NSNull) { throw CanvasCloudError.remote }
-        guard var world=operation["response"] as? [String:Any] else { throw CanvasCloudError.remote }
-        if world["assets"] == nil,let worldID=world["world_id"] as? String,validID(worldID) {
-            world=try await json(request(.worldLabs,path:"worlds/\(worldID)",key:key,service:task.service))
-            guard world["world_id"] as? String == worldID else { throw CanvasCloudError.remote }
-        }
-        guard let assets=world["assets"] as? [String:Any],let splats=assets["splats"] as? [String:Any],
-              let urls=splats["spz_urls"] as? [String:String],let string=urls[quality],
-              let url=URL(string:string),Self.allowedDownloadURL(url) else { throw CanvasCloudError.remote }
-        if let semantics=assets["semantics_metadata"] as? [String:Any] {
-            metadata.metricScale=(semantics["metric_scale_factor"] as? NSNumber)?.doubleValue ?? 1
-            metadata.groundOffset=(semantics["ground_plane_offset"] as? NSNumber)?.doubleValue ?? 0
-        }
-        guard metadata.metricScale.isFinite,(0.00001...100000).contains(metadata.metricScale),
-              metadata.groundOffset.isFinite,abs(metadata.groundOffset)<=100000 else { throw CanvasCloudError.remote }
-        metadata.marbleCoordinates=true
-        return Status(done:true,url:url,metadata:metadata,rigType:nil)
-    }
-    public func download(_ status: Status) async throws -> Result {
-        guard status.done,let url=status.url,Self.allowedDownloadURL(url) else { throw CanvasCloudError.remote }
-        // Deliberately construct a fresh request with no provider headers.
-        let request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:300)
-        let (data,response)=try await http.send(request,limit:150 * 1024 * 1024);try checked(response)
-        let world=status.metadata.provider == .worldLabs
-        guard data.count>=16,world ? (data[0]==0x1f && data[1]==0x8b)
-            : Array(data.prefix(4)) == [0x67,0x6c,0x54,0x46] else { throw CanvasCloudError.invalid("云端返回的文件不是预期的 GLB / SPZ") }
-        return Result(data:data,fileExtension:world ? "spz" : "glb",metadata:status.metadata)
     }
 }

@@ -89,7 +89,20 @@ extension Notification.Name {
 @main
 struct ClipSlotsApp: App {
     init() {
+        #if DEBUG || CINEMAP_INSPECTION
+        CanvasUIRefinementRegression.runIfRequested()
+        CanvasVisibilityRegression.runIfRequested()
+        SlotThumbnailAmbientRegression.runIfRequested()
+        InterfaceLanguageRegression.runIfRequested()
+        UIPolishRegression.runIfRequested()
+        CinemapDeletionRegression.runIfRequested()
+        SlotHistoryDragRegression.runIfRequested()
+        CinemapRegression.runIfRequested()
+        CanvasProjectHomeRegression.runReadinessIfRequested()
+        CanvasProjectHomeRegression.runIfRequested()
+        #endif
         #if DEBUG
+        ClipFlowAccountRegression.runIfRequested()
         AgentOnboardingRegression.runIfRequested()
         AttachmentTransferRegression.runIfRequested()
         SlotEditorRegression.runIfRequested()
@@ -141,8 +154,10 @@ struct ClipSlotsApp: App {
                 // SwiftUI owns file-open events for WindowGroup. AppDelegate's
                 // fallback alone creates empty windows instead of importing.
                 .onOpenURL { url in
-                    guard url.isFileURL else { return }
-                    store.importSelectedURLs([url])
+                    if url.isFileURL { store.importSelectedURLs([url]) }
+                    else if url.scheme == ClipFlowWebAuthorization.scheme {
+                        Task { await ClipFlowAccountStore.shared.receive(url) }
+                    }
                 }
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 // v2.9.23: 增大窗口最小尺寸，防止标题栏/应用图标在缩到最小时被挤压变形。
@@ -187,7 +202,6 @@ struct ClipSlotsApp: App {
                 // NSApp.appearance 决定，SwiftUI 的 `\.colorScheme` 环境值会从窗口 effectiveAppearance
                 // 推导出来，与原先一致。（子窗口如环形菜单/悬浮提示仍各自设 preferredColorScheme，不受影响。）
                 .onAppear {
-                    AppearanceDefaults.ensureDefaultLightIfNeeded()
                     appDelegate.store = store
                     #if DEBUG
                     BatchStoragePerformanceRegression.primaryStore = store
@@ -213,9 +227,12 @@ struct ClipSlotsApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(replacing: .appInfo) {
-                Button(localized: "关于 ClipSlots") { NSApp.orderFrontStandardAboutPanel(nil) }
+            Button(localized: "关于 ClipFlow") { NSApp.orderFrontStandardAboutPanel(nil) }
             }
             // v2.9.12: settings are now an in-app overlay (not a separate window).
+            CommandGroup(after: .appInfo) {
+                Button(localized: "账号…") { SettingsCategory.profile.open() }
+            }
             // Keep Cmd+, working by broadcasting a request the main window observes.
             CommandGroup(replacing: .appSettings) {
                 Button(localized: "设置…") {
@@ -419,7 +436,12 @@ final class SlotStoreObservable: ObservableObject {
 
     /// v2.10.91: 统一的「应用内设置覆盖层」开关。显隐状态存放在 transientUI（只影响覆盖层子视图），
     /// 同时同步热键安全区标志 isSettingsPresented。动画曲线沿用原 ContentView 的 Anim.status。
-    func setSettingsOverlay(_ shown: Bool) {
+    func setSettingsOverlay(_ shown: Bool, category: SettingsCategory? = nil) {
+        if shown {
+            if !transientUI.isSettingsOverlayPresented || category != nil {
+                transientUI.settingsDestination = category
+            }
+        }
         isSettingsPresented = shown
         if transientUI.isSettingsOverlayPresented != shown {
             withAnimation(Anim.status) { transientUI.isSettingsOverlayPresented = shown }
@@ -525,6 +547,7 @@ final class SlotStoreObservable: ObservableObject {
             let apply = {
                 self.importProgress = nil
                 self.importProgressGeneration &+= 1
+                DispatchQueue.main.async { [weak self] in self?.startNextFileDrop() }
             }
             if Thread.isMainThread { apply() } else { DispatchQueue.main.async(execute: apply) }
             return
@@ -792,12 +815,15 @@ final class SlotStoreObservable: ObservableObject {
         return try slotWriteQueue.sync {
             try StorageLock.shared.withLock(timeout: 0.15) {
                 let fresh = try storage.editorSnapshot(snapshot.slot, in: snapshot.group.id)
+                var previousBody = fresh.content
+                previousBody.attachments = []
                 let before = SlotUndoSnapshot(
-                    slots: [snapshot.slot: fresh.content], labels: [snapshot.slot: fresh.content.label ?? ""],
+                    slots: [snapshot.slot: previousBody], labels: [snapshot.slot: fresh.content.label ?? ""],
                     title: "保存文件到槽位 \(snapshot.slot)", groupId: snapshot.group.id,
-                    affectedSlots: [snapshot.slot])
+                    affectedSlots: [snapshot.slot], preservesAttachments: true)
                 let undo = captureHistory
-                    ? try SlotUndoMediaArchive.shared.seal(before, storageRoot: storage.storageRoot) : before
+                    ? try SlotUndoMediaArchive.shared.seal(before, storageRoot: storage.storageRoot,
+                                                           replacingHistory: true) : before
                 do {
                     let result = try storage.commitImportedBody(importedContent, snapshot: snapshot,
                         prepared: prepared, label: label)
@@ -1504,14 +1530,15 @@ final class SlotStoreObservable: ObservableObject {
               let group = specialSlots.first(where: { $0.id == id }),
               let page = pages.first(where: { $0.id == group.pageId }) else { return }
         if transientUI.isNavigationPending, navigationRequestedGroupId == id { return }
-        cancelPendingPasteOperations(restoreClipboard: true)
         let ticket = navigationTicket.replace()
         reloadGeneration &+= 1
         let generation = reloadGeneration
         beginGroupSwitchTransition()
         navigationRequestedGroupId = id
         transientUI.navigationGate.requestedGroupID = id
+        transientUI.navigationGate.requestedPageID = page.id
         transientUI.isNavigationPending = true
+        cancelPendingPasteOperations(restoreClipboard: true)
         #if DEBUG
         let traceStart = ProcessInfo.processInfo.systemUptime
         #endif
@@ -1804,10 +1831,25 @@ final class SlotStoreObservable: ObservableObject {
 
     // MARK: - Page Operations (v2.4)
 
-    func createPage(name: String) {
+    func activateSpaceTeam(_ teamID: String) {
+        let directory = WorkspaceTeamDirectory.shared
+        guard directory.activeID == teamID else { return }
+        let index = specialStorage.loadIndex()
+        if directory.contains(index.currentPageId, in: .space) { return }
+        if let page = index.pages.first(where: { directory.contains($0.id, in: .space) }) {
+            switchToPage(id: page.id)
+        } else if let team = directory.activeTeam {
+            createPage(name: team.name, teamID: team.id)
+        } else {
+            createPage(name: AppInterfaceStrings.text("默认页面"))
+        }
+    }
+
+    func createPage(name: String, teamID: String = WorkspaceTeamDirectory.personalID) {
         suppressWatcher() // v2.9.4 (#2): self-write
         do {
             let page = try specialStorage.createPage(name: name).page
+            try WorkspaceTeamDirectory.shared.associate(page.id, with: teamID, in: .space)
             try specialStorage.switchToPage(id: page.id)
             // P0-1 (v2.10.50): 建页后切到新页读盘统一走异步 reloadAllAsync，避免主线程逐槽 flock 卡死
             // （同 createSpecialSlot）。切页会切到新页默认组，属切组语义，开 GroupSwitchVeil 平滑过渡。
@@ -1840,11 +1882,16 @@ final class SlotStoreObservable: ObservableObject {
             // （同 createSpecialSlot）。切到剩余页属切组语义，开 GroupSwitchVeil 平滑过渡。
             beginGroupSwitchTransition()
             reloadAllAsync()
-            showToast("页面已删除")
+            showToast("已移入回收站")
         } catch {
             NSLog("[ClipSlots] deletePage error: \(ApplicationDiagnostics.error(error))")
             showAlert(message: "删除页面失败: \(error.localizedDescription)")
         }
+    }
+
+    func refreshAfterSpaceTrashRestore() {
+        reloadAllAsync()
+        showToast("已恢复")
     }
 
     func switchToPage(id: String, fromNavigation: Bool = false) {
@@ -2198,7 +2245,7 @@ final class SlotStoreObservable: ObservableObject {
         // UNDO-1 (v2.10.95): 自动存储的落点写入也算一步撤销。仅当落点就在【当前激活组】时抓快照——
         // 快照是「当前内存中的这一组」，落点在别的组时抓了也无法用于还原那个组（且会误占额度）。
         if target.groupId == currentSpecialSlotId {
-            guard captureUndoSnapshot(title: "自动存储到槽位 \(target.slot)") else {
+            guard captureUndoSnapshot(title: "自动存储到槽位 \(target.slot)", affectedSlots: [target.slot]) else {
                 isAutoStoreInFlight = false
                 return
             }
@@ -2626,6 +2673,20 @@ final class SlotStoreObservable: ObservableObject {
     private struct PersistedHistory: Codable {
         var undo: SlotUndoStack
         var redo: SlotUndoStack
+
+        mutating func fitMediaBudget() throws {
+            let archive = SlotUndoMediaArchive.shared
+            while try archive.exceedsBudget(referencedIDs: Set((undo.entries + redo.entries).compactMap(\.mediaArchiveID))) {
+                // A redo stack is appended in traversal order, just like undo.
+                // Discard the farthest step first; never leave a hole in a chain.
+                if let oldest = redo.entries.first,
+                   undo.entries.first.map({ $0.capturedAt > oldest.capturedAt }) ?? true {
+                    redo.removeOldest()
+                } else {
+                    guard undo.removeOldest() != nil else { throw AgentCanvasError.writeFailed }
+                }
+            }
+        }
     }
     private var historyURL: URL { ClipSlotsPaths.undoDir.appendingPathComponent("history.json") }
 
@@ -2642,6 +2703,11 @@ final class SlotStoreObservable: ObservableObject {
             do {
                 try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 if commitCanonical { try JSONEncoder().encode(history).write(to: url, options: .atomic) }
+            } catch {
+                NSLog("[ClipSlots] persist history failed: \(ApplicationDiagnostics.error(error))")
+                return false
+            }
+            do {
                 // Keep compatibility files for older tools. The pair above is
                 // authoritative; GC only runs after all writes succeed.
                 try JSONEncoder().encode(history.undo).write(to: undoStackURL, options: .atomic)
@@ -2650,8 +2716,10 @@ final class SlotStoreObservable: ObservableObject {
                 try SlotUndoMediaArchive.shared.prune(referencedIDs: ids)
                 return true
             } catch {
-                NSLog("[ClipSlots] persist history failed: \(ApplicationDiagnostics.error(error))")
-                return false
+                // Canonical history is already durable (or committed with the
+                // undo transaction). A stale mirror/failed GC cannot roll it back.
+                NSLog("[ClipSlots] history mirror or cleanup deferred: \(ApplicationDiagnostics.error(error))")
+                return true
             }
         }
     }
@@ -2710,18 +2778,23 @@ final class SlotStoreObservable: ObservableObject {
         let specialSlotId: String
     }
 
-    /// Capture all media before a mutation. Failure aborts the mutation.
-    private func captureUndoSnapshot(title: String) -> Bool {
+    /// Capture only what the pending operation can replace. Explicit nil is
+    /// reserved for operations that really change the whole group.
+    private func captureUndoSnapshot(title: String, affectedSlots: [Int]?, preservesAttachments: Bool = false) -> Bool {
         do {
-            let snapshot = try makeStateSnapshot(title: title)
+            let snapshot = try makeStateSnapshot(title: title, affectedSlots: affectedSlots,
+                                                 preservesAttachments: preservesAttachments)
             let previousUndo = undoStack, previousRedo = redoStack
-            undoStack.push(snapshot)
-            redoStack.removeAll(forGroup: snapshot.groupId)
-            SlotUndoMediaArchive.shared.releasePending(snapshot.mediaArchiveID)
+            defer { SlotUndoMediaArchive.shared.releasePending(snapshot.mediaArchiveID) }
+            var next = PersistedHistory(undo: undoStack, redo: redoStack)
+            next.undo.push(snapshot)
+            next.redo.removeAll(forGroup: snapshot.groupId)
+            try next.fitMediaBudget()
+            undoStack = next.undo
+            redoStack = next.redo
             guard persistHistory() else {
                 undoStack = previousUndo
                 redoStack = previousRedo
-                _ = persistHistory()
                 throw AgentOperationError("撤销记录保存失败，本次操作未执行。")
             }
             return true
@@ -2731,29 +2804,37 @@ final class SlotStoreObservable: ObservableObject {
         }
     }
 
-    private func makeStateSnapshot(title: String, affectedSlots: [Int]? = nil) throws -> SlotUndoSnapshot {
+    private func makeStateSnapshot(title: String, affectedSlots: [Int]?, thumbnailOnly: Bool = false,
+                                   preservesAttachments: Bool = false) throws -> SlotUndoSnapshot {
         let group = currentSpecialSlotId
-        var captured = slots
-        var capturedLabels = labels
-        if let affectedSlots {
-            captured = captured.filter { affectedSlots.contains($0.key) }
-            capturedLabels = capturedLabels.filter { affectedSlots.contains($0.key) }
-        }
+        let scope = affectedSlots ?? Array(1...config.slots)
         let storage = canvasStorage(groupId: group)
         return try slotWriteQueue.sync {
             try StorageLock.shared.withLock(timeout: 0.15) {
                 guard !StorageLock.shared.isDegraded else { throw AgentCanvasError.busy }
-                if affectedSlots == nil {
-                    for slot in 1...config.slots where captured[slot] == nil {
-                        guard let authoritative = storage.getOrUnknown(slot, in: group) else {
-                            throw AgentCanvasError.busy
-                        }
+                var captured: [Int: SlotContent] = [:], capturedLabels: [Int: String] = [:]
+                for slot in scope {
+                    guard var authoritative = storage.getOrUnknown(slot, in: group) else {
+                        throw AgentCanvasError.busy
+                    }
+                    if thumbnailOnly {
+                        var cover = SlotContent()
+                        cover.contentId = authoritative.manualThumbnailId ?? ""
+                        cover.updatedAt = 0
+                        cover.manualThumbnailId = authoritative.manualThumbnailId
+                        captured[slot] = cover
+                    } else {
+                        if preservesAttachments { authoritative.attachments = [] }
                         captured[slot] = authoritative
+                        capturedLabels[slot] = storage.getLabel(slot, in: group)
                     }
                 }
                 let snapshot = SlotUndoSnapshot(slots: captured, labels: capturedLabels,
-                    title: title, groupId: group, affectedSlots: affectedSlots)
-                return try SlotUndoMediaArchive.shared.seal(snapshot, storageRoot: storage.storageRoot)
+                    title: title, groupId: group, affectedSlots: affectedSlots,
+                    thumbnailOnly: thumbnailOnly ? true : nil,
+                    preservesAttachments: preservesAttachments ? true : nil)
+                return try SlotUndoMediaArchive.shared.seal(snapshot, storageRoot: storage.storageRoot,
+                                                           replacingHistory: true)
             }
         }
     }
@@ -2778,8 +2859,10 @@ final class SlotStoreObservable: ObservableObject {
         }
         for (slot, content) in restored {
             slots[slot] = content
-            if let label = snapshot.labels[slot], !label.isEmpty { labels[slot] = label }
-            else { labels.removeValue(forKey: slot) }
+            if snapshot.thumbnailOnly != true {
+                if let label = snapshot.labels[slot], !label.isEmpty { labels[slot] = label }
+                else { labels.removeValue(forKey: slot) }
+            }
             if let document = canvasTextDocuments["\(activeId)#\(slot)"], !document.isDirty {
                 document.refreshFromStorage(content)
             }
@@ -2845,7 +2928,9 @@ final class SlotStoreObservable: ObservableObject {
                 }
                 current = makeTitleSnapshot(slot: slot, groupID: snapshot.groupId, title: snapshot.title)
             } else {
-                current = try makeStateSnapshot(title: snapshot.title, affectedSlots: snapshot.affectedSlots)
+                current = try makeStateSnapshot(title: snapshot.title, affectedSlots: snapshot.affectedSlots,
+                                                thumbnailOnly: snapshot.thumbnailOnly == true,
+                                                preservesAttachments: snapshot.preservesAttachments == true)
             }
             var nextUndo = undoStack, nextRedo = redoStack
             if undo {
@@ -2855,10 +2940,12 @@ final class SlotStoreObservable: ObservableObject {
                 _ = nextRedo.popLatest(forGroup: snapshot.groupId)
                 nextUndo.push(current!)
             }
-            let historyData = try JSONEncoder().encode(PersistedHistory(undo: nextUndo, redo: nextRedo))
+            var next = PersistedHistory(undo: nextUndo, redo: nextRedo)
+            try next.fitMediaBudget()
+            let historyData = try JSONEncoder().encode(next)
             try applyStateSnapshot(snapshot, activeId: currentSpecialSlotId, historyData: historyData)
-            undoStack = nextUndo
-            redoStack = nextRedo
+            undoStack = next.undo
+            redoStack = next.redo
             SlotUndoMediaArchive.shared.releasePending(current?.mediaArchiveID)
             if !persistHistory(commitCanonical: false) {
                 transientUI.showToast("内容与撤销记录已恢复，旧格式历史副本暂未同步。", duration: 5)
@@ -2917,7 +3004,7 @@ final class SlotStoreObservable: ObservableObject {
             return
         }
         content.attachments = existing.attachments
-        guard captureUndoSnapshot(title: "保存 HTML 到槽位 \(slot)") else { return }
+        guard captureUndoSnapshot(title: "保存 HTML 到槽位 \(slot)", affectedSlots: [slot], preservesAttachments: true) else { return }
         slots[slot] = content
         persistCurrentSpecialSlotData(only: slot)
         refreshTrigger = UUID()
@@ -2944,7 +3031,7 @@ final class SlotStoreObservable: ObservableObject {
         // 修法：改内容后统一刷新身份字段，恢复不变量（同步跨进程 + 搜索计数）。
         content.contentId = UUID().uuidString
         content.updatedAt = Date().timeIntervalSince1970
-        guard captureUndoSnapshot(title: "编辑槽位 \(slot) HTML") else { return }
+        guard captureUndoSnapshot(title: "编辑槽位 \(slot) HTML", affectedSlots: [slot], preservesAttachments: true) else { return }
         slots[slot] = content
         persistCurrentSpecialSlotData(only: slot)
         refreshTrigger = UUID()
@@ -2969,7 +3056,7 @@ final class SlotStoreObservable: ObservableObject {
             return
         }
         content.attachments = existing.attachments
-        guard captureUndoSnapshot(title: "编辑槽位 \(slot) 文本") else { return }
+        guard captureUndoSnapshot(title: "编辑槽位 \(slot) 文本", affectedSlots: [slot], preservesAttachments: true) else { return }
         slots[slot] = content
         persistCurrentSpecialSlotData(only: slot)
         showFloatingNotice(FloatingNotice(title: "已更新文本", subtitle: "槽位 \(slot)", iconName: "pencil.circle.fill", kind: .success))
@@ -3150,7 +3237,7 @@ final class SlotStoreObservable: ObservableObject {
             let undo = try SlotUndoMediaArchive.shared.seal(SlotUndoSnapshot(
                 slots: [snapshot.slot: undoContent], labels: [snapshot.slot: undoContent.label ?? ""],
                 title: "编辑槽位 \(snapshot.slot)", groupId: snapshot.group.id,
-                affectedSlots: [snapshot.slot]), storageRoot: storage.storageRoot)
+                affectedSlots: [snapshot.slot]), storageRoot: storage.storageRoot, replacingHistory: true)
             do {
                 let saved = try storage.exchangeEditorContent(snapshot, body: body, attachments: attachments,
                                                               markdownEdit: markdownEdit)
@@ -3163,10 +3250,24 @@ final class SlotStoreObservable: ObservableObject {
     }
 
     private func recordCommittedUndo(_ undo: SlotUndoSnapshot) {
-        undoStack.push(undo)
-        redoStack.removeAll(forGroup: undo.groupId)
-        SlotUndoMediaArchive.shared.releasePending(undo.mediaArchiveID)
-        if !persistHistory() {
+        let archive = SlotUndoMediaArchive.shared
+        defer { archive.releasePending(undo.mediaArchiveID) }
+        do {
+            var next = PersistedHistory(undo: undoStack, redo: redoStack)
+            next.undo.push(undo)
+            next.redo.removeAll(forGroup: undo.groupId)
+            try next.fitMediaBudget()
+            guard next.undo.entries.contains(where: { $0.identitySignature == undo.identitySignature }) else {
+                throw AgentOperationError("这批文件超过撤销容量。")
+            }
+            undoStack = next.undo
+            redoStack = next.redo
+            guard persistHistory() else { throw AgentCanvasError.writeFailed }
+        } catch {
+            // Undo may not cross an unrecorded mutation in this group.
+            undoStack.removeAll(forGroup: undo.groupId)
+            redoStack.removeAll(forGroup: undo.groupId)
+            _ = persistHistory()
             transientUI.showToast("内容已保存，但撤销历史保存失败，请保持 App 打开后重试。", duration: 5)
         }
     }
@@ -3215,8 +3316,10 @@ final class SlotStoreObservable: ObservableObject {
         } catch { transientUI.showToast(error.localizedDescription, duration: 4) }
     }
 
-    func importSelectedFile(_ url: URL, snapshot: SlotEditorSnapshot) async throws {
-        guard snapshot.content.hasEmptyBody, url.isFileURL,
+    @discardableResult
+    func importSelectedFile(_ url: URL, snapshot: SlotEditorSnapshot, allowOverwrite: Bool = false,
+                            originalName: String? = nil) async throws -> SlotContent {
+        guard (snapshot.content.hasEmptyBody || allowOverwrite), url.isFileURL,
               (try url.resourceValues(forKeys: [.isRegularFileKey])).isRegularFile == true else {
             throw AgentCanvasError.unavailable
         }
@@ -3227,7 +3330,7 @@ final class SlotStoreObservable: ObservableObject {
         let storage = canvasStorage(groupId: groupID)
         let cancellation = try beginFileImport(title: "正在上传文件")
         defer { finishFileImport(cancellation) }
-        let body = folderImportService.makeSlotContent(for: url)
+        let body = folderImportService.makeSlotContent(for: url, originalName: originalName)
         let result: (before: SlotContent, after: SlotContent, undo: SlotUndoSnapshot) = try await withCheckedThrowingContinuation { continuation in
             fileImportQueue.async {
                 do { continuation.resume(returning: try self.prepareAndCommitFile(body, snapshot: snapshot,
@@ -3243,7 +3346,8 @@ final class SlotStoreObservable: ObservableObject {
         canvasTextDocuments["\(groupID)#\(snapshot.slot)"]?.refreshFromStorage(result.after)
         bumpCanvasSlotRevision()
         refreshTrigger = UUID()
-        transientUI.showToast("已上传 \(url.lastPathComponent)")
+        transientUI.showToast("已上传 \(originalName ?? url.lastPathComponent)")
+        return result.after
     }
 
     /// Model banks use a captured authoritative revision, including attachments.
@@ -3759,19 +3863,43 @@ final class SlotStoreObservable: ObservableObject {
         return true
     }
 
-    func importDroppedFiles(_ urls: [URL], toSlot slot: Int) {
-        guard !urls.isEmpty, slot >= 1, slot <= config.slots, flushCanvasTextDocuments() else { return }
-        let cancellation: FileImportCancellation
-        do { cancellation = try beginFileImport(title: "正在导入文件") }
-        catch { transientUI.showToast(error.localizedDescription); return }
-        let groupID = currentSpecialSlotId
-        let storage = canvasStorage(groupId: groupID)
-        let imports = urls.prefix(config.slots - slot + 1).enumerated().map { offset, url in
-            (slot: slot + offset, url: url, content: folderImportService.makeSlotContent(for: url),
-             expected: slots[slot + offset] ?? SlotContent())
+    private struct PendingSlotDrop {
+        let group: SpecialSlot
+        let firstSlot: Int
+        let files: [URL]
+        let expected: [SlotContent]
+    }
+    private var pendingSlotDrops: [PendingSlotDrop] = []
+
+    func importDroppedFiles(_ urls: [URL], toSlot slot: Int, groupID: String? = nil) {
+        let target = groupID ?? currentSpecialSlotId
+        guard !urls.isEmpty, slot >= 1, slot <= config.slots,
+              displayedSpecialSlotId == target, let group = specialSlots.first(where: { $0.id == target }) else {
+            transientUI.showToast("拖放时分组已切换，请重新拖入。")
+            return
         }
-        // UNDO-1 (v2.10.95): 拖入文件会覆盖若干槽位主体，整批算一步撤销。
-        guard captureUndoSnapshot(title: urls.count == 1 ? "导入文件到槽位 \(slot)" : "导入 \(urls.count) 个文件（槽位 \(slot) 起）") else {
+        guard pendingSlotDrops.count < 16 else {
+            transientUI.showToast("待导入的文件较多，请稍等后再拖入。")
+            return
+        }
+        let files = Array(urls.prefix(config.slots - slot + 1))
+        let expected = files.indices.map { slots[slot + $0] ?? SlotContent() }
+        pendingSlotDrops.append(PendingSlotDrop(group: group, firstSlot: slot, files: files, expected: expected))
+        startNextFileDrop()
+    }
+
+    private func startNextFileDrop() {
+        guard !pendingSlotDrops.isEmpty,
+              let cancellation = try? beginFileImport(title: "正在导入文件") else { return }
+        let drop = pendingSlotDrops.removeFirst()
+        let groupID = drop.group.id
+        let slot = drop.firstSlot
+        let storage = canvasStorage(groupId: groupID)
+        let imports = zip(drop.files, drop.expected).enumerated().map { offset, pair in
+            (slot: slot + offset, url: pair.0, expected: pair.1)
+        }
+        guard imports.allSatisfy({ canvasTextDocuments["\(groupID)#\($0.slot)"]?.flush() != false }) else {
+            transientUI.showToast("目标槽位有未保存的编辑，文件未导入。")
             finishFileImport(cancellation)
             return
         }
@@ -3779,17 +3907,38 @@ final class SlotStoreObservable: ObservableObject {
         fileImportQueue.async { [weak self] in
             guard let self else { return }
             var saved: [Int: SlotContent] = [:]
+            var snapshots: [SlotUndoSnapshot] = []
             for item in imports {
                 if cancellation.isCancelled { break }
                 do {
                     let snapshot = try self.slotWriteQueue.sync { try storage.editorSnapshot(item.slot, in: groupID) }
-                    guard AgentSlotBody(snapshot.content) == AgentSlotBody(item.expected) else { continue }
-                    saved[item.slot] = try self.prepareAndCommitFile(item.content, snapshot: snapshot,
-                        storage: storage, cancellation: cancellation).after
+                    guard snapshot.group.createdAt == drop.group.createdAt, snapshot.group.pageId == drop.group.pageId,
+                          AgentSlotBody(snapshot.content) == AgentSlotBody(item.expected),
+                          snapshot.content.managedBodyFiles == item.expected.managedBodyFiles else { continue }
+                    let content = self.folderImportService.makeSlotContent(for: item.url)
+                    let result = try self.prepareAndCommitFile(content, snapshot: snapshot,
+                        storage: storage, cancellation: cancellation, captureHistory: true)
+                    saved[item.slot] = result.after
+                    snapshots.append(result.undo)
                 } catch { NSLog("[ClipSlots] Dropped file import: \(ApplicationDiagnostics.error(error))") }
             }
             let results = saved
+            let archive = SlotUndoMediaArchive.shared
+            let history: [SlotUndoSnapshot]
+            if snapshots.count > 1, let merged = try? archive.combine(snapshots, title: "导入 \(snapshots.count) 个文件"),
+               let id = merged.mediaArchiveID {
+                if (try? archive.exceedsBudget(referencedIDs: [id])) == false {
+                    snapshots.forEach { archive.releasePending($0.mediaArchiveID) }
+                    history = [merged]
+                } else {
+                    archive.releasePending(id)
+                    history = snapshots
+                }
+            } else {
+                history = snapshots
+            }
             DispatchQueue.main.async {
+                history.forEach { self.recordCommittedUndo($0) }
                 self.finishFileImport(cancellation)
                 if self.loadedSpecialSlotId == groupID {
                     for item in imports where self.slots[item.slot]?.contentId == item.expected.contentId
@@ -3863,7 +4012,7 @@ final class SlotStoreObservable: ObservableObject {
         let activeId = currentSpecialSlotId
         // UNDO-1 (v2.10.95): 清空整组算「一步」，且撤销后 10 个槽位的内容要全部返回 → 快照抓整组，
         // 并把全部槽位的外置附件字节内联进快照（clearAll 会物理删除整个组目录）。
-        guard captureUndoSnapshot(title: "清空槽位组「\(currentSpecialSlot?.name ?? activeId)」") else { return }
+        guard captureUndoSnapshot(title: "清空槽位组「\(currentSpecialSlot?.name ?? activeId)」", affectedSlots: nil) else { return }
         suppressWatcher() // v2.9.4 (#2): self-write
         cancelPendingClipboardRestore()
 
@@ -4307,7 +4456,7 @@ final class SlotStoreObservable: ObservableObject {
         let previousContent = content // P2-1 (v2.10.54): 乐观更新前的旧内容快照，写盘失败时回滚用。
         // UNDO-1 (v2.10.95): 改附件（节点画布增删附件）算一步撤销。旧附件字节仍在磁盘（set 会重新克隆），
         // 故无需 materialize。
-        guard captureUndoSnapshot(title: "修改槽位 \(slot) 附件") else { return }
+        guard captureUndoSnapshot(title: "修改槽位 \(slot) 附件", affectedSlots: [slot]) else { return }
         content.attachments = attachments
         // P1-2 (v2.10.53): 同 updateHTMLSlot——复用旧 content 仅改 attachments 却不刷新身份字段，会破坏
         // v2.10.52 增量 diff（slotsSnapshotEqual 以 contentId+updatedAt 判等）的「内容变则 id/时间戳变」不变量，
@@ -4410,6 +4559,10 @@ final class SlotStoreObservable: ObservableObject {
 
     /// Explicit Cmd down → V down → V up → Cmd up
     func sendPasteKeystroke() {
+        // The original hotkey may have fired before focus moved into a recorder.
+        guard !HotKeyManager.shared.isSuspended,
+              !HotKeyManager.isShortcutConfigurationApp(NSWorkspace.shared.frontmostApplication?.bundleIdentifier),
+              !(NSApp.isActive && isSettingsPresented) else { return }
         guard AXIsProcessTrusted() else {
             NSLog("[ClipSlots] Accessibility permission not granted. Cannot send Cmd+V.")
             promptAccessibilityPermissionIfNeeded()
@@ -4438,6 +4591,9 @@ final class SlotStoreObservable: ObservableObject {
 
     /// Send explicit Cmd+C keystroke to copy current selection in frontmost app.
     func sendCopyKeystroke() {
+        guard !HotKeyManager.shared.isSuspended,
+              !HotKeyManager.isShortcutConfigurationApp(NSWorkspace.shared.frontmostApplication?.bundleIdentifier),
+              !(NSApp.isActive && isSettingsPresented) else { return }
         guard AXIsProcessTrusted() else {
             NSLog("[ClipSlots] Accessibility permission not granted. Cannot send Cmd+C.")
             promptAccessibilityPermissionIfNeeded()
@@ -6190,7 +6346,7 @@ final class SlotStoreObservable: ObservableObject {
         let panel = NSSavePanel()
         let df = DateFormatter()
         df.dateFormat = "yyyyMMdd"
-        panel.nameFieldStringValue = "ClipSlots连接模板-\(df.string(from: Date())).clipslotslink"
+        panel.nameFieldStringValue = "ClipFlow连接模板-\(df.string(from: Date())).clipslotslink"
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
 
@@ -6208,7 +6364,7 @@ final class SlotStoreObservable: ObservableObject {
             let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.7.0"
             let template = SlotConnectionTemplateService.makeTemplate(
                 from: currentConnectionMap,
-                name: "ClipSlots 连接模板",
+                name: "ClipFlow 连接模板",
                 appVersion: appVersion
             )
             let data = try SlotConnectionTemplateService.encode(template)
@@ -6458,7 +6614,7 @@ final class SlotStoreObservable: ObservableObject {
             }
             let panel = NSSavePanel()
             let df = DateFormatter(); df.dateFormat = "yyyyMMdd"
-            panel.nameFieldStringValue = "ClipSlots页面模板-\(df.string(from: Date())).clipslotslink"
+        panel.nameFieldStringValue = "ClipFlow页面模板-\(df.string(from: Date())).clipslotslink"
             panel.canCreateDirectories = true
             if #available(macOS 12.0, *) {
                 panel.allowedContentTypes = [UTType(filenameExtension: "clipslotslink") ?? .json]
@@ -6469,7 +6625,7 @@ final class SlotStoreObservable: ObservableObject {
             let url = SlotConnectionTemplateService.sanitizedExportURL(rawURL)
             do {
                 let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.7.7"
-                let bundle = SlotConnectionTemplateService.makeBundleTemplate(from: entries, name: "ClipSlots 页面连接模板", appVersion: appVersion)
+                let bundle = SlotConnectionTemplateService.makeBundleTemplate(from: entries, name: "ClipFlow 页面连接模板", appVersion: appVersion)
                 let data = try SlotConnectionTemplateService.encodeBundle(bundle)
                 try data.write(to: url, options: [.atomic])
                 showFloatingNotice(FloatingNotice(
@@ -6507,7 +6663,7 @@ final class SlotStoreObservable: ObservableObject {
             }
             let panel = NSSavePanel()
             let df = DateFormatter(); df.dateFormat = "yyyyMMdd"
-            panel.nameFieldStringValue = "ClipSlots全部模板-\(df.string(from: Date())).clipslotslink"
+        panel.nameFieldStringValue = "ClipFlow全部模板-\(df.string(from: Date())).clipslotslink"
             panel.canCreateDirectories = true
             if #available(macOS 12.0, *) {
                 panel.allowedContentTypes = [UTType(filenameExtension: "clipslotslink") ?? .json]
@@ -6518,7 +6674,7 @@ final class SlotStoreObservable: ObservableObject {
             let url = SlotConnectionTemplateService.sanitizedExportURL(rawURL)
             do {
                 let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.7.7"
-                let bundle = SlotConnectionTemplateService.makeBundleTemplate(from: entries, name: "ClipSlots 全部连接模板", appVersion: appVersion)
+                let bundle = SlotConnectionTemplateService.makeBundleTemplate(from: entries, name: "ClipFlow 全部连接模板", appVersion: appVersion)
                 let data = try SlotConnectionTemplateService.encodeBundle(bundle)
                 try data.write(to: url, options: [.atomic])
                 showFloatingNotice(FloatingNotice(
@@ -6636,7 +6792,7 @@ final class SlotStoreObservable: ObservableObject {
         let activeId = currentSpecialSlotId
         // UNDO-1 (v2.10.95): 单槽清空算一步。clear() 会物理删除该槽目录（含外置附件字节），
         // 所以把该槽的附件字节内联进快照，撤销时主体 + 附件 + 标签能整体返回。
-        guard captureUndoSnapshot(title: "清空槽位 \(slot)") else { return }
+        guard captureUndoSnapshot(title: "清空槽位 \(slot)", affectedSlots: [slot]) else { return }
 
         suppressWatcher() // v2.9.4 (#2): self-write
         cancelPendingClipboardRestore()
@@ -6667,7 +6823,7 @@ final class SlotStoreObservable: ObservableObject {
         // 已经没有主体内容则无需处理（避免误清附件 / 无谓写盘）。
         guard !content.items.isEmpty || content.htmlSource != nil else { return }
 
-        guard captureUndoSnapshot(title: "删除槽位 \(slot) 内容") else { return }
+        guard captureUndoSnapshot(title: "删除槽位 \(slot) 内容", affectedSlots: [slot], preservesAttachments: true) else { return }
 
         suppressWatcher() // v2.9.4 (#2): self-write
         cancelPendingClipboardRestore()
@@ -6771,38 +6927,7 @@ final class SlotStoreObservable: ObservableObject {
 
     /// 移除手动缩略图，回落到自动生成逻辑。
     func clearManualThumbnail(_ slot: Int) {
-        let activeId = currentSpecialSlotId
-        var content = contentForSlot(slot)
-        guard content.hasManualThumbnail else { return }
-
-        guard captureUndoSnapshot(title: "移除槽位 \(slot) 缩略图") else { return }
-        suppressWatcher()
-
-        content.manualThumbnailId = nil
-        content.pendingManualThumbnailData = nil
-        // 与 clearSlotBody / updateHTMLSlot 同款不变量：改内容必刷身份字段，否则
-        // slotsSnapshotEqual 会判等而跳过 slots 赋值，网格停留旧态。
-        content.contentId = UUID().uuidString
-        content.updatedAt = Date().timeIntervalSince1970
-        content.timestamp = Date()
-        _ = specialStorage.set(slot, content: content, in: activeId)
-
-        ThumbnailProvider.shared.invalidateSlot(specialSlotId: activeId, slot: slot)
-
-        var newSlots = slots
-        newSlots[slot] = content
-        slots = newSlots
-        loadedSpecialSlotId = activeId
-        refreshTrigger = UUID()
-        recomputeAutoPreviews()
-
-        NSLog("[ClipSlots] MANUAL THUMBNAIL CLEARED specialSlot=\(activeId) slot=\(slot)")
-        showFloatingNotice(FloatingNotice(
-            title: "已移除缩略图",
-            subtitle: "槽位 \(slot) 恢复自动预览",
-            iconName: "arrow.uturn.backward",
-            kind: .info
-        ))
+        applyManualThumbnail(slot, in: currentSpecialSlotId, jpegData: nil, sourceLabel: "")
     }
 
     /// 两个入口共用的落盘 + 刷新收口。**必须在主线程调用。**
@@ -6810,7 +6935,7 @@ final class SlotStoreObservable: ObservableObject {
     /// 关键点：只把字节塞进 `pendingManualThumbnailData` 交给存储层，绝不自己往 live 目录写文件。
     /// `SlotStorage.writeSlotContent` 是「staging 整目录原子 swap」，直接写 live 的文件会在下一次
     /// 任意槽位写入时被物理抹掉（详见 SlotContent.pendingManualThumbnailData 的注释）。
-    private func applyManualThumbnail(_ slot: Int, in specialSlotId: String, jpegData: Data, sourceLabel: String) {
+    func applyManualThumbnail(_ slot: Int, in specialSlotId: String, jpegData: Data?, sourceLabel: String) {
         // 采集期间用户可能已经切走了组：此时若还按当前组写，就会把图设到**另一个组的同号槽位**上。
         // 明确中止并告知，而不是悄悄设错地方。
         guard specialSlotId == currentSpecialSlotId else {
@@ -6823,50 +6948,60 @@ final class SlotStoreObservable: ObservableObject {
             return
         }
 
-        guard captureUndoSnapshot(title: "设置槽位 \(slot) 缩略图") else { return }
         suppressWatcher()
-
-        var content = contentForSlot(slot)
-        // 每次换图都生成**全新 UUID**：`.bin` 文件内容寻址、永不原地覆盖，于是
-        // ManualThumbnailCache 这类按 id 定址的缓存天然不可能脏读旧图。
-        content.manualThumbnailId = UUID().uuidString
-        content.pendingManualThumbnailData = jpegData
-        content.contentId = UUID().uuidString
-        content.updatedAt = Date().timeIntervalSince1970
-        content.timestamp = Date()
-
-        _ = specialStorage.set(slot, content: content, in: specialSlotId)
-
-        // 从存储层回读，拿到**归一化后**的形态（写入失败时 manualThumbnailId 会被降级为 nil），
-        // 避免内存里挂着一个磁盘上并不存在的 id。
-        let persisted = specialStorage.get(slot, in: specialSlotId)
-        guard persisted.hasManualThumbnail else {
-            showFloatingNotice(FloatingNotice(
-                title: "设置缩略图失败",
-                subtitle: "缩略图未能写入磁盘",
-                iconName: "exclamationmark.triangle",
-                kind: .warning
-            ))
-            return
+        let storage = canvasStorage(groupId: specialSlotId)
+        slotWriteQueue.async { [weak self] in
+            let archive = SlotUndoMediaArchive.shared
+            let result = Result { () -> (SlotContent, SlotUndoSnapshot)? in
+                try StorageLock.shared.withLock(timeout: 0.15) {
+                    var content = try storage.editorSnapshot(slot, in: specialSlotId).content
+                    if jpegData == nil, !content.hasManualThumbnail { return nil }
+                    var cover = SlotContent()
+                    cover.contentId = content.manualThumbnailId ?? ""
+                    cover.updatedAt = 0
+                    cover.manualThumbnailId = content.manualThumbnailId
+                    let title = "\(jpegData == nil ? "移除" : "设置")槽位 \(slot) 缩略图"
+                    let undo = try archive.seal(.init(slots: [slot: cover], labels: [:],
+                        title: title, groupId: specialSlotId, affectedSlots: [slot], thumbnailOnly: true),
+                        storageRoot: storage.storageRoot, replacingHistory: true)
+                    let newID = jpegData.map { _ in UUID().uuidString }
+                    content.manualThumbnailId = newID
+                    content.pendingManualThumbnailData = jpegData
+                    content.contentId = UUID().uuidString
+                    content.updatedAt = Date().timeIntervalSince1970
+                    guard storage.set(slot, content: content, in: specialSlotId),
+                          let saved = storage.getOrUnknown(slot, in: specialSlotId),
+                          saved.manualThumbnailId == newID else {
+                        archive.releasePending(undo.mediaArchiveID)
+                        throw AgentCanvasError.writeFailed
+                    }
+                    return (saved, undo)
+                }
+            }
+            DispatchQueue.main.async {
+                switch result {
+                case .success(let value?):
+                    let (saved, undo) = value
+                    guard let self else { archive.releasePending(undo.mediaArchiveID); return }
+                    self.recordCommittedUndo(undo)
+                    ThumbnailProvider.shared.invalidateSlot(specialSlotId: specialSlotId, slot: slot)
+                    if self.displayedSpecialSlotId == specialSlotId {
+                        self.slots[slot] = saved
+                        self.refreshTrigger = UUID()
+                        self.recomputeAutoPreviews()
+                    }
+                    self.bumpCanvasSlotRevision()
+                    self.showFloatingNotice(FloatingNotice(
+                        title: jpegData == nil ? "已移除缩略图" : "已设置缩略图",
+                        subtitle: jpegData == nil ? "槽位 \(slot) 恢复自动预览" : "槽位 \(slot) · \(sourceLabel)",
+                        iconName: jpegData == nil ? "arrow.uturn.backward" : "photo.badge.checkmark",
+                        kind: .success))
+                case .success(nil): break
+                case .failure(let error):
+                    self?.transientUI.showToast("缩略图未保存：\(error.localizedDescription)")
+                }
+            }
         }
-
-        ThumbnailProvider.shared.invalidateSlot(specialSlotId: specialSlotId, slot: slot)
-
-        var newSlots = slots
-        newSlots[slot] = persisted
-        slots = newSlots
-        loadedSpecialSlotId = specialSlotId
-        refreshTrigger = UUID()
-        recomputeAutoPreviews()
-
-        NSLog("[ClipSlots] MANUAL THUMBNAIL SET specialSlot=\(specialSlotId) slot=\(slot) "
-            + "id=\(persisted.manualThumbnailId ?? "-") bytes=\(jpegData.count) source=\(sourceLabel)")
-        showFloatingNotice(FloatingNotice(
-            title: "已设置缩略图",
-            subtitle: "槽位 \(slot) · \(sourceLabel)",
-            iconName: "photo.badge.checkmark",
-            kind: .success
-        ))
     }
 
     func clearSlotWithConfirmation(_ slot: Int) {
@@ -7018,7 +7153,7 @@ final class SlotStoreObservable: ObservableObject {
                 }
                 func next(_ index: Int) {
                     if index < packs.count {
-                        self.importPack(from: packs[index]) { next(index + 1) }
+                        self.importPack(from: packs[index], completion: { next(index + 1) })
                         return
                     }
                     if !failures.isEmpty {
@@ -7067,8 +7202,8 @@ final class SlotStoreObservable: ObservableObject {
                 let sizeMB = Double(bytes) / (1024.0 * 1024.0)
                 if sizeMB > 50 {
                     let alert = NSAlert()
-                    alert.messageText = "包体积较大"
-                    alert.informativeText = String(format: "包体积约 %.1f MB，确认导出？", sizeMB)
+                    alert.messageText = AppInterfaceStrings.text("导出内容较大")
+                    alert.informativeText = String(format: AppInterfaceStrings.text("压缩前估算约 %.1f MB，实际包大小以导出结果为准。确认导出？"), sizeMB)
                     alert.addButton(withTitle: "确认导出")
                     alert.addButton(withTitle: "取消")
                     guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -7101,7 +7236,7 @@ final class SlotStoreObservable: ObservableObject {
         let panel = NSSavePanel()
         let df = DateFormatter()
         df.dateFormat = "yyyyMMdd"
-        panel.nameFieldStringValue = "ClipSlots_pack_\(df.string(from: Date())).clipslotspack"
+        panel.nameFieldStringValue = "ClipFlow_pack_\(df.string(from: Date())).clipslotspack"
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
         if #available(macOS 12.0, *) {
@@ -7144,7 +7279,7 @@ final class SlotStoreObservable: ObservableObject {
                     } else {
                         self.showFloatingNotice(FloatingNotice(
                             title: "导出成功",
-                            subtitle: "已导出 \(selection.totalGroupCount) 个槽位组",
+                            subtitle: "已导出 \(selection.totalGroupCount) 个槽位组 · \(ByteCountFormatter.string(fromByteCount: result.archiveBytes, countStyle: .file))",
                             iconName: "square.and.arrow.up.fill",
                             kind: .success))
                     }
@@ -7168,7 +7303,8 @@ final class SlotStoreObservable: ObservableObject {
     /// 主线程，大包会阻塞 runloop 导致转圈/无响应（导出早已后台化，导入却没有）。改为把整个
     /// 导入放到后台队列执行；仅「冲突弹窗」（必须主线程）与最终 UI 更新回到主线程。冲突弹窗通过
     /// DispatchQueue.main.sync 同步取用户选择后继续在后台推进。
-    func importPack(from packURL: URL, completion: (() -> Void)? = nil) {
+    func importPack(from packURL: URL, completion: (() -> Void)? = nil,
+                    resultCompletion: ((Result<PackImportResult, Error>) -> Void)? = nil) {
         let importer = PackImporter(maxChildSlots: specialSlotSettings.maxChildSlotsPerSpecialSlot)
 
         DispatchQueue.global(qos: .userInitiated).async {
@@ -7187,6 +7323,7 @@ final class SlotStoreObservable: ObservableObject {
                         subtitle: error.localizedDescription,
                         iconName: "xmark.circle.fill",
                         kind: .error))
+                    resultCompletion?(.failure(error))
                 }
                 return
             }
@@ -7198,6 +7335,7 @@ final class SlotStoreObservable: ObservableObject {
                         subtitle: "包内没有可导入的页面",
                         iconName: "tray",
                         kind: .warning))
+                    resultCompletion?(.failure(PackImportError.manifestCorrupt("槽位包为空")))
                 }
                 return
             }
@@ -7264,6 +7402,7 @@ final class SlotStoreObservable: ObservableObject {
                         subtitle: subtitle,
                         iconName: "square.and.arrow.down.fill",
                         kind: .success))
+                    resultCompletion?(.success(result))
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -7276,6 +7415,7 @@ final class SlotStoreObservable: ObservableObject {
                         subtitle: error.localizedDescription,
                         iconName: "xmark.circle.fill",
                         kind: .error))
+                    resultCompletion?(.failure(error))
                 }
             }
         }
@@ -7601,7 +7741,8 @@ final class SlotStoreObservable: ObservableObject {
 
         // UNDO-1 (v2.10.95): 保存/覆盖单槽（Cmd+Option+数字保存、自动存储落点、划词保存等的统一收口）
         // 算一步撤销。覆盖写不会销毁附件字节（存储层保留 + .trash 备份），故无需 materialize。
-        guard captureUndoSnapshot(title: "保存到槽位 \(targetSlot)") else { return }
+        guard captureUndoSnapshot(title: "保存到槽位 \(targetSlot)", affectedSlots: [targetSlot],
+                                  preservesAttachments: true) else { return }
 
         ThumbnailProvider.shared.invalidateSlot(specialSlotId: activeId, slot: targetSlot)
 
@@ -8366,24 +8507,5 @@ private extension String {
         let text = clipSlotsPlainTextFromHTML()
         if !text.isEmpty { return text }
         return fallback.isEmpty ? "[HTML]" : fallback
-    }
-}
-
-enum AppearanceDefaults {
-    static let key = "appearanceMode"
-
-    static func ensureDefaultLightIfNeeded() {
-        let defaults = UserDefaults.standard
-        guard defaults.object(forKey: key) == nil else { return }
-        defaults.set(ThemeMode.light.rawValue, forKey: key)
-    }
-
-    /// v2.10.93: 直读/直写主题档位。
-    /// 供**不需要观察**主题变化的调用方使用（例如"点一下切换外观"这个动作本身）——
-    /// 用 `@AppStorage` 会让宿主视图订阅主题变化，从而在切主题时被迫整棵重算；
-    /// 而动作只在被点击时读一次当前值，没有订阅的必要。
-    static var currentRawValue: String {
-        get { UserDefaults.standard.string(forKey: key) ?? ThemeMode.light.rawValue }
-        set { UserDefaults.standard.set(newValue, forKey: key) }
     }
 }

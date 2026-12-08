@@ -1,0 +1,1 @@
+function x(r,t){if(!new URLSearchParams(r[n(0)].search).has(n(1))||r[n(2)]?.[n(3)]===!1){t();return}r[n(4)](n(5),t,{once:!0})}function n(r,t){r=r-0;var o=e(),a=o[r];return a}function e(){var r=["location","project","__cloudBridge","entryCovered","addEventListener","workshop:interactive"];return e=function(){return r},e()}export{x as afterEntry};

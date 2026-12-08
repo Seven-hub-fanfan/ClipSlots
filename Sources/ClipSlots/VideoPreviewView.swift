@@ -17,7 +17,7 @@ struct VideoPreviewView: View {
             } else {
                 VStack(spacing: 10) {
                     ProgressView()
-                    Text("正在加载视频…")
+                    AppLocalizedText("正在加载视频…")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }

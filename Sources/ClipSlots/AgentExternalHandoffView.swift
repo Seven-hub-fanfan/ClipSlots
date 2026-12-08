@@ -126,7 +126,7 @@ public struct AgentExternalHandoffView: View {
                 Spacer(minLength: 0)
                 Button { showConfiguration.toggle(); error = nil } label: {
                     HStack(spacing: 6) {
-                        Text("了解 ClipSlots MCP")
+                        Text("了解 ClipFlow MCP")
                         Image(systemName: "arrow.up.right.square").font(.system(size: 11))
                     }
                 }
@@ -142,7 +142,7 @@ public struct AgentExternalHandoffView: View {
                 if showConfiguration {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
-                            Text("连接 ClipSlots MCP").font(.system(size: 18, weight: .semibold))
+                            Text("连接 ClipFlow MCP").font(.system(size: 18, weight: .semibold))
                             Text("将配置添加到客户端的 mcpServers，再重启客户端。连接后可读取「\(context.projectTitle)」的画布与产物。")
                                 .foregroundStyle(TapSkin.secondaryInk).lineSpacing(6)
                             Text(session.mcpConfigurationText ?? "配置无效")
@@ -165,7 +165,7 @@ public struct AgentExternalHandoffView: View {
                         RadialGradient(colors: [TapSkin.tone(0xffffff, 0x242424), .clear],
                                        center: .center, startRadius: 0, endRadius: 160)
                         HStack(spacing: layout.compact ? 44 : 64) {
-                            Image(nsImage: NSApp.applicationIconImage).resizable()
+                            Image(nsImage: ClipFlowAppArtwork.bundled ?? NSApp.applicationIconImage).resizable()
                                 .interpolation(.high).scaledToFit().frame(width: 76, height: 76)
                                 .accessibilityHidden(true)
                             AgentBrandIcon(identifier: session.selectedProviderID ?? "", size: 76)
@@ -179,7 +179,7 @@ public struct AgentExternalHandoffView: View {
                             Text("在 \(session.selectedProvider?.name ?? "Agent") 里继续这个项目")
                                 .font(.system(size: 18, weight: .semibold))
                                 .accessibilityIdentifier("agent-external-title")
-                            Text("打开 \(session.selectedProvider?.name ?? "客户端") 并复制项目提示词，通过 MCP 连接 ClipSlots，继续当前项目。首次使用时，请先在客户端添加 ClipSlots MCP 配置。")
+                            Text("打开 \(session.selectedProvider?.name ?? "客户端") 并复制项目提示词，通过 MCP 连接 ClipFlow，继续当前项目。首次使用时，请先在客户端添加 ClipFlow MCP 配置。")
                                 .foregroundStyle(TapSkin.secondaryInk).lineSpacing(6)
                             Text(context.projectTitle).font(.system(size: 12)).foregroundStyle(TapSkin.secondaryInk)
                             if case .unavailable(let reason) = context.mcpReadiness {

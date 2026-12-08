@@ -51,11 +51,7 @@ final class AppUninstaller: ObservableObject {
     // MARK: - CLI 移除（系统鉴权弹窗）
 
     private func runPrivilegedCLIRemoval(completion: @escaping () -> Void) {
-        let target = CLIInstallManager.targetPath
-        // v2.10.3 (P2): safely single-quote the path (handles embedded quotes) so the
-        // shell command can't be broken/injected by an unusual install path.
-        let quotedTarget = "'" + target.replacingOccurrences(of: "'", with: "'\\''") + "'"
-        let shellCommand = "rm -f \(quotedTarget)"
+        let shellCommand = CLIInstallManager.uninstallScript
         let escaped = shellCommand
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
@@ -101,6 +97,10 @@ final class AppUninstaller: ObservableObject {
                                         skillManager: AgentSkillInstallManager) {
         // 使用运行中 App 的真实 bundle 路径（正常安装位置为 /Applications/ClipSlots.app）。
         let appURL = Bundle.main.bundleURL
+        let legacyAlias = appURL.deletingLastPathComponent().appendingPathComponent("ClipSlots.app")
+        let removeLegacyAlias = legacyAlias.standardizedFileURL != appURL.standardizedFileURL
+            && (try? fm.destinationOfSymbolicLink(atPath: legacyAlias.path)) != nil
+            && legacyAlias.resolvingSymlinksInPath() == appURL.resolvingSymlinksInPath()
         NSWorkspace.shared.recycle([appURL]) { [weak self] _, error in
             DispatchQueue.main.async {
                 guard let self = self else { return }
@@ -110,12 +110,13 @@ final class AppUninstaller: ObservableObject {
                     self.isBusy = false
                     let alert = NSAlert()
                     alert.messageText = "卸载失败"
-                    alert.informativeText = "无法将 ClipSlots.app 移入废纸篓，已中止卸载，您的槽位数据与 Agent Skill 未被删除。请手动将 App 拖入废纸篓后重试。"
+                    alert.informativeText = "无法将 ClipFlow.app 移入废纸篓，已中止卸载，您的槽位数据与 Agent Skill 未被删除。请手动将 App 拖入废纸篓后重试。"
                     alert.alertStyle = .warning
                     alert.addButton(withTitle: "好的")
                     alert.runModal()
                     return
                 }
+                if removeLegacyAlias { try? self.fm.removeItem(at: legacyAlias) }
                 // App 已入废纸篓，再执行不可逆的删除。
                 // 1) 删除槽位数据（home 目录，无需鉴权）
                 if deleteData {

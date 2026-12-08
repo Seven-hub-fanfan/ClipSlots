@@ -31,9 +31,9 @@ struct CanvasAspectPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("画面比例").font(.system(size: 12, weight: .medium)).foregroundColor(TapSkin.chromeInkDim)
+            AppLocalizedText("画面比例").font(.system(size: 12, weight: .medium)).foregroundColor(TapSkin.chromeInkDim)
             if options.isEmpty {
-                Text("该模型未公布比例档位").font(.system(size: 12))
+                AppLocalizedText("该模型未公布比例档位").font(.system(size: 12))
             } else {
                 ScrollView {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
@@ -58,7 +58,7 @@ struct CanvasAspectPicker: View {
                             }
                             .buttonStyle(.plain)
                             .onHover { if $0 { hovered = option.value } else if hovered == option.value { hovered = nil } }
-                            .accessibilityLabel("画面比例 \(option.label)")
+                            .localizedAccessibilityLabel("画面比例 %@", localizedArguments: { language in [String(describing: (option.label))] })
                             .accessibilityIdentifier("canvas-ratio-" + option.value)
                             .accessibilityAddTraits(selected == option.value ? [.isSelected] : [])
                         }

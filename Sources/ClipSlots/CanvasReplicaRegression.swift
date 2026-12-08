@@ -478,16 +478,23 @@ extension CanvasWorkspaceView {
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set("tika", forKey: AgentBackendScope.workspace.preferenceKey)
         defaults.set("colorful", forKey: AppSkin.defaultsKey)
-        defaults.set("dark", forKey: AppearanceDefaults.key)
         LaunchDefaults.applyForUpdate(defaults: defaults, build: "fixture-new-build")
         check(defaults.string(forKey: AppSkin.defaultsKey) == "minimal"
-              && defaults.string(forKey: AppearanceDefaults.key) == "light"
-              && defaults.string(forKey: AgentBackendScope.workspace.preferenceKey) == "deepseek"
+              && defaults.string(forKey: AppearanceDefaults.key) == "dark"
+              && defaults.string(forKey: SlotNumberStyle.preferenceKey) == "dotMatrix"
+              && defaults.string(forKey: GroupTabAppearance.preferenceKey) == "wild"
+              && defaults.string(forKey: AgentBackendScope.workspace.preferenceKey) == "tika"
               && defaults.string(forKey: AgentBackendScope.sidebar.preferenceKey) == "deepseek",
-              "new build resets minimal light and both DeepSeek scopes")
-        defaults.set("dark", forKey: AppearanceDefaults.key)
+              "first launch uses the appearance defaults and preserves an existing backend")
+        defaults.set("light", forKey: AppearanceDefaults.key)
+        defaults.set("classic", forKey: SlotNumberStyle.preferenceKey)
+        defaults.set("gentle", forKey: GroupTabAppearance.preferenceKey)
         LaunchDefaults.applyForUpdate(defaults: defaults, build: "fixture-new-build")
-        check(defaults.string(forKey: AppearanceDefaults.key) == "dark", "same build retains manual appearance choice")
+        LaunchDefaults.applyForUpdate(defaults: defaults, build: "fixture-next-build")
+        check(defaults.string(forKey: AppearanceDefaults.key) == "light"
+              && defaults.string(forKey: SlotNumberStyle.preferenceKey) == "classic"
+              && defaults.string(forKey: GroupTabAppearance.preferenceKey) == "gentle",
+              "app updates retain all explicit appearance choices")
         let report: [String: Any] = ["passed": passed, "failures": failures,
                                      "expectedCrateSubmissions": 23, "systemInputValidated": false,
                                      "scope": "native router, actual generated result slots, local Crate fixture, canvas-only colors"]

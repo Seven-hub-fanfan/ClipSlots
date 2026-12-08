@@ -35,7 +35,7 @@ else:
                else ["--timestamp=none"]) + ["--sign", identity]
 
 for binary in sorted((app / "Contents/MacOS").iterdir()):
-    if binary.is_file() and os.access(binary, os.X_OK) and binary.name != info["CFBundleExecutable"]:
+    if binary.is_file() and not binary.is_symlink() and os.access(binary, os.X_OK) and binary.name != info["CFBundleExecutable"]:
         subprocess.run(["/usr/bin/codesign", "--force"] + signing + [str(binary)], check=True)
 subprocess.run(["/usr/bin/codesign", "--force"] + signing + [str(app)], check=True)
 subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)], check=True)

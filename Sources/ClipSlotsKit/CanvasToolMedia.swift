@@ -214,13 +214,13 @@ private final class MediaLease {
         guard synthesizer == nil else { throw CanvasToolError.invalid("配音正在导出") }
         let utterance = AVSpeechUtterance(string: config.text)
         utterance.voice = AVSpeechSynthesisVoice(identifier: config.voiceID)
-            ?? AVSpeechSynthesisVoice(language: "zh-CN")
+            ?? AVSpeechSynthesisVoice(language: config.language ?? "zh-CN")
         utterance.rate = Float(min(AVSpeechUtteranceMaximumSpeechRate,
                                   max(AVSpeechUtteranceMinimumSpeechRate, Float(config.rate))))
         utterance.pitchMultiplier = Float(min(2, max(0.5, config.pitch)))
         utterance.volume = Float(min(1, max(0, config.volume)))
         let engine = AVSpeechSynthesizer(); synthesizer = engine
-        let sink = SpeechSink(url: url)
+        let sink = SpeechSink(url: url, sampleRate: config.sampleRate)
         return try await withTaskCancellationHandler(operation: {
             try await withCheckedThrowingContinuation { continuation in
                 finish = { [weak self] result in
@@ -240,17 +240,52 @@ private final class MediaLease {
 private final class SpeechSink {
     let url: URL; private let lock = NSLock()
     private var file: AVAudioFile?; private var ended = false
-    init(url: URL) { self.url = url }
+    private let sampleRate: Int?
+    private var converter: AVAudioConverter?
+    init(url: URL, sampleRate: Int?) { self.url = url; self.sampleRate = sampleRate }
     func consume(_ buffer: AVAudioBuffer) -> Result<URL, Error>? {
         lock.lock(); defer { lock.unlock() }
         guard !ended, let pcm = buffer as? AVAudioPCMBuffer else { return nil }
         do {
             if pcm.frameLength == 0 {
+                if let converter, let file { try convert(nil, through: converter, to: file) }
                 ended = true; let written = file != nil; file = nil
                 return written ? .success(url) : .failure(CanvasToolError.invalid("系统语音未输出音频"))
             }
-            if file == nil { file = try AVAudioFile(forWriting: url, settings: pcm.format.settings) }
-            try file?.write(from: pcm); return nil
+            if file == nil {
+                if let sampleRate, Double(sampleRate) != pcm.format.sampleRate,
+                   let target = AVAudioFormat(commonFormat: pcm.format.commonFormat,
+                       sampleRate: Double(sampleRate), channels: pcm.format.channelCount, interleaved: pcm.format.isInterleaved) {
+                    guard let resampler = AVAudioConverter(from: pcm.format, to: target) else {
+                        throw CanvasToolError.invalid("无法转换配音采样率")
+                    }
+                    converter = resampler
+                    file = try AVAudioFile(forWriting: url, settings: target.settings,
+                        commonFormat: target.commonFormat, interleaved: target.isInterleaved)
+                } else {
+                    file = try AVAudioFile(forWriting: url, settings: pcm.format.settings,
+                        commonFormat: pcm.format.commonFormat, interleaved: pcm.format.isInterleaved)
+                }
+            }
+            if let converter, let file { try convert(pcm, through: converter, to: file) }
+            else { try file?.write(from: pcm) }
+            return nil
         } catch { ended = true; file = nil; return .failure(error) }
+    }
+
+    private func convert(_ source: AVAudioPCMBuffer?, through converter: AVAudioConverter, to file: AVAudioFile) throws {
+        let ratio = converter.outputFormat.sampleRate / converter.inputFormat.sampleRate
+        let frames = AVAudioFrameCount(ceil(Double(source?.frameLength ?? 0) * ratio) + 512)
+        guard let output = AVAudioPCMBuffer(pcmFormat: converter.outputFormat, frameCapacity: frames)
+        else { throw CanvasToolError.invalid("无法为配音分配音频缓冲") }
+        var pending = source
+        var failure: NSError?
+        let status = converter.convert(to: output, error: &failure) { _, state in
+            if let next = pending { pending = nil; state.pointee = .haveData; return next }
+            state.pointee = source == nil ? .endOfStream : .noDataNow
+            return nil
+        }
+        if status == .error { throw failure ?? CanvasToolError.invalid("配音采样率转换失败") as NSError }
+        if output.frameLength > 0 { try file.write(from: output) }
     }
 }

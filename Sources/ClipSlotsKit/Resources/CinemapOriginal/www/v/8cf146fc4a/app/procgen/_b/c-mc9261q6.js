@@ -1,0 +1,1 @@
+function n(t,a){t=t-0;var e=r(),o=e[t];return o}import{_ as c}from"./c-gu6yfben.js";function r(){var t=["document","documentElement","dataset"];return r=function(){return t},r()}function u(){try{return window.top!==window&&window.top[n(0)]?.[n(1)]?.[n(2)].embed==="tapnow"}catch{return!1}}var x=c({"dist/app/procgen/shell/embed.js"(){}});export{u as e,x as i};

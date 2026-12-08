@@ -115,10 +115,12 @@ public struct PreparedGenerationRequest: Sendable {
     public let inputFiles: [GenerationInputFile]
     let arguments: [String]
     let referenceVersion: String?
+    let byteArtistCredential: String?
     init(capability: GenerationCapability, input: GenerationInput, inputFiles: [GenerationInputFile],
-         arguments: [String], referenceVersion: String? = nil) {
+         arguments: [String], referenceVersion: String? = nil, byteArtistCredential: String? = nil) {
         self.capability = capability; self.input = input; self.inputFiles = inputFiles
         self.arguments = arguments; self.referenceVersion = referenceVersion
+        self.byteArtistCredential = byteArtistCredential
     }
 }
 
@@ -131,19 +133,24 @@ public struct GenerationTaskHandle: Codable, Equatable, Sendable {
     public let outputBindings: [GenerationOutputBinding]
     public let cliVersion: String?
     public let seed: Int?
+    public let byteArtistEdition: ByteArtistCLIEdition?
+    public let byteArtistCredential: String?
 
     public init(context: GenerationProviderContext, taskID: String, capabilityID: String,
                 capabilityRevision: String = "", kind: GenerationArtifactKind,
                 outputBindings: [GenerationOutputBinding] = [], cliVersion: String? = nil,
-                seed: Int? = nil) throws {
+                seed: Int? = nil, byteArtistEdition: ByteArtistCLIEdition? = nil,
+                byteArtistCredential: String? = nil) throws {
         try GenerationWire.validateIdentifier(taskID)
         self.context = context; self.taskID = taskID; self.capabilityID = capabilityID
         self.capabilityRevision = capabilityRevision; self.kind = kind
         self.outputBindings = outputBindings; self.cliVersion = cliVersion; self.seed = seed
+        self.byteArtistEdition = byteArtistEdition; self.byteArtistCredential = byteArtistCredential
     }
 
     enum CodingKeys: String, CodingKey {
         case context, taskID, taskId, capabilityID, capabilityRevision, kind, outputBindings, cliVersion, seed
+        case byteArtistEdition, byteArtistCredential
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -154,7 +161,9 @@ public struct GenerationTaskHandle: Codable, Equatable, Sendable {
             kind: c.decodeIfPresent(GenerationArtifactKind.self, forKey: .kind) ?? .image,
             outputBindings: c.decodeIfPresent([GenerationOutputBinding].self, forKey: .outputBindings) ?? [],
             cliVersion: c.decodeIfPresent(String.self, forKey: .cliVersion),
-            seed: c.decodeIfPresent(Int.self, forKey: .seed))
+            seed: c.decodeIfPresent(Int.self, forKey: .seed),
+            byteArtistEdition: c.decodeIfPresent(ByteArtistCLIEdition.self, forKey: .byteArtistEdition),
+            byteArtistCredential: c.decodeIfPresent(String.self, forKey: .byteArtistCredential))
     }
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -162,6 +171,8 @@ public struct GenerationTaskHandle: Codable, Equatable, Sendable {
         try c.encode(capabilityID, forKey: .capabilityID); try c.encode(capabilityRevision, forKey: .capabilityRevision)
         try c.encode(kind, forKey: .kind); try c.encode(outputBindings, forKey: .outputBindings)
         try c.encodeIfPresent(cliVersion, forKey: .cliVersion); try c.encodeIfPresent(seed, forKey: .seed)
+        try c.encodeIfPresent(byteArtistEdition, forKey: .byteArtistEdition)
+        try c.encodeIfPresent(byteArtistCredential, forKey: .byteArtistCredential)
     }
 }
 

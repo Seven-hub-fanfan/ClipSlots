@@ -108,7 +108,7 @@ struct AgentInstalledApplicationList: View {
         VStack(spacing: 4) {
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass").foregroundStyle(TapSkin.secondaryInk)
-                TextField(kind == "app" ? "搜索应用" : "搜索技能", text: $search).textFieldStyle(.plain)
+                TextField(localized: kind == "app" ? "搜索应用" : "搜索技能", text: $search).textFieldStyle(.plain)
                     .accessibilityIdentifier("market-installed-search")
             }.font(.system(size: 12)).padding(.horizontal, 12).frame(height: 32)
                 .background(TapSkin.tone(0xefeff0, 0x353535), in: RoundedRectangle(cornerRadius: 12))
@@ -154,7 +154,7 @@ struct AgentInstalledApplicationList: View {
                             .accessibilityIdentifier("agent-skill-pick-" + item.id)
                     }
                     if items.isEmpty && locals.isEmpty {
-                        Text(search.isEmpty ? "尚未添加\(kind == "app" ? "应用" : "技能")" : "没有匹配结果")
+                        AppLocalizedText(search.isEmpty ? (kind == "app" ? "尚未添加应用" : "尚未添加技能") : "没有匹配结果")
                             .font(.system(size: 12)).foregroundStyle(TapSkin.secondaryInk).padding(20)
                     }
                 }

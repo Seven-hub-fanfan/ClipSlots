@@ -399,7 +399,7 @@ func runAgentRunGatewayTests(_ t: TestRunner) {
         let secret = "private-user-body-and-api-key"
         let start = try gatewayInitial()
         let frames = (0..<160).map { index in
-            try! gatewayFrame("note", "secret-event-\(secret)-\(index)", ["message": .string(secret)])
+            try! gatewayFrame("note", "private-event-\(index)", ["message": .string(secret)])
         }.reduce(start, +) + (try gatewayDone())
         let script = GatewayScript([gatewayHTTP("POST", "/runs"), gatewayQuery()], [.init(chunks: [frames])])
         let backend = AgentGatewayBackend(baseURL: gatewayRoot, binding: gatewayBinding, journalRoot: root,
@@ -432,6 +432,42 @@ func runAgentRunGatewayTests(_ t: TestRunner) {
             "invalid metrics cannot escape sanitization")
         c.check(try !String(decoding: direct.export(), as: UTF8.self).contains(secret),
                 "tool correlation never includes raw call identity")
+    }
+
+    gatewayCase(t, "split credentials never enter events or journal") { c, root in
+        let secret = "fixture-key-split-123"
+        var frames = try gatewayInitial()
+        for (index, character) in ("before " + secret + " after").enumerated() {
+            frames += try gatewayFrame("content", "piece-\(index)", [
+                "messageID": .string(gatewayMessageID), "delta": .string(String(character))
+            ])
+        }
+        frames += try gatewayDone()
+        let script = GatewayScript([gatewayHTTP("POST", "/runs"), gatewayQuery()], [.init(chunks: [frames])])
+        let backend = AgentGatewayBackend(baseURL: gatewayRoot, binding: gatewayBinding, journalRoot: root,
+            apiKeyProvider: { secret }, transport: script, timing: GatewayClock().timing)
+        let events = GatewayEvents()
+        let result = try await backend.run(history: [.init(role: .user, content: "hello")],
+            config: .init(), tools: nil, onEvent: { await events.receive($0) })
+        c.check(result.first?.content == "before [已隐藏] after", "split credential removed from complete message")
+        c.check(await events.content == "before [已隐藏] after", "streamed content never exposes split credential")
+        let stored = try AgentGatewayJournalStore(baseURL: gatewayRoot, binding: gatewayBinding, root: root).load()
+        c.check(stored.messages.first?.content == "before [已隐藏] after", "reopened journal contains only protected deltas")
+    }
+
+    gatewayCase(t, "credential-bearing cursor rejected") { c, root in
+        let secret = "fixture-cursor-secret"
+        let frames = try gatewayInitial() + gatewayFrame("note", "event-" + secret, ["message": "ignored"])
+        let script = GatewayScript([gatewayHTTP("POST", "/runs"), gatewayQuery()], [.init(chunks: [frames])])
+        let backend = AgentGatewayBackend(baseURL: gatewayRoot, binding: gatewayBinding, journalRoot: root,
+            apiKeyProvider: { secret }, transport: script, timing: GatewayClock().timing)
+        do {
+            _ = try await backend.run(history: [.init(role: .user, content: "hello")], config: .init(), tools: nil, onEvent: { _ in })
+            c.check(false, "malicious cursor must not be accepted")
+        } catch {
+            let stored = try AgentGatewayJournalStore(baseURL: gatewayRoot, binding: gatewayBinding, root: root).load()
+            c.check(stored.cursor?.contains(secret) != true, "credential-bearing cursor not written to journal")
+        }
     }
 
     gatewayCase(t, "versioned image and reasoning history") { c, root in

@@ -1,0 +1,39 @@
+[
+  {
+    "path": "original/desktop-shell-v2-C5teb5Pv.js",
+    "source": "/Applications/TapNow.app/Contents/Resources/web/assets/desktop-shell-v2-C5teb5Pv.js",
+    "bytes": 15856,
+    "sha256": "8634c4496b290a16a2a5f7909b4ed128d981e5a3daa9177cf3a3da6d54a419b3"
+  },
+  {
+    "path": "original/desktop-shell-v2-C0sAQzBZ.css",
+    "source": "/Applications/TapNow.app/Contents/Resources/web/assets/desktop-shell-v2-C0sAQzBZ.css",
+    "bytes": 27831,
+    "sha256": "b08fade77be7cca9d903b4828db4758681dcb95f390dade90a8790eb176d5e41"
+  },
+  {
+    "path": "original/main-BeyZPbae.css",
+    "source": "/Applications/TapNow.app/Contents/Resources/web/assets/main-BeyZPbae.css",
+    "bytes": 1287412,
+    "sha256": "1728702a83481dfa257cfd7934e609448a6d822111ce9daddd2c882cca827fef"
+  },
+  {
+    "path": "original/vendor-react-BubnnFLy.js",
+    "source": "/Applications/TapNow.app/Contents/Resources/web/assets/vendor-react-BubnnFLy.js",
+    "bytes": 228660,
+    "sha256": "c28ef55b4de907b0e259ebfd726f3a7ec1c0180f689da0deedcd393e2fe8ac57"
+  },
+  {
+    "path": "original/vendor-runtime-DdP4WYnU.js",
+    "source": "/Applications/TapNow.app/Contents/Resources/web/assets/vendor-runtime-DdP4WYnU.js",
+    "bytes": 2375,
+    "sha256": "28950ec5615c6e5c67512ad7d19234a31508dca8f9adadef240d7f13ab160c5b"
+  },
+  {
+    "component": "kt",
+    "bytes": 3036,
+    "sha256": "c595b51cf3b1e92fbce7c3e13b87e3f60ccf7aebffa96795bb5ec87b0915d4a1",
+    "bodyModified": false,
+    "constantsModified": false
+  }
+]

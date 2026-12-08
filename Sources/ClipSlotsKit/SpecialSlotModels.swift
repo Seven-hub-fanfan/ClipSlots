@@ -39,6 +39,8 @@ public struct SpecialSlot: Codable, Identifiable, Equatable {
     public var sourceType: SpecialSlotSourceType
     public var sourcePath: String?
     public var pageId: String = "default_page"   // v2.4: 所属页面 ID
+    /// Display hierarchy only. Slot data and canvas links are still keyed by group ID.
+    public var parentGroupId: String?
     public var order: Int = 0                    // v2.4: 页面内的排序
     /// v2.9.41: 「请求接收时刻」。并行 create-group 时，各 CLI 进程抢锁的先后是
     /// 不确定的，若在写入完成时才分配 order，最终顺序反映的是「谁先抢到锁」而非
@@ -51,7 +53,8 @@ public struct SpecialSlot: Codable, Identifiable, Equatable {
 
     public init(id: String, name: String, icon: String = "folder", colorHex: String? = nil,
          sourceType: SpecialSlotSourceType, sourcePath: String? = nil,
-         pageId: String = "default_page", order: Int = 0, requestedAt: Date? = nil,
+         pageId: String = "default_page", parentGroupId: String? = nil,
+         order: Int = 0, requestedAt: Date? = nil,
          createdAt: Date, updatedAt: Date) {
         self.id = id
         self.name = name
@@ -60,6 +63,7 @@ public struct SpecialSlot: Codable, Identifiable, Equatable {
         self.sourceType = sourceType
         self.sourcePath = sourcePath
         self.pageId = pageId
+        self.parentGroupId = parentGroupId
         self.order = order
         self.requestedAt = requestedAt
         self.createdAt = createdAt
@@ -76,6 +80,7 @@ public struct SpecialSlot: Codable, Identifiable, Equatable {
         sourceType = try c.decodeIfPresent(SpecialSlotSourceType.self, forKey: .sourceType) ?? .manual
         sourcePath = try c.decodeIfPresent(String.self, forKey: .sourcePath)
         pageId = try c.decodeIfPresent(String.self, forKey: .pageId) ?? "default_page"
+        parentGroupId = try c.decodeIfPresent(String.self, forKey: .parentGroupId)
         order = try c.decodeIfPresent(Int.self, forKey: .order) ?? 0
         requestedAt = try c.decodeIfPresent(Date.self, forKey: .requestedAt)
         createdAt = try c.decode(Date.self, forKey: .createdAt)
@@ -246,6 +251,7 @@ public enum SpecialSlotError: Error, LocalizedError {
     case defaultGroupProtected
     /// 组 id 不符合调用方要求的形态（v2.13.0：`ensureReservedGroup` 只接受保留组 id）。
     case invalidGroupId
+    case invalidGroupParent
 
     public var errorDescription: String? {
         switch self {
@@ -257,6 +263,7 @@ public enum SpecialSlotError: Error, LocalizedError {
         case .indexCorrupted: return "槽位组索引文件损坏"
         case .defaultGroupProtected: return "默认槽位组受保护，无法删除"
         case .invalidGroupId: return "槽位组 id 无效"
+        case .invalidGroupParent: return "只能移动到同一页面内的其他槽位组，且不能移动到自己的下级"
         }
     }
 }

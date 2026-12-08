@@ -38,14 +38,14 @@ struct AgentInteractionView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(request.kind == .questions ? "需要你的回答" : "等待本次操作授权",
+            Label(localizedContent: { language in request.kind == .questions ? AppInterfaceStrings.text("需要你的回答", language: language) : AppInterfaceStrings.text("等待本次操作授权", language: language) },
                   systemImage: request.kind == .questions ? "questionmark.bubble" : "hand.raised")
                 .font(.system(size: 13, weight: .semibold))
             if request.state != .pending || !request.isPending {
-                Text(request.state == .pending ? "请核对原请求是否仍可回答" : request.state.summary).font(.system(size: 12))
+                AppLocalizedText(content: { language in request.state == .pending ? AppInterfaceStrings.text("请核对原请求是否仍可回答", language: language) : request.state.summary }).font(.system(size: 12))
                     .accessibilityIdentifier("agent-decision-state")
                 if request.canReconcile && !request.state.accepted {
-                    Button("核对原回复") {
+                    Button(localized: "核对原回复") {
                         submitting = true
                         Task { await model.reconcile(request); submitting = false }
                     }
@@ -53,7 +53,7 @@ struct AgentInteractionView: View {
                     .accessibilityIdentifier("agent-reconcile-decision")
                 }
                 if request.canSendSaved {
-                    Button("发送已保存回答") {
+                    Button(localized: "发送已保存回答") {
                         submitting = true
                         Task { await model.sendSaved(request); submitting = false }
                     }
@@ -63,7 +63,7 @@ struct AgentInteractionView: View {
             } else if !request.batchItems.isEmpty { batchForm }
             else if request.kind == .questions { questionForm }
             else { approvalForm }
-            Button("停止本轮") { model.stop() }.font(.system(size: 11))
+            Button(localized: "停止本轮") { model.stop() }.font(.system(size: 11))
                 .accessibilityIdentifier("agent-stop-interaction")
         }
         .buttonStyle(.bordered)
@@ -97,13 +97,13 @@ struct AgentInteractionView: View {
             batchRow(offset, item)
         }
         costForm
-        Button("全部拒绝") {
+        Button(localized: "全部拒绝") {
             for offset in request.batchItems.indices { itemDecisions[offset] = "decline" }
             modifications = [:]; modifiedFields = [:]
         }
         .disabled(!request.batchItems.allSatisfy { AgentInteraction.decisions($0).contains("decline") })
         .accessibilityIdentifier("agent-batch-decline-all")
-        Button("提交逐项决定") { submit(batchResult) }
+        Button(localized: "提交逐项决定") { submit(batchResult) }
             .disabled(!request.accepts(batchResult) || submitting || !request.isPending)
             .accessibilityIdentifier("agent-submit-batch-decisions")
     }
@@ -113,18 +113,18 @@ struct AgentInteractionView: View {
         let action = item["action"]?.stringValue ?? ""
         let fields = item["allowedModifications"]?.arrayValue?.compactMap(\.stringValue) ?? []
         return VStack(alignment: .leading, spacing: 8) {
-            Text("项目 \(index) · \(action)").font(.system(size: 12, weight: .medium))
+            AppLocalizedText("项目 %@ · %@", localizedArguments: { language in [String(describing: (index)), String(describing: (action))] }).font(.system(size: 12, weight: .medium))
             if let title = item["title"]?.stringValue { Text(title).font(.system(size: 12)) }
             if let preview = item["preview"]?.stringValue { Text(preview).font(.system(size: 12)).textSelection(.enabled) }
             if let command = item["command"]?.stringValue {
                 Text(command).font(.system(size: 12)).textSelection(.enabled)
             }
-            if let path = item["path"]?.stringValue { Text("路径：\(path)").font(.system(size: 12)).textSelection(.enabled) }
-            Picker("决定", selection: Binding(get: { itemDecisions[offset] ?? "" },
+            if let path = item["path"]?.stringValue { AppLocalizedText("路径：%@", localizedArguments: { language in [String(describing: (path))] }).font(.system(size: 12)).textSelection(.enabled) }
+            Picker(localized: "决定", selection: Binding(get: { itemDecisions[offset] ?? "" },
                                               set: { itemDecisions[offset] = $0 })) {
-                Text("请选择").tag("")
+                AppLocalizedText("请选择").tag("")
                 ForEach(AgentInteraction.decisions(item), id: \.self) { decision in
-                    Text(decision == "accept" ? "允许本次" : "拒绝").tag(decision)
+                    AppLocalizedText(decision == "accept" ? "允许本次" : "拒绝").tag(decision)
                 }
             }.accessibilityIdentifier("agent-batch-decision-\(offset)")
             if itemDecisions[offset] == "accept" {
@@ -158,7 +158,7 @@ struct AgentInteractionView: View {
 
     @ViewBuilder private func modificationEditor(_ offset: Int, _ field: String, _ item: JSONValue) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Toggle("修改 \(field)", isOn: Binding(
+            Toggle(localized: "修改 %@", localizedArguments: { language in [String(describing: (field))] }, isOn: Binding(
                 get: { modifiedFields[offset]?.contains(field) == true },
                 set: { enabled in
                     if enabled {
@@ -171,29 +171,29 @@ struct AgentInteractionView: View {
                 }))
                 .accessibilityIdentifier("agent-batch-edit-\(offset)-\(field)")
             if modifiedFields[offset]?.contains(field) == true {
-                Picker("内容类型", selection: Binding(
+                Picker(localized: "内容类型", selection: Binding(
                     get: { modificationType(offset, field, item) },
                     set: { modificationTypes[offset, default: [:]][field] = $0 })) {
-                    Text("文本").tag("text")
-                    Text("数值").tag("number")
-                    Text("布尔值").tag("bool")
-                    Text("结构化内容").tag("json")
+                    AppLocalizedText("文本").tag("text")
+                    AppLocalizedText("数值").tag("number")
+                    AppLocalizedText("布尔值").tag("bool")
+                    AppLocalizedText("结构化内容").tag("json")
                 }.accessibilityIdentifier("agent-batch-type-\(offset)-\(field)")
                 let binding = Binding(get: { modifications[offset]?[field] ?? "" },
                     set: { modifications[offset, default: [:]][field] = $0 })
                 if modificationType(offset, field, item) == "bool" {
-                    Picker("新值", selection: binding) {
-                        Text("是").tag("true")
-                        Text("否").tag("false")
+                    Picker(localized: "新值", selection: binding) {
+                        AppLocalizedText("是").tag("true")
+                        AppLocalizedText("否").tag("false")
                     }.accessibilityIdentifier("agent-batch-modification-\(offset)-\(field)")
                 } else {
-                    TextField(modificationType(offset, field, item) == "json" ? "输入 JSON 内容" : "输入新值",
+                    TextField(localized: modificationType(offset, field, item) == "json" ? "输入 JSON 内容" : "输入新值",
                         text: binding, axis: .vertical)
                         .lineLimit(1...6)
                         .accessibilityIdentifier("agent-batch-modification-\(offset)-\(field)")
                 }
                 if modificationValue(offset, field, item) == nil {
-                    Text("请填写有效的\(modificationType(offset, field, item) == "number" ? "数值" : "内容")")
+                    AppLocalizedText("请填写有效的%@", localizedArguments: { language in [String(describing: (modificationType(offset, field, item) == "number" ? AppInterfaceStrings.text("数值", language: language) : AppInterfaceStrings.text("内容", language: language)))] })
                         .font(.system(size: 11)).foregroundColor(.red)
                 }
             }
@@ -228,14 +228,14 @@ struct AgentInteractionView: View {
                                 SecureField("输入回答", text: binding)
                                     .accessibilityIdentifier("agent-question-\(question.id)")
                             } else {
-                                TextField("输入回答", text: binding)
+                                TextField(localized: "输入回答", text: binding)
                                     .accessibilityIdentifier("agent-question-\(question.id)")
                             }
                         }
                     }
                 }
                 costForm
-                Button("提交回答") { submit(result) }
+                Button(localized: "提交回答") { submit(result) }
                     .disabled(!request.accepts(result) || submitting || !request.isPending)
                     .accessibilityIdentifier("agent-submit-answers")
     }
@@ -250,7 +250,7 @@ struct AgentInteractionView: View {
                     Text(command).font(.system(size: 12)).textSelection(.enabled)
                 }
                 if let cwd = request.params["cwd"]?.stringValue {
-                    Text("目录：\(cwd)").font(.system(size: 11)).textSelection(.enabled)
+                    AppLocalizedText("目录：%@", localizedArguments: { language in [String(describing: (cwd))] }).font(.system(size: 11)).textSelection(.enabled)
                 }
                 if let reason = request.params["reason"]?.stringValue {
                     Text(reason).font(.system(size: 12)).textSelection(.enabled)
@@ -258,22 +258,22 @@ struct AgentInteractionView: View {
                 if request.kind == .fileApproval {
                     let changes = request.params["item"]?["changes"]?.arrayValue ?? []
                     ForEach(Array(changes.enumerated()), id: \.offset) { _, change in
-                        DisclosureGroup(change["path"]?.stringValue ?? "文件变更") {
-                            Text(change["diff"]?.stringValue ?? "未提供差异正文")
+                        DisclosureGroup(localizedContent: { language in change["path"]?.stringValue ?? AppInterfaceStrings.text("文件变更", language: language) }) {
+                            AppLocalizedText(content: { language in change["diff"]?.stringValue ?? AppInterfaceStrings.text("未提供差异正文", language: language) })
                                 .font(.system(size: 11)).textSelection(.enabled)
                         }
                     }
                 }
-                DisclosureGroup("查看完整请求") {
+                DisclosureGroup(localizedContent: { language in AppInterfaceStrings.text("查看完整请求", language: language) }) {
                     Text((try? request.params.encodedText(pretty: true)) ?? "")
                         .font(.system(size: 11)).textSelection(.enabled)
                 }.font(.system(size: 11))
                 costForm
                 HStack {
-                    Button("拒绝") { submit(withCost(["decision": "decline"])) }
+                    Button(localized: "拒绝") { submit(withCost(["decision": "decline"])) }
                         .disabled(!request.accepts(withCost(["decision": "decline"])) || submitting || !request.isPending)
                         .accessibilityIdentifier("agent-decline")
-                    Button("允许本次") { submit(withCost(["decision": "accept"])) }
+                    Button(localized: "允许本次") { submit(withCost(["decision": "accept"])) }
                         .disabled(!request.accepts(withCost(["decision": "accept"])) || submitting || !request.isPending)
                         .accessibilityIdentifier("agent-approve-once")
                 }
@@ -282,7 +282,7 @@ struct AgentInteractionView: View {
     @ViewBuilder private var costForm: some View {
         if let cost = request.params["cost"] {
             VStack(alignment: .leading, spacing: 6) {
-                Text("费用授权").font(.system(size: 12, weight: .semibold))
+                AppLocalizedText("费用授权").font(.system(size: 12, weight: .semibold))
                 if let summary = cost["summary"]?.stringValue { Text(summary).font(.system(size: 12)) }
                 ForEach((cost.objectValue?.keys.sorted() ?? []).filter {
                     $0 != "summary" && $0 != "availableDecisions"
@@ -294,10 +294,10 @@ struct AgentInteractionView: View {
                 if cost.objectValue == nil {
                     Text((try? cost.encodedText(pretty: true)) ?? "").font(.system(size: 12))
                 }
-                Picker("费用决定", selection: $costDecision) {
-                    Text("请选择").tag("")
+                Picker(localized: "费用决定", selection: $costDecision) {
+                    AppLocalizedText("请选择").tag("")
                     ForEach(AgentInteraction.decisions(cost), id: \.self) { decision in
-                        Text(decision == "accept" ? "允许费用" : "拒绝费用").tag(decision)
+                        AppLocalizedText(content: { language in decision == "accept" ? AppInterfaceStrings.text("允许费用", language: language) : AppInterfaceStrings.text("拒绝费用", language: language) }).tag(decision)
                     }
                 }.accessibilityIdentifier("agent-cost-decision")
             }

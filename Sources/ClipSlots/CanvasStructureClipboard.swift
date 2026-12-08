@@ -5,7 +5,6 @@ import ClipSlotsKit
 enum CanvasStructureClipboard {
     static let type = NSPasteboard.PasteboardType("com.clipslots.canvas-structure")
     static var capture: CanvasStructureCapture?
-    static var pasteCount = 0
 
     static func matchesPasteboard() -> Bool {
         guard let capture else { return false }
@@ -17,7 +16,8 @@ extension CanvasWorkspaceView {
     @discardableResult
     func copyCanvasStructure(duplicate: Bool = false) -> Bool {
         do {
-            guard editingNodeId == nil, canvas.flushSave() else { return false }
+            guard editingNodeId == nil else { return false }
+            guard canvas.flushSave() else { throw AgentCanvasError.writeFailed }
             let roots = canvas.selectedGroupID.map { [$0] } ?? Array(canvas.selectedNodeIds)
             let capture = try CanvasStructureCapture(projectID: canvas.activeProjectId,
                 document: canvas.gatewayDocument(), roots: roots, root: ClipSlotsPaths.dataRoot) { node in
@@ -36,7 +36,6 @@ extension CanvasWorkspaceView {
                 return pasteCanvasStructure(capture, delta: CGSize(width: 40 / max(zoom, 0.01), height: 40 / max(zoom, 0.01)))
             }
             CanvasStructureClipboard.capture = capture
-            CanvasStructureClipboard.pasteCount = 0
             let pb = NSPasteboard.general
             pb.clearContents()
             pb.setString(capture.token, forType: CanvasStructureClipboard.type)
@@ -67,18 +66,16 @@ extension CanvasWorkspaceView {
                 }
                 slots.append(slot); occupied.insert(slot)
             }
-            let translation: CGSize
-            if let delta { translation = delta }
-            else {
-                let center = CGPoint(x: (viewSize.width / 2 - pan.width) / max(zoom, 0.01),
-                                     y: (viewSize.height / 2 - pan.height) / max(zoom, 0.01))
-                let offset = CGFloat(CanvasStructureClipboard.pasteCount) * 40 / max(zoom, 0.01)
-                translation = CGSize(width: center.x - capture.bounds.minX + offset,
-                                     height: center.y - capture.bounds.minY + offset)
-            }
+            let viewport = canvasContentViewport
+            let world = CGRect(origin: CanvasGeometry.canvasPoint(screen: viewport.origin, pan: effectivePan, zoom: zoom),
+                               size: CGSize(width: viewport.width / zoom, height: viewport.height / zoom))
+            let bounds = capture.bounds
+            let desired = delta.map { CGPoint(x: bounds.minX + $0.width, y: bounds.minY + $0.height) }
+                ?? CGPoint(x: world.midX - bounds.width / 2, y: world.midY - bounds.height / 2)
+            let translation = CanvasStructurePlacement.translation(bounds: bounds, desiredOrigin: desired,
+                viewport: world, occupied: canvas.structurePlacementFrames(), zoom: zoom)
             try canvas.appendStructure(capture, slots: slots, delta: translation)
             SpecialSlotStorage.canvasPrivate.invalidateContentCaches()
-            CanvasStructureClipboard.pasteCount += 1
             _ = store.reconcileCanvasPrivateContents(groupId: group,
                 referencedByNodes: canvas.privateSlotsReferencedByNodes(), documentLoadFailed: canvas.documentLoadFailed)
             canvas.noteSlotDataChanged()

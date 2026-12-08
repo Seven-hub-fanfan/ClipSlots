@@ -134,7 +134,7 @@ public actor AgentNativeSlotTools: AgentToolExecuting {
             case .defaultGroupProtected: code = "DEFAULT_GROUP_PROTECTED"
             case .cannotDeleteLastSpecialSlot: code = "CANNOT_DELETE_LAST_GROUP"
             case .indexCorrupted: code = "INDEX_CORRUPTED"
-            case .invalidSpecialSlotName, .invalidGroupId: code = "BAD_ARGUMENTS"
+            case .invalidSpecialSlotName, .invalidGroupId, .invalidGroupParent: code = "BAD_ARGUMENTS"
             }
             return .failure(error.localizedDescription, code: code)
         } catch {

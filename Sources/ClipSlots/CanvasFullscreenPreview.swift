@@ -220,7 +220,7 @@ struct CanvasFullscreenPreview: View {
             if target.isGeneratedImage {
                 barButton("arrow.down.to.line", help: "下载原图") { onArchive() }
             } else if target.canArchive {
-                barButton("tray.and.arrow.down", help: "入库到槽位库") { onArchive() }
+                barButton("tray.and.arrow.down", help: "入库到资产库") { onArchive() }
             }
             if target.attachment.canvasLocalURL != nil {
                 barButton("folder", help: "在访达中显示") { revealInFinder() }

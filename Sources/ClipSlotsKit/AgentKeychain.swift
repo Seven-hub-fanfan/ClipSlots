@@ -26,8 +26,13 @@ import Security
 
 public protocol AgentSecretStore: AnyObject {
     func readAPIKey() -> String?
+    func readAPIKeyResult() throws -> String?
     func writeAPIKey(_ key: String) throws
     func deleteAPIKey() throws
+}
+
+public extension AgentSecretStore {
+    func readAPIKeyResult() throws -> String? { readAPIKey() }
 }
 
 /// Waiters can stop without waiting for Security's synchronous authorization call.
@@ -38,13 +43,12 @@ public enum AgentCredentialAccess {
     public static func readAPIKey(from store: AgentSecretStore,
                                   timeout: TimeInterval = authorizationTimeout) async throws -> String? {
         try await wait(timeout: timeout) {
-            if let keychain = store as? AgentKeychain { return try keychain.readAPIKeyResult() }
-            return store.readAPIKey()
+            try store.readAPIKeyResult()
         }
     }
 
-    fileprivate static func wait<Value>(timeout: TimeInterval,
-                                        operation: @escaping () throws -> Value) async throws -> Value {
+    static func wait<Value>(timeout: TimeInterval,
+                            operation: @escaping () throws -> Value) async throws -> Value {
         let waiter = CredentialWaiter<Value>()
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
@@ -139,6 +143,18 @@ public final class AgentKeychain: AgentSecretStore, @unchecked Sendable {
     public static let account = "deepseek_api_key"
 
     public static let shared = AgentKeychain()
+    private static let registryLock = NSLock()
+    private static var registry: [String: AgentKeychain] = [:]
+    /// All consumers of the same item share a bounded-lifetime cache.
+    public static func cached(service: String, account: String) -> AgentKeychain {
+        if service == Self.service && account == Self.account { return shared }
+        registryLock.lock(); defer { registryLock.unlock() }
+        let id = service + "\u{0}" + account
+        if let store = registry[id] { return store }
+        let store = AgentKeychain(service: service, account: account)
+        registry[id] = store
+        return store
+    }
 
     private let service: String
     private let account: String
@@ -170,14 +186,16 @@ public final class AgentKeychain: AgentSecretStore, @unchecked Sendable {
     private var cacheLoaded: Bool = false
     private var cachedReadError: AgentKeychainError?
     private var cachedPassiveFailure = false
+    private var cacheDate = Date.distantPast
+    private let cacheLifetime: TimeInterval = 300
 
     public convenience init(service: String = AgentKeychain.service, account: String = AgentKeychain.account,
-                            label: String = "ClipSlots Agent · DeepSeek API Key") {
+                                 label: String = "ClipFlow Agent · DeepSeek API Key") {
         self.init(service: service, account: account, operations: .system, label: label)
     }
 
     init(service: String, account: String, operations: Operations,
-         label: String = "ClipSlots Agent · DeepSeek API Key") {
+                                        label: String = "ClipFlow Agent · DeepSeek API Key") {
         self.service = service
         self.account = account
         self.operations = operations
@@ -190,9 +208,18 @@ public final class AgentKeychain: AgentSecretStore, @unchecked Sendable {
         return readLocked()
     }
 
-    fileprivate func readAPIKeyResult() throws -> String? {
+    public func readAPIKeyResult() throws -> String? {
+        try readAPIKeyResult(retryAfterFailure: false)
+    }
+
+    /// Only an explicit user action should retry a declined system prompt.
+    public func readAPIKeyResult(retryAfterFailure: Bool) throws -> String? {
         cacheLock.lock()
         defer { cacheLock.unlock() }
+        if retryAfterFailure, cachedReadError != nil {
+            cacheLoaded = false
+            cachedReadError = nil
+        }
         let key = readLocked()
         if let error = cachedReadError { throw error }
         return key
@@ -222,13 +249,16 @@ public final class AgentKeychain: AgentSecretStore, @unchecked Sendable {
         }
         let key = readLocked(allowsInteraction: retryAfterFailure)
         return AgentKeychainState(
-            suffix: key.map { $0.count >= 4 ? String($0.suffix(4)) : "••••" },
+            suffix: key.map { _ in "••••" },
             error: cachedReadError
         )
     }
 
     /// 调用方持锁直至结果写入缓存；UI 使用后台探测接口，不能在主线程等待此锁。
     private func readLocked(allowsInteraction: Bool = true) -> String? {
+        if cachedKey != nil && Date().timeIntervalSince(cacheDate) > cacheLifetime {
+            cachedKey = nil; cacheLoaded = false
+        }
         if allowsInteraction, cachedPassiveFailure {
             cacheLoaded = false
             cachedReadError = nil
@@ -276,6 +306,8 @@ public final class AgentKeychain: AgentSecretStore, @unchecked Sendable {
             return nil
         }
         cachedKey = result
+        cacheDate = Date()
+        scheduleExpiryLocked()
         cachedReadError = nil
         cachedPassiveFailure = false
         cacheLoaded = true
@@ -288,12 +320,14 @@ public final class AgentKeychain: AgentSecretStore, @unchecked Sendable {
         cachedKey = nil
         cachedReadError = nil
         cacheLoaded = false
+        cachedPassiveFailure = false
         cacheLock.unlock()
     }
 
     public func writeAPIKey(_ key: String) throws {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { try deleteAPIKey(); return }
+        guard ModelAPIBatchParser.validKey(trimmed) else { throw AgentKeychainError.encodingFailed }
         guard let data = trimmed.data(using: .utf8) else { throw AgentKeychainError.encodingFailed }
         cacheLock.lock()
         defer { cacheLock.unlock() }
@@ -308,6 +342,8 @@ public final class AgentKeychain: AgentSecretStore, @unchecked Sendable {
         if updateStatus == errSecSuccess {
             // 写成功 → 同步进内存缓存，后续读走不到 SecItem。
             cachedKey = trimmed
+            cacheDate = Date()
+            scheduleExpiryLocked()
             cachedReadError = nil
             cacheLoaded = true
             return
@@ -318,13 +354,16 @@ public final class AgentKeychain: AgentSecretStore, @unchecked Sendable {
 
         var insert = baseQuery()
         insert[kSecValueData as String] = data
-        // 仅本机、解锁后可访问；不参与 iCloud 同步（key 是本地凭据，没有同步的理由）。
+        // File-based macOS Keychain retains its ACL and login-keychain lock policy.
+        // This accessibility hint does not imply iOS Data Protection guarantees.
         insert[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
         insert[kSecAttrSynchronizable as String] = false
         insert[kSecAttrLabel as String] = label
         let addStatus = operations.add(insert as CFDictionary)
         guard addStatus == errSecSuccess else { throw AgentKeychainError.osStatus(addStatus) }
         cachedKey = trimmed
+        cacheDate = Date()
+        scheduleExpiryLocked()
         cachedReadError = nil
         cacheLoaded = true
     }
@@ -348,9 +387,22 @@ public final class AgentKeychain: AgentSecretStore, @unchecked Sendable {
             kSecAttrAccount as String: account,
         ]
     }
+
+    /// Evict plaintext even if the item is never read again. No UI/main-thread work.
+    private func scheduleExpiryLocked() {
+        let date = cacheDate
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + cacheLifetime) { [weak self] in
+            guard let self else { return }
+            self.cacheLock.lock(); defer { self.cacheLock.unlock() }
+            if self.cacheDate == date {
+                self.cachedKey = nil
+                self.cacheLoaded = false
+            }
+        }
+    }
 }
 
-/// 配置页所需的脱敏状态；不包含完整凭据，也不持久化。
+/// 配置页所需状态；suffix 仅保留兼容名称，其值固定为占位符，不含密钥尾号。
 public struct AgentKeychainState {
     public let suffix: String?
     public let error: AgentKeychainError?
@@ -383,8 +435,7 @@ public enum AgentKeychainProbe {
     public static func keyState(service: String = AgentKeychain.service,
                                 account: String = AgentKeychain.account,
                                 retryAfterFailure: Bool = false) async -> AgentKeychainState {
-        let store = service == AgentKeychain.service && account == AgentKeychain.account
-            ? AgentKeychain.shared : AgentKeychain(service: service, account: account)
+        let store = AgentKeychain.cached(service: service, account: account)
         return await store.keyStateAsync(retryAfterFailure: retryAfterFailure)
     }
 }
@@ -398,7 +449,7 @@ public enum AgentKeychainError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .authorizationTimedOut:
-            return "等待钥匙串授权超时，本轮尚未发送请求。请在 macOS 系统授权弹窗中允许 ClipSlots 访问，完成后再重试。"
+            return "等待钥匙串授权超时，本轮尚未发送请求。请在 macOS 系统授权弹窗中允许 ClipFlow 访问，完成后再重试。"
         case .readCancelled:
             return "已停止等待钥匙串授权。"
         case .encodingFailed:
@@ -406,7 +457,7 @@ public enum AgentKeychainError: LocalizedError, Equatable {
         case .osStatus(let status):
             switch status {
             case errSecAuthFailed, errSecInteractionNotAllowed:
-                return "钥匙串拒绝访问（\(status)）。ClipSlots 使用 ad-hoc 签名，版本更新后首次读写需要在系统弹窗里点「始终允许」。"
+            return "钥匙串拒绝访问（\(status)）。ClipFlow 使用 ad-hoc 签名，版本更新后首次读写需要在系统弹窗里点「始终允许」。"
             case errSecUserCanceled:
                 return "已取消钥匙串授权。可在设置中点「重新授权」重试。"
             case errSecDuplicateItem:

@@ -1,29 +1,36 @@
 import SwiftUI
 import ClipSlotsKit
 import CoreImage
+import WebKit
 
 /// The legacy raw route is retained for saved-data compatibility.
 enum WorkspaceMode: String, CaseIterable, Identifiable, Equatable {
     case edit
     case canvas
+    case cinemap
     case agent
 
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .edit: return "编辑"
-        case .canvas: return "画布"
-        case .agent: return "模型"
+        case .edit: return "Space"
+        case .canvas: return "Canvas"
+        case .cinemap: return "Cinemap"
+        case .agent: return "Forge"
         }
     }
+    var helpTitle: String { self == .agent ? "模型与资产" : title }
     var symbolName: String {
         switch self {
         case .edit: return "rectangle.stack"
         case .canvas: return "viewfinder"
+        case .cinemap: return "globe.europe.africa"
         case .agent: return "cube"
         }
     }
-    var isSelectable: Bool { true }
+    var isSelectable: Bool { self != .agent }
+    var usesCanvasNavigation: Bool { self == .canvas || self == .cinemap }
+    static let editorModes: [Self] = [.edit, .canvas, .cinemap]
 }
 
 /// One pinned instance for both workspaces. Only the contour, dot and button
@@ -61,16 +68,11 @@ struct WorkspaceModeSwitcher: View {
                         .frame(width: 0.5, height: 18).padding(.trailing, 3)
                 }
                 .allowsHitTesting(false).accessibilityHidden(true)
-            ForEach(WorkspaceMode.allCases) { mode in segment(mode) }
+            ForEach(WorkspaceMode.editorModes) { mode in segment(mode) }
         }
         .padding(.horizontal, Self.inset)
         .frame(width: Self.preferredWidth, height: Self.preferredHeight)
         .background { navigationSurface }
-        .overlay {
-            WorkspaceOuterRim(animated: animationsEnabled && !reduceMotion,
-                              highContrast: contrast == .increased)
-                .allowsHitTesting(false).accessibilityHidden(true)
-        }
         .overlay(alignment: .leading) {
             WorkspaceContourSurface(center: Self.center(for: selection),
                 halfWidth: Self.contourHalfWidth,
@@ -80,14 +82,10 @@ struct WorkspaceModeSwitcher: View {
         }
     }
 
-    /// A subdued base keeps the capsule readable beneath the traveling light.
+    /// The original neutral capsule, without optical or material effects.
     private var navigationSurface: some View {
         Capsule(style: .continuous)
-            .fill(LinearGradient(
-                colors: [TapSkin.tone(0xfdfdfe, 0x1e1f22),
-                         TapSkin.tone(0xf8f9fb, 0x1e1f22),
-                         TapSkin.tone(0xeff1f5, 0x1e1f22)],
-                startPoint: .top, endPoint: .bottom))
+            .fill(TapSkin.tone(0xfafafb, 0x1e1f22))
             .overlay {
                 Capsule(style: .continuous).strokeBorder(
                     contrast == .increased
@@ -107,17 +105,9 @@ struct WorkspaceModeSwitcher: View {
             selection = mode
         } label: {
             VStack(spacing: 2) {
-                if selected {
-                    WorkspaceMetalArtwork(kind: mode == .edit ? .edit : mode == .canvas ? .canvas : .model,
-                        animated: animationsEnabled && !reduceMotion,
-                        highContrast: contrast == .increased, hovered: hovered == mode)
-                        .frame(width: 16, height: 14)
-                        .accessibilityHidden(true)
-                } else {
-                    Image(systemName: mode.symbolName)
-                        .font(.system(size: 12, weight: .medium))
-                        .frame(width: 16, height: 14)
-                }
+                Image(systemName: mode.symbolName)
+                    .font(.system(size: 12, weight: .medium))
+                    .frame(width: 16, height: 14)
                 AppLocalizedText(mode.title)
                     .font(.system(size: 10, weight: selected ? .semibold : .medium))
                     .fixedSize()
@@ -132,7 +122,42 @@ struct WorkspaceModeSwitcher: View {
         .localizedAccessibilityLabel(mode.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier(mode == .agent ? "workspace-models" : "workspace-\(mode.rawValue)")
-        .localizedHelp(mode.title)
+        .localizedHelp(mode.helpTitle)
+    }
+}
+
+/// Keep the flowing navigation mounted across all visible routes.
+struct CanvasWorkspaceModeSwitcher: View {
+    @Binding var selection: WorkspaceMode
+    let owner: CinemapWorkspaceOwner
+    let root: URL
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(AppInterfaceLanguage.preferenceKey) private var language = AppInterfaceLanguage.chinese.rawValue
+    static var preferredWidth: CGFloat {
+        CGFloat(WorkspaceMode.editorModes.count * 80 + max(0, WorkspaceMode.editorModes.count - 1) * 6)
+    }
+    var body: some View {
+        OriginalCanvasNavigation(owner: owner, root: root, dark: colorScheme == .dark,
+                                 language: language, revision: owner.currentNavigationRequestRevision,
+                                 selection: $selection)
+        .frame(width: Self.preferredWidth,
+               height: CinemapDesktopChrome.navigationHeight)
+        .accessibilityIdentifier("canvas-workspace-navigation")
+    }
+}
+
+private struct OriginalCanvasNavigation: NSViewRepresentable {
+    let owner: CinemapWorkspaceOwner
+    let root: URL
+    let dark: Bool
+    let language: String
+    let revision: Int
+    @Binding var selection: WorkspaceMode
+    func makeNSView(context: Context) -> WKWebView {
+        owner.mountNavigation(root: root, dark: dark, mode: selection) { selection = $0 }
+    }
+    func updateNSView(_ web: WKWebView, context: Context) {
+        owner.updateNavigation(mode: selection, dark: dark, revision: revision) { selection = $0 }
     }
 }
 

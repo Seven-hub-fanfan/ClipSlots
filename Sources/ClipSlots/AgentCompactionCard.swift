@@ -8,7 +8,7 @@ struct AgentCompactionCard: View {
         HStack(spacing: 8) {
             Image(systemName: entry.phase == .finished ? "checkmark.circle" : "arrow.triangle.2.circlepath")
                 .font(.system(size: 12, weight: .medium))
-            Text(entry.phase == .finished ? "上下文已压缩" : "正在压缩上下文…")
+            AppLocalizedText(content: { language in entry.phase == .finished ? AppInterfaceStrings.text("上下文已压缩", language: language) : AppInterfaceStrings.text("正在压缩上下文…", language: language) })
                 .font(.system(size: 12))
             Spacer(minLength: 0)
         }

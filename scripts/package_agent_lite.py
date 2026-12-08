@@ -9,6 +9,7 @@ import shutil
 import subprocess
 
 import disk_guard
+from configure_clipflow_auth import account_settings
 from package_inventory import inventory, sha, validate_tree, write_new_json
 
 
@@ -37,6 +38,7 @@ def main():
         raise ValueError("Use an existing SIGN_IDENTITY or explicitly pass --allow-adhoc.")
     info_path = repo / "Info.plist"
     info = plistlib.loads(info_path.read_bytes())
+    auth_settings = account_settings()
     version, build = info["CFBundleShortVersionString"], info["CFBundleVersion"]
     if not isinstance(version, str) or not all(x.isdigit() for x in version.split(".")):
         raise ValueError("Info.plist has an invalid version.")
@@ -73,7 +75,10 @@ def main():
     macos = app / "Contents/MacOS"
     macos.mkdir(parents=True)
     (app / "Contents/Resources").mkdir()
-    shutil.copy2(info_path, app / "Contents/Info.plist")
+    if auth_settings:
+        (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info | auth_settings, sort_keys=False))
+    else:
+        shutil.copy2(info_path, app / "Contents/Info.plist")
     records = []
     for source_name, target_name in product_names.items():
         target = macos / target_name

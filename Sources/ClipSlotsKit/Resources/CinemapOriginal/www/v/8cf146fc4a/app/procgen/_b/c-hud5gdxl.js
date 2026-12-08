@@ -1,0 +1,1 @@
+var o=new WeakMap,u={};function n(){var e=["resolve"];return n=function(){return e},n()}function x(e,f){e=e-0;var r=n(),t=r[e];return t}function a(e,f){let r=e&&typeof e=="object"?e:u,t=(o.get(r)??Promise[x(0)]()).then(()=>f());return o.set(r,t.then(()=>{},()=>{})),t}export{a as q};

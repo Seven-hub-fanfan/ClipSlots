@@ -1,0 +1,1 @@
+function a(n,x={}){try{let t=window;for(let c=0;c<4&&t;c++){if(typeof t[e(0)]==e(1)){t[e(0)](n,x);return}if(t.parent===t)return;t=t.parent}}catch{}}function r(){const n=["__cinemapTrack","function"];return r=function(){return n},r()}function e(n,x){return n=n-0,r()[n]}export{a as track};

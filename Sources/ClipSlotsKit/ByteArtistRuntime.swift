@@ -6,13 +6,23 @@ public enum GenerationProcessBudget {
 }
 
 public struct ByteArtistRuntime: Sendable {
+    /// Model runs share the account gateway. Admit the next local run only
+    /// after the current submit/monitor lifecycle has released its slot.
+    public static let modelQueue = AsyncWorkLimiter(limit: 1)
+    public static func modelPollTimeout(kind: GenerationArtifactKind) -> TimeInterval {
+        kind == .video ? 3600 : 1800
+    }
     public let adapter: ByteArtistGenerationAdapter
     public init(root: URL = ClipSlotsPaths.dataRoot.appendingPathComponent("byteartist"),
+                edition: ByteArtistCLIEdition = .legacy,
                 executor: GenerationCLIExecutor? = nil) throws {
-        adapter = try ByteArtistGenerationAdapter(root: root, executor: executor ?? { invocation in
-            let chain = LocalToolchain()
-            guard let path = chain.resolve(.ba) else {
-                throw GenerationAdapterError.invalidConfiguration("请在「环境检测」中安装 ByteArtist CLI。")
+        let chain = LocalToolchain()
+        let path = edition == .native ? chain.resolveNativeByteArtist() : chain.resolve(.ba)
+        adapter = try ByteArtistGenerationAdapter(root: root, edition: edition, executor: executor ?? { invocation in
+            guard let path else {
+                throw GenerationAdapterError.invalidConfiguration(edition == .native
+                    ? "请在「环境检测」中安装新版 ByteArtist CLI。"
+                    : "需要旧版 ByteArtist CLI；请在「环境检测」中修复旧版环境。")
             }
             return try await GenerationProcessBudget.shared.withPermit {
                 do {
@@ -31,7 +41,8 @@ public struct ByteArtistRuntime: Sendable {
                         prompt: String, images: [String], firstFrame: String?, lastFrame: String?) async throws -> PreparedGenerationRequest {
         let bound = GenerationCapability(context: capability.context, id: capability.id, title: capability.title,
             revision: capability.revision, kind: capability.kind, inputSchema: capability.inputSchema,
-            outputBindings: configuration.draft.outputBindings, metadata: capability.metadata,
+            outputBindings: configuration.draft.outputBindings.isEmpty && capability.byteArtistEdition == .native
+                ? capability.outputBindings : configuration.draft.outputBindings, metadata: capability.metadata,
             referencePath: capability.referencePath)
         let input = try configuration.input(capability: bound, prompt: prompt, images: images,
                                             firstFrame: firstFrame, lastFrame: lastFrame)
@@ -39,7 +50,8 @@ public struct ByteArtistRuntime: Sendable {
     }
 
     public func submit(_ request: PreparedGenerationRequest, recording: GenerationRunContext,
-                       history: GenerationRunStore = .shared) async throws -> GenerationSubmission {
+                       history: GenerationRunStore = .shared,
+                       mayLaunch: (@Sendable () async -> Bool)? = nil) async throws -> GenerationSubmission {
         for file in request.inputFiles {
             if let captured = recording.resourceFileVersions[file.path], captured != file.version {
                 throw GenerationAdapterError.inputChanged
@@ -48,7 +60,7 @@ public struct ByteArtistRuntime: Sendable {
         let record = GenerationRequestRecord(request, resourceIDs: recording.resourceIDs)
         let attempt = try history.beginAttempt(context: recording, requested: record, effective: record)
         do {
-            let result = try await adapter.submit(request)
+            let result = try await adapter.submit(request, mayLaunch: mayLaunch)
             // A history write failure must never discard an accepted remote identity.
             try? history.finishAttempt(context: recording, attemptID: attempt, status: .accepted,
                 taskID: result.task.taskID, detail: result.detail, taskHandle: result.task)
@@ -67,9 +79,20 @@ public struct ByteArtistRuntime: Sendable {
                      interval: TimeInterval = 3,
                      progress: @escaping @Sendable (GenerationObservation) async -> Void) async throws -> GenerationObservation {
         let deadline = Date().addingTimeInterval(timeout)
+        var transientFailures = 0
         while Date() < deadline {
             try Task.checkCancellation()
-            let observation = try await adapter.query(task)
+            let observation: GenerationObservation
+            do {
+                observation = try await adapter.query(task)
+                transientFailures = 0
+            } catch let error as GenerationAdapterError
+                where ByteArtistModelSelection(id: task.capabilityID) != nil &&
+                    (error == .timeout || error == .processNotStarted) && transientFailures < 4 {
+                transientFailures += 1
+                try await Task.sleep(for: .seconds(min(18, Double(transientFailures) * 3)))
+                continue
+            }
             await progress(observation)
             switch observation.status {
             case .succeeded, .failed, .outputMismatch: return observation

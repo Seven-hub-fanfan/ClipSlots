@@ -1,0 +1,1 @@
+import"./c-gu6yfben.js";async function i(r){return(await import("./c-dm6wwegu.js"))[o(0)](r)}function o(r,u){r=r-0;var t=n(),a=t[r];return a}function n(){var r=["installVoicebar"];return n=function(){return r},n()}export{i as installOrb};

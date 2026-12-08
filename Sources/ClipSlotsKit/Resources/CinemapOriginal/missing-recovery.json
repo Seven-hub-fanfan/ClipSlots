@@ -1,0 +1,28 @@
+{
+  "failures": {
+    "/v/8cf146fc4a/app/procgen/agent/assets/live-source.mjs": [
+      "HTTP 200 text/html; charset=utf-8",
+      "HTTP 200 text/html; charset=utf-8"
+    ],
+    "/v/8cf146fc4a/app/procgen/agent/assets/rerank.mjs": [
+      "HTTP 200 text/html; charset=utf-8",
+      "HTTP 200 text/html; charset=utf-8"
+    ],
+    "/web-icon-192.png": [
+      "HTTP 200 text/html; charset=utf-8",
+      "HTTP 200 text/html; charset=utf-8"
+    ],
+    "/web-icon-512.png": [
+      "HTTP 200 text/html; charset=utf-8",
+      "HTTP 200 text/html; charset=utf-8"
+    ],
+    "/web-apple-touch-icon.png": [
+      "transport 16",
+      "HTTP 200 text/html; charset=utf-8"
+    ],
+    "/web-favicon.svg": [
+      "transport 16",
+      "HTTP 200 text/html; charset=utf-8"
+    ]
+  }
+}

@@ -97,7 +97,7 @@ private struct PreviewStrip: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(Neu.subtleInk)
-                    Text("搜索槽位内容")
+                    AppLocalizedText("搜索槽位内容")
                         .font(.system(size: 12))
                         .foregroundColor(Neu.subtleInk)
                     Spacer()

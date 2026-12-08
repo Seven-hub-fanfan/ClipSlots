@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""从位图设计稿生成 macOS App 图标（assets/AppIcon.png + AppIcon.iconset + AppIcon.icns）。
+"""从位图设计稿生成 macOS App 图标（assets/AppIcon.png + AppIcon.icns）。
+
+当前接片叠影版的 1024×1024 设计稿已经包含透明留白和边缘高光，直接保留像素，
+不再套旧白底板的遮罩，也不再对小图添加点阵笔画。下方几何处理仅用于旧的实底稿。
 
 背景
 ----
@@ -27,9 +30,9 @@ Launchpad 的选中态、快速查看的投影都依赖这圈余量。
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 import sys
+import argparse
 from pathlib import Path
 
 import numpy as np
@@ -184,7 +187,12 @@ def build_master(work: int = CANVAS * SUPERSAMPLE) -> Image.Image:
     plate = design.crop((x0, y0, x1 + 1, y1 + 1)).resize((plate_px, plate_px), Image.LANCZOS)
     n, shrink = fit_shape(plate)
 
-    plate = plate.convert("RGBA")
+    # The photographed white plate is near #f3f2f2. Lift only its high
+    # tones to neutral white; retain the material, shadows and dark glyph.
+    rgb = np.asarray(plate).astype(np.float32)
+    weight = np.clip((rgb.min(axis=2, keepdims=True) - 160) / (232 - 160), 0, 1)
+    weight = weight * weight * (3 - 2 * weight)
+    plate = Image.fromarray(np.rint(rgb + (255 - rgb) * weight).astype(np.uint8)).convert("RGBA")
     plate.putalpha(squircle_alpha(plate_px, n=n, shrink=shrink))
 
     canvas = Image.new("RGBA", (work, work), (0, 0, 0, 0))
@@ -214,10 +222,10 @@ def verify(master: Image.Image) -> None:
 
     # 底板必须是白的：中心偏上一块（在最上面那个黑色形状之上）取样。
     plate_sample = rgb[int(CANVAS * 0.22), int(CANVAS * 0.5)]
-    assert plate_sample.min() > 200, f"底板取样点不是白色：{tuple(plate_sample)}"
+    assert np.all(plate_sample == 255), f"底板取样点不是纯白：{tuple(plate_sample)}"
 
-    # 黑色主体必须还在（如果按亮度阈值抠图，这里会变成白色底板）。
-    glyph_sample = rgb[int(CANVAS * 0.68), int(CANVAS * 0.5)]
+    # 在白色点阵表情上方取样，确保黑色主体和底板都保留。
+    glyph_sample = rgb[int(CANVAS * 0.58), int(CANVAS * 0.5)]
     assert glyph_sample.max() < 90, f"图形主体取样点不是深色：{tuple(glyph_sample)}（主体被一起抠掉了？）"
 
     # 底板占比应落在 macOS 模板量级（824/1024 加投影外扩）。
@@ -227,29 +235,56 @@ def verify(master: Image.Image) -> None:
     print(f"    自检通过：占位 {span}px，四角透明，底板白 / 主体黑均在位")
 
 
+def render_size(master: Image.Image, size: int) -> Image.Image:
+    frame = master.resize((size, size), Image.LANCZOS)
+    # 大图保留原始点阵；16/32 像素版对齐并提亮眼睛和嘴。
+    expression_strokes = {
+        16: ((5, 9, (130, 224)), (9, 9, (224, 130)), (7, 11, (172, 172))),
+        32: ((11, 19, (146, 232, 232, 146)), (17, 19, (146, 232, 232, 146)),
+             (14, 21, (88, 206, 206, 88))),
+    }
+    for x, y, levels in expression_strokes.get(size, ()):
+        for column, level in enumerate(levels, x):
+            r, g, b, alpha = frame.getpixel((column, y))
+            frame.putpixel((column, y), (max(r, level), max(g, level), max(b, level), alpha))
+    return frame
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", type=Path, default=ASSETS)
+    args = parser.parse_args()
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    master_path = args.output_dir / MASTER_PNG.name
+    icns_path = args.output_dir / ICNS.name
     if not DESIGN.exists():
         raise SystemExit(f"缺少设计稿：{DESIGN}")
 
     print("==> 从设计稿构建图标母版")
-    master = build_master()
-    verify(master)
-    master.save(MASTER_PNG, "PNG")
-    print(f"    {MASTER_PNG.relative_to(ROOT)}  {master.size[0]}×{master.size[1]}")
+    with Image.open(DESIGN) as design:
+        prepared = design.mode == "RGBA" and design.size == (CANVAS, CANVAS) \
+            and design.getchannel("A").getextrema() == (0, 255)
+        master = design.copy() if prepared else build_master()
+    if prepared:
+        assert all(master.getpixel(p)[3] == 0 for p in
+                   ((0, 0), (0, CANVAS - 1), (CANVAS - 1, 0), (CANVAS - 1, CANVAS - 1)))
+    else:
+        verify(master)
+    color_profile = {"icc_profile": master.info["icc_profile"]} if master.info.get("icc_profile") else {}
+    master.save(master_path, "PNG", **color_profile)
+    print(f"    {master_path}  {master.size[0]}×{master.size[1]}")
 
-    print("==> 生成 iconset")
-    if ICONSET.exists():
-        shutil.rmtree(ICONSET)
-    ICONSET.mkdir(parents=True)
-    for name, size in ICONSET_SIZES:
-        # 每一档都从 1024 母版单独 LANCZOS 下采样，不做链式缩放（链式会累积软化）。
-        master.resize((size, size), Image.LANCZOS).save(ICONSET / name, "PNG")
-        print(f"    {name}  {size}×{size}")
-
-    print("==> 打包 icns")
-    ICNS.unlink(missing_ok=True)
-    subprocess.run(["iconutil", "-c", "icns", str(ICONSET), "-o", str(ICNS)], check=True)
-    print(f"    {ICNS.relative_to(ROOT)}  {ICNS.stat().st_size} bytes")
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="clipflow-icon-") as directory:
+        iconset = Path(directory) / ICONSET.name
+        iconset.mkdir()
+        for name, size in ICONSET_SIZES:
+            frame = master.resize((size, size), Image.Resampling.LANCZOS) if prepared else render_size(master, size)
+            frame.save(iconset / name, "PNG", **color_profile)
+        candidate = Path(directory) / ICNS.name
+        subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(candidate)], check=True)
+        icns_path.write_bytes(candidate.read_bytes())
+    print(f"    {icns_path}  {icns_path.stat().st_size} bytes")
 
     print("==> 完成")
     return 0

@@ -1,0 +1,1 @@
+import{i as a}from"./c-e687b0by.js";import{R as s,d as _,T as x,e,k as d,l as o,a as m,b as i,o as b,c as p,p as r,s as n}from"./c-e687b0by.js";import"./c-gu6yfben.js";a();export{s as RIG_EN,_ as RIG_NAMES,x as T,e as isEn,d as kindName,o as lang,m as objName,i as objNameIn,b as onLang,p as pair2,r as pick2,n as segName};

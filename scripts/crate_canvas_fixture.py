@@ -71,15 +71,19 @@ elif args[:2] in (["model", "list"], ["model", "describe"]):
             {"name": "generate_audio", "type": "boolean", "defaultValue": True},
             {"name": "duration", "type": "number", "min": 4, "max": 15, "step": 1},
         ]
-    if os.environ.get("CLIPSLOTS_INPUT_UPLOAD_PROBE") == "1":
+    if os.environ.get("CLIPSLOTS_INPUT_UPLOAD_PROBE") == "1" or os.environ.get("CLIPSLOTS_SLOT_MEDIA_PROBE") == "1":
         result[1]["generationTypes"].append("image-to-video")
         result[1]["references"] = {"roles": [
             {"role": "first_frame", "maxCount": 1},
             {"role": "last_frame", "maxCount": 1},
             {"role": "reference_image", "maxCount": 4},
         ]}
-    if os.environ.get("CLIPSLOTS_BATCH_PROBE") == "1":
+    if os.environ.get("CLIPSLOTS_BATCH_PROBE") == "1" or os.environ.get("CLIPSLOTS_SLOT_MEDIA_PROBE") == "1":
         result[0]["generationTypes"].append("image-2-image")
+    if os.environ.get("CLIPSLOTS_SLOT_MEDIA_PROBE") == "1":
+        result[0]["parameters"] += [{"name": key, "min": 16, "max": 16384}
+                                    for key in ("width", "height")]
+        result[0]["inputs"] = {"image": {"maxCount": 7}}
     if args[1] == "describe":
         result = next(item for item in result if item["id"] == args[2])
 elif args[:2] == ["task", "get"]:

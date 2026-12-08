@@ -122,7 +122,7 @@ enum SlotConnectionTemplateService {
         let slotCount = Set(map.edges.flatMap { [$0.fromSlot, $0.toSlot] }).count
         return SlotConnectionTemplate(
             name: name,
-            description: "ClipSlots 槽位连接模板",
+            description: "ClipFlow 槽位连接模板",
             appVersion: appVersion,
             slotCount: max(slotCount, 2),
             edges: map.edges

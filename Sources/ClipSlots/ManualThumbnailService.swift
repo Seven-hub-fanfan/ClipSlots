@@ -93,9 +93,9 @@ enum ManualThumbnailMaker {
     static func pickImageFile(slot: Int) -> URL? {
         assert(Thread.isMainThread, "pickImageFile 必须在主线程调用（NSOpenPanel）")
         let panel = NSOpenPanel()
-        panel.title = "选择槽位 \(slot) 的缩略图"
+        panel.title = AppInterfaceStrings.format("选择槽位 %@ 的缩略图", arguments: [String(describing: (slot))])
         panel.message = "支持 PNG / JPEG / HEIC 等常见图片格式，将自动压缩为最长边 \(Int(maxPixelEdge))px"
-        panel.prompt = "设为缩略图"
+        panel.prompt = AppInterfaceStrings.text("设为缩略图")
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.canChooseFiles = true

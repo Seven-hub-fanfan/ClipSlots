@@ -47,6 +47,11 @@ struct SlotThumbnailView: View {
                     loadingView
                 case .loaded(let image):
                     ZStack {
+                        if content.hasRenderableInlineImage || content.isImageFile
+                            || content.hasManualThumbnail || content.isVideoFile {
+                            SlotThumbnailAmbient(image: image, contentKey: currentKey)
+                        }
+
                         Image(nsImage: image)
                             .resizable()
                             .aspectRatio(contentMode: .fit)

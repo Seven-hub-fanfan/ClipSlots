@@ -81,11 +81,11 @@ enum AppTheme {
         })
     }
 
-    /// 基于系统强调色的动态色（保持跟随用户在「系统设置 → 外观」里选的强调色）。
+    /// Shared neutral emphasis; application controls do not inherit the OS accent.
     private static func dynAccent(lightOpacity: Double, darkOpacity: Double) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            return NSColor.controlAccentColor.withAlphaComponent(isDark ? darkOpacity : lightOpacity)
+            return (isDark ? NSColor.white : NSColor.black).withAlphaComponent(isDark ? darkOpacity : lightOpacity)
         })
     }
 
@@ -184,10 +184,8 @@ enum AppTheme {
 
     // MARK: - Brand
 
-    static let brandGradientStart = dyn(light: Color(red: 0.36, green: 0.49, blue: 1.00),
-                                        dark: Color(red: 0.42, green: 0.50, blue: 1.00))
-    static let brandGradientEnd = dyn(light: Color(red: 0.50, green: 0.35, blue: 1.00),
-                                      dark: Color(red: 0.56, green: 0.36, blue: 1.00))
+    static let brandGradientStart = minimalCTAFill
+    static let brandGradientEnd = minimalCTAFill
     static let brandGradient = LinearGradient(colors: [brandGradientStart, brandGradientEnd],
                                               startPoint: .topLeading, endPoint: .bottomTrailing)
     static func brandGradient(_ scheme: ColorScheme) -> LinearGradient { brandGradient }
@@ -569,8 +567,7 @@ enum AppTheme {
     /// 起止色的**中点**做单色，色相与胶囊一致、在 9pt 上又足够干净：
     ///   light 0.36/0.49/1.00 ~ 0.50/0.35/1.00 → 0.43/0.42/1.00
     ///   dark  在中点基础上再提亮，保证压在深色扇区/手动封面图上仍然读得出是蓝紫而不是灰。
-    static let radialAttachmentBadge = dyn(light: Color(red: 0.43, green: 0.42, blue: 1.00),
-                                           dark: Color(red: 0.63, green: 0.59, blue: 1.00))
+    static let radialAttachmentBadge = minimalControlInk
     static func radialAttachmentBadge(_ scheme: ColorScheme) -> Color { radialAttachmentBadge }
 
     /// 扇区角标的圆形底。给一点底色是为了在手动封面图/深色扇区上仍能辨认。
@@ -579,8 +576,7 @@ enum AppTheme {
 
     /// 附件角标的圆形底：换成同色系的极淡蓝紫，让 9pt 的回形针在浅底扇区上也有对比度。
     /// 只是把中性灰底替换成同色调，透明度与 `radialBadgeFill` 同档，不额外加重视觉。
-    static let radialAttachmentBadgeFill = dyn(light: Color(red: 0.43, green: 0.42, blue: 1.00).opacity(0.14),
-                                               dark: Color(red: 0.63, green: 0.59, blue: 1.00).opacity(0.20))
+    static let radialAttachmentBadgeFill = dyn(light: Color.black.opacity(0.14), dark: Color.white.opacity(0.20))
     static func radialAttachmentBadgeFill(_ scheme: ColorScheme) -> Color { radialAttachmentBadgeFill }
 
     static let radialShadow = dyn(light: Color.black.opacity(0.13), dark: Color.black.opacity(0.34))
@@ -702,10 +698,6 @@ enum AppTheme {
     /// 搜索结果区强调描边。
     static let accentHairline = dynAccent(lightOpacity: 0.08, darkOpacity: 0.16)
 
-    static let filterChipSelectedText = Color(nsColor: NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor.white.withAlphaComponent(0.96)
-            : NSColor.controlAccentColor
-    })
+    static let filterChipSelectedText = minimalControlInk
     static func filterChipSelectedText(_ scheme: ColorScheme) -> Color { filterChipSelectedText }
 }

@@ -126,8 +126,73 @@ public struct LocalToolchain: Sendable {
                 .first { FileManager.default.isExecutableFile(atPath: $0) }
         }
         if let managed = activation(tool) { return managed.executable }
+        let excluded = tool == .ba ? registeredNativeByteArtistPaths : []
         return searchPath().components(separatedBy: ":").map { $0 + "/" + tool.command }
-            .first { FileManager.default.isExecutableFile(atPath: $0) }
+            .first { !excluded.contains($0) && FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    static let nativeBAVersion = "1.0.0"
+    private static let nativeBAMarker = "active-ba-native.json"
+
+    struct NativeBAInstall: Codable {
+        let cliBinaryPath: String
+        let cliEntryPath: String
+        let version: String
+    }
+
+    private var registeredNativeByteArtist: NativeBAInstall? {
+        guard useSystemTools else { return nil }
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let record = home.appendingPathComponent(".byteartist-cli/installations/ba.json")
+        guard let data = try? Data(contentsOf: record), data.count <= 16_384,
+              let saved = try? JSONDecoder().decode(NativeBAInstall.self, from: data),
+              saved.cliBinaryPath.hasPrefix(home.appendingPathComponent(".byteartist-cli/versions/ba").path + "/")
+        else { return nil }
+        return saved
+    }
+
+    private var registeredNativeByteArtistPaths: Set<String> {
+        guard let record = registeredNativeByteArtist else { return [] }
+        return [record.cliEntryPath, record.cliBinaryPath]
+    }
+
+    public func resolveNativeByteArtist() -> String? {
+        if let data = try? Data(contentsOf: root.appendingPathComponent(Self.nativeBAMarker)),
+           data.count <= 16_384, let record = try? JSONDecoder().decode(NativeBAInstall.self, from: data),
+           record.version == Self.nativeBAVersion,
+           record.cliBinaryPath.hasPrefix(root.path + "/ba-native-"),
+           FileManager.default.isExecutableFile(atPath: record.cliBinaryPath) {
+            return record.cliBinaryPath
+        }
+        guard let record = registeredNativeByteArtist, record.version == Self.nativeBAVersion,
+              FileManager.default.isExecutableFile(atPath: record.cliBinaryPath) else { return nil }
+        return record.cliBinaryPath
+    }
+
+    public func detectNativeByteArtist() async -> LocalToolStatus {
+        guard let path = resolveNativeByteArtist() else {
+            return .init(tool: .ba, path: nil, version: nil, issue: "新版未安装")
+        }
+        do {
+            let output = try await ToolProcess.run(path, ["version", "--output", "json"],
+                                                   environment: nativeByteArtistEnvironment(), timeout: 20)
+            let version = try ByteArtistNativeWorkflow.version(output)
+            return .init(tool: .ba, path: path, version: version, issue: nil)
+        } catch {
+            return .init(tool: .ba, path: path, version: nil, issue: "新版检测失败，可重新安装")
+        }
+    }
+
+    public func nativeByteArtistEnvironment() -> [String: String] {
+        var result = environment()
+        result.removeValue(forKey: "BYTEARTIST_PLATFORM_CONFIG")
+        result["NO_COLOR"] = "1"
+        return result
+    }
+
+    func activateNativeByteArtist(at executable: URL) throws {
+        let record = NativeBAInstall(cliBinaryPath: executable.path, cliEntryPath: executable.path, version: Self.nativeBAVersion)
+        try JSONEncoder().encode(record).write(to: root.appendingPathComponent(Self.nativeBAMarker), options: .atomic)
     }
 
     /// Crate's own login calls bytedcli with --json, which suppresses auto-open.
@@ -202,6 +267,75 @@ public actor LocalToolchainInstaller {
     private var busy = false
     public init(toolchain: LocalToolchain = LocalToolchain()) { self.toolchain = toolchain }
 
+    /// The standalone release is optional, independent of the npm tools.
+    public func installNativeByteArtist(progress: @escaping @Sendable (String) async -> Void = { _ in }) async throws {
+        guard !busy else { throw ToolProcess.Failure.failed("环境配置正在进行，请稍候。") }
+        busy = true
+        defer { busy = false }
+        let fm = FileManager.default
+        try fm.createDirectory(at: toolchain.root, withIntermediateDirectories: true)
+        let fd = open(toolchain.root.appendingPathComponent(".install.lock").path, O_CREAT | O_RDWR, 0o600)
+        guard fd >= 0 else { throw ToolProcess.Failure.failed("无法写入环境目录。") }
+        defer { flock(fd, LOCK_UN); close(fd) }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+            throw ToolProcess.Failure.failed("另一个 ClipFlow 正在配置环境，请稍后重试。")
+        }
+        if await toolchain.detectNativeByteArtist().ready { return }
+        try Task.checkCancellation()
+        #if arch(arm64)
+        let architecture = "arm64"
+        let archiveSHA = "34dfe038b12d8da38d7cc331c1a05ee55ca2255f2a6c567199b0d966dcb08b5f"
+        #else
+        let architecture = "x64"
+        let archiveSHA = "0f7d16958bb483b8b1ab04b508f9deef18faedd3635694474d00e22b61743ace"
+        #endif
+        let skillSHA = "e835b461704b81404f74f5419862cf066138123895ffa75dabb3f0f037e19ce0"
+        let name = "ba-macos-\(architecture)"
+        let base = "https://byteartist-cli.tos-cn-beijing.volces.com/ba"
+        let version = LocalToolchain.nativeBAVersion
+        let stage = toolchain.root.appendingPathComponent(".ba-native-\(UUID())")
+        try fm.createDirectory(at: stage, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: stage) }
+        let archive = stage.appendingPathComponent("release.zip")
+        let skill = stage.appendingPathComponent("skill.zip")
+        await progress("正在下载并校验新版 ByteArtist \(version)…")
+        for (asset, url, hash, limit) in [(archive, "\(base)/\(version)/\(name).zip", archiveSHA, "80000000"),
+                                          (skill, "\(base)/skill.zip", skillSHA, "2000000")] {
+            let response = try await ToolProcess.run("/usr/bin/curl",
+                ["--fail", "--location", "--silent", "--show-error", "--proto", "=https", "--proto-redir", "=https",
+                 "--connect-timeout", "15", "--max-time", "180", "--max-filesize", limit,
+                 "--output", asset.path, url], timeout: 190)
+            try requireSuccess(response, "新版 ByteArtist 下载失败")
+            guard try LocalToolchain.sha256(asset) == hash else {
+                throw ToolProcess.Failure.failed("新版 ByteArtist 发布包校验失败，请使用官方安装器或稍后重试。")
+            }
+        }
+        try Task.checkCancellation()
+        let unzipped = try await ToolProcess.run("/usr/bin/unzip", ["-q", archive.path, name, "-d", stage.path], timeout: 60)
+        try requireSuccess(unzipped, "新版 ByteArtist 解压失败")
+        try fm.removeItem(at: archive)
+        let binary = stage.appendingPathComponent("ba")
+        try fm.moveItem(at: stage.appendingPathComponent(name), to: binary)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+        let verify = ["/usr/bin/codesign", "--verify", "--strict", binary.path]
+        if try await ToolProcess.run(verify[0], Array(verify.dropFirst())).status != 0 {
+            let signing = try await ToolProcess.run(verify[0], ["--force", "--sign", "-", "--timestamp=none", binary.path])
+            try requireSuccess(signing, "新版 ByteArtist 本机签名失败")
+            let signed = try await ToolProcess.run(verify[0], Array(verify.dropFirst()))
+            try requireSuccess(signed, "新版 ByteArtist 签名校验失败")
+        }
+        let output = try await ToolProcess.run(binary.path, ["version", "--output", "json"],
+                                               environment: toolchain.nativeByteArtistEnvironment(), timeout: 40)
+        _ = try ByteArtistNativeWorkflow.version(output)
+        try Task.checkCancellation()
+        let destination = toolchain.root.appendingPathComponent("ba-native-\(version)-\(UUID())")
+        try fm.moveItem(at: stage, to: destination)
+        var activated = false
+        defer { if !activated { try? fm.removeItem(at: destination) } }
+        try toolchain.activateNativeByteArtist(at: destination.appendingPathComponent("ba"))
+        activated = true
+    }
+
     public func install(_ requested: [LocalTool],
                         progress: @escaping @Sendable (String) async -> Void = { _ in }) async throws {
         guard !busy else { throw ToolProcess.Failure.failed("环境配置正在进行，请稍候。") }
@@ -213,7 +347,7 @@ public actor LocalToolchainInstaller {
         guard fd >= 0 else { throw ToolProcess.Failure.failed("无法写入环境目录。") }
         defer { flock(fd, LOCK_UN); close(fd) }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
-            throw ToolProcess.Failure.failed("另一个 ClipSlots 正在配置环境，请稍后重试。")
+                throw ToolProcess.Failure.failed("另一个 ClipFlow 正在配置环境，请稍后重试。")
         }
         var node = await toolchain.detect(.node)
         try Task.checkCancellation()

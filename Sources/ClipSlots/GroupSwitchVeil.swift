@@ -132,16 +132,13 @@ private struct GroupNavigationShield: NSViewRepresentable {
 
 /// 叠在网格上的切组 shimmer 微光遮罩：只观察 TransientUIStore.isSwitchingGroup。
 struct GroupSwitchVeilOverlay: View {
-    @ObservedObject private var transition: SlotGroupTransition
+    private let ui: TransientUIStore
 
     init(ui: TransientUIStore) {
-        transition = ui.groupTransition
+        self.ui = ui
     }
 
     var body: some View {
-        if transition.isSwitching {
-            GroupSwitchVeil()
-                .transition(.opacity)
-        }
+        SlotContentLoadingSurface(ui: ui)
     }
 }

@@ -63,17 +63,16 @@ struct CanvasIdleTextSlot: NSViewRepresentable {
                     dark: Bool, reducedMotion: Bool, registry: CanvasLocalControlRegistry, open: @escaping () -> Void) {
             self.open = open; self.registry = registry; nodeID = node.id
             let plan = CanvasCardLayout.verticalPlan(nodeHeight: node.height, renderScale: rs,
-                                                     headerFontSize: 9.5, footerFontSize: 9.5)
-            let preview = CGRect(x: 12 * rs, y: 34 * rs, width: (node.width - 24) * rs, height: plan.previewHeight)
-            let prompt = CGRect(x: preview.minX, y: preview.maxY + 12 * rs, width: preview.width,
+                                                     headerFontSize: 9.5, footerFontSize: 9.5,
+                                                     reservesHeader: false, reservesPreview: false)
+            let prompt = CGRect(x: 12 * rs, y: 12 * rs, width: (node.width - 24) * rs,
                                 height: plan.promptMaxHeight)
-            footer = CGRect(x: preview.minX, y: (node.height - 38) * rs, width: preview.width, height: 26 * rs)
+            footer = CGRect(x: prompt.minX, y: node.height * rs - 12 * rs - plan.footerHeight,
+                            width: prompt.width, height: plan.footerHeight)
             registry.nativeNodes[node.id] = ["slot-input-\(node.id)": footer,
-                                      "slot-prompt-\(node.id)": prompt, "slot-fan-\(node.id)": preview]
+                                      "slot-prompt-\(node.id)": prompt]
             let visible = CanvasScreenText.textVisible(nodeSize: node.frame.size, zoom: zoom) && plan.fitsText
-            let cardSize = CanvasFanGeometry.fanCardSize(boxHeight: plan.previewHeight1x)
-            let fanVisible = CanvasScreenText.cardTextVisible(cardSize: cardSize, zoom: zoom)
-            let key = "\(node.width)|\(node.height)|\(node.fontName)|\(node.resolvedBodyFontSize)|\(text)|\(path)|\(dark)|\(visible)|\(fanVisible)|\(rs)"
+            let key = "\(node.width)|\(node.height)|\(node.fontName)|\(node.resolvedBodyFontSize)|\(text)|\(path)|\(dark)|\(visible)|\(rs)"
             guard signature != key, layer != nil else { return }
             let root = contentLayer
             let first = signature.isEmpty
@@ -127,40 +126,21 @@ struct CanvasIdleTextSlot: NSViewRepresentable {
                 layer.contentsScale = window?.backingScaleFactor ?? 2
                 root.addSublayer(layer)
             }
-            let fill = color(0xffffff, 0x1f1f1f), border = color(0xd4d6dd, 0x3b3e47)
+            let fill = color(0xffffff, 0x1f1f1f)
             _ = shape(CGRect(origin: .zero, size: size), radius: 16 * rs,
-                      fill: fill, stroke: color(0xd4d6dd, 0x3b3e47, 0.65), width: rs)
-            _ = shape(preview, radius: 10 * rs, fill: color(0xedeef2, 0x292c33),
-                      stroke: color(0xd4d6dd, 0x3b3e47, 0.6), width: 0.5 * rs)
-            let texts = CanvasFanGeometry.allCardSources(attachmentIndices: [], text: text).compactMap { source -> String? in
-                if case .textSegment(let body) = source { return body }; return nil
-            }
-            for layout in CanvasFanGeometry.layouts(count: texts.count, expanded: false).sorted(by: { $0.zIndex < $1.zIndex }) {
-                guard texts.indices.contains(layout.index) else { continue }
-                let rect = CGRect(origin: .zero, size: CGSize(width: cardSize.width * rs, height: cardSize.height * rs))
-                let fan = shape(rect, radius: 17 * rs, fill: fill, stroke: border, width: rs)
-                fan.anchorPoint = CGPoint(x: 0.5, y: 1)
-                fan.position = CGPoint(x: preview.midX + layout.offset.width * rs,
-                                       y: preview.midY + rect.height / 2 + layout.offset.height * rs)
-                fan.transform = CATransform3DMakeRotation(layout.angle * .pi / 180, 0, 0, 1)
-                fan.shadowColor = NSColor.black.cgColor; fan.shadowOpacity = dark ? 0.14 : 0.04
-                fan.shadowRadius = 2 * rs; fan.shadowOffset = CGSize(width: 0, height: rs)
-                fan.shadowPath = fan.path
-                if fanVisible {
-                    label(texts[layout.index], frame: rect.insetBy(dx: 8 * rs, dy: 8 * rs),
-                          font: .systemFont(ofSize: 10.5 * rs), ink: color(0x25262b, 0xf0f1f4), parent: fan, wrap: true)
-                    fan.masksToBounds = true; fan.cornerRadius = 17 * rs
-                }
-            }
+                      fill: fill, stroke: color(0xdedee2, 0x3a3b3e), width: rs)
+            _ = shape(prompt, radius: 8 * rs, fill: color(0xf8f8f9, 0x242426),
+                      stroke: color(0xe7e7e9, 0x37383b, 0.6), width: 0.5 * rs)
             if visible {
                 let referencePlan = CanvasCardLayout.verticalPlan(nodeHeight: node.height, renderScale: 1,
-                                                                  headerFontSize: 9.5, footerFontSize: 9.5)
+                                                                  headerFontSize: 9.5, footerFontSize: 9.5,
+                                                                  reservesHeader: false, reservesPreview: false)
                 let font = CanvasFontCatalog.nsFont(family: node.fontName, size: node.resolvedBodyFontSize)
                 let lineHeight = max(1, ceil(font.ascender - font.descender + font.leading))
                 let boxHeight = max(1, referencePlan.promptMaxHeight - 16)
                 let limit = min(CanvasCardText.previewLineCap, max(1, Int(boxHeight / lineHeight) + 1))
                 let bodyLayer = CALayer()
-                bodyLayer.frame = prompt.insetBy(dx: 0, dy: 8 * rs)
+                bodyLayer.frame = prompt.insetBy(dx: 9 * rs, dy: 8 * rs)
                 root.addSublayer(bodyLayer)
                 bodyLayer.masksToBounds = true
                 label(CanvasCardText.previewText(text, limit: limit),
@@ -178,8 +158,8 @@ struct CanvasIdleTextSlot: NSViewRepresentable {
                 label(path, frame: CGRect(x: 14.5 * rs, y: -20 * rs, width: size.width - 14.5 * rs, height: 16 * rs),
                       font: .systemFont(ofSize: 11 * rs), ink: tagInk)
             }
-            _ = shape(footer, radius: 8 * rs, fill: color(0xedeef2, 0x292c33),
-                      stroke: color(0xd4d6dd, 0x3b3e47, 0.7), width: 0.5 * rs)
+            _ = shape(footer, radius: 8 * rs, fill: color(0xf5f5f6, 0x272729),
+                      stroke: color(0xe7e7e9, 0x37383b), width: 0.5 * rs)
             let control = button ?? NSButton(frame: footer)
             control.target = self; control.action = #selector(openFiles)
             control.isBordered = false; control.frame = footer

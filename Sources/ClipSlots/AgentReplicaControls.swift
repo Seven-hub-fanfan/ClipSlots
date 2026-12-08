@@ -9,10 +9,10 @@ struct AgentReplicaControls: View {
         VStack(alignment: .leading, spacing: 8) {
             if model.canResumeGateway {
                 HStack(spacing: 8) {
-                    Label(model.isControllingRun ? "正在核查远端状态…" : "原运行可续接",
+                    Label(localizedContent: { language in model.isControllingRun ? AppInterfaceStrings.text("正在核查远端状态…", language: language) : AppInterfaceStrings.text("原运行可续接", language: language) },
                           systemImage: "arrow.clockwise")
                     Spacer()
-                    Button("续接运行") { model.resumeGateway() }
+                    Button(localized: "续接运行") { model.resumeGateway() }
                         .disabled(model.isControllingRun || (model.isRunning && model.runPhase != .waiting))
                         .accessibilityIdentifier("agent-gateway-resume")
                 }
@@ -67,13 +67,13 @@ struct AgentCanvasMutationPreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("画布变更预览").font(.headline)
+                AppLocalizedText("画布变更预览").font(.headline)
                 Spacer()
-                Button("关闭") { context.graphPreview = nil }
+                Button(localized: "关闭") { context.graphPreview = nil }
             }
             if let preview = context.graphPreview {
                 let mutation = preview.mutation
-                Text("\(mutation.changes.count) 个节点 · \(mutation.groupChanges.count) 个编组 · 新增 \(mutation.addedEdges.count) 条连线 · 移除 \(mutation.removedEdges.count) 条连线")
+                AppLocalizedText("%@ 个节点 · %@ 个编组 · 新增 %@ 条连线 · 移除 %@ 条连线", localizedArguments: { language in [String(describing: (mutation.changes.count)), String(describing: (mutation.groupChanges.count)), String(describing: (mutation.addedEdges.count)), String(describing: (mutation.removedEdges.count))] })
                     .font(.system(size: 12)).foregroundColor(.secondary)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
@@ -82,45 +82,45 @@ struct AgentCanvasMutationPreview: View {
                                 Text(change.after?.id ?? change.before?.id ?? "").font(.system(size: 12, weight: .medium))
                                 if let before = change.before { details(before, prefix: "原配置") }
                                 if let after = change.after { details(after, prefix: "新配置") }
-                                else { Text("移除此节点").foregroundColor(.orange) }
+                                else { AppLocalizedText("移除此节点").foregroundColor(.orange) }
                             }
                             Divider()
                         }
                         ForEach(Array(mutation.groupChanges.enumerated()), id: \.offset) { _, change in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("编组 · " + (change.after?.name ?? change.before?.name ?? ""))
+                                AppLocalizedText("编组 · %@", change.after?.name ?? change.before?.name ?? "")
                                     .font(.system(size: 12, weight: .medium))
                                 Text(change.after?.id ?? change.before?.id ?? "").font(.system(size: 11))
                                 if let after = change.after,
                                    let resolved = preview.plan.document.groups.first(where: { $0.id == after.id }) {
-                                    Text("来源：\(resolved.provenance.rawValue) · 父容器：\(resolved.parentGroupID ?? "无")")
-                                    Text("直接成员：\(resolved.nodeIDs.count) · 全部成员：\(CanvasGroupHierarchy.memberIDs(resolved.id, groups: preview.plan.document.groups).count)")
+                                    AppLocalizedText("来源：%@ · 父容器：%@", localizedArguments: { language in [String(describing: (resolved.provenance.rawValue)), String(describing: (resolved.parentGroupID ?? AppInterfaceStrings.text("无", language: language)))] })
+                                    AppLocalizedText("直接成员：%@ · 全部成员：%@", localizedArguments: { language in [String(describing: (resolved.nodeIDs.count)), String(describing: (CanvasGroupHierarchy.memberIDs(resolved.id, groups: preview.plan.document.groups).count))] })
                                     if let frame = resolved.containerFrame {
-                                        Text("世界边界：\(Double(frame.minX)), \(Double(frame.minY)) · \(Double(frame.width)) × \(Double(frame.height))")
+                                        AppLocalizedText("世界边界：%@, %@ · %@ × %@", localizedArguments: { language in [String(describing: (Double(frame.minX))), String(describing: (Double(frame.minY))), String(describing: (Double(frame.width))), String(describing: (Double(frame.height)))] })
                                     }
-                                } else { Text("解除容器，保留显式快照中的节点与连线。").foregroundColor(.orange) }
+                                } else { AppLocalizedText("解除容器，保留显式快照中的节点与连线。").foregroundColor(.orange) }
                             }.font(.system(size: 11)).foregroundColor(.secondary)
                             Divider()
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if !preview.plan.preservedLocalPositions.isEmpty {
-                    Text("保留 \(preview.plan.preservedLocalPositions.count) 个节点的本地拖动位置。")
+                    AppLocalizedText("保留 %@ 个节点的本地拖动位置。", localizedArguments: { language in [String(describing: (preview.plan.preservedLocalPositions.count))] })
                         .font(.system(size: 11)).foregroundColor(.secondary)
                 }
                 if !preview.plan.preservedLocalGroupPositions.isEmpty {
-                    Text("保留 \(preview.plan.preservedLocalGroupPositions.count) 个编组的本地位置。")
+                    AppLocalizedText("保留 %@ 个编组的本地位置。", localizedArguments: { language in [String(describing: (preview.plan.preservedLocalGroupPositions.count))] })
                         .font(.system(size: 11)).foregroundColor(.secondary)
                 }
                 if mutation.groupChanges.contains(where: { $0.after?.provenance == .server }) {
-                    Text("服务端容器在实际尺寸就绪后单独记录本地布局；嵌套 server 子组不重复布局。")
+                    AppLocalizedText("服务端容器在实际尺寸就绪后单独记录本地布局；嵌套 server 子组不重复布局。")
                         .font(.system(size: 11)).foregroundColor(.secondary)
                 }
                 if let error = context.error { Text(error).font(.system(size: 12)).foregroundColor(.orange) }
                 if let status = context.status { Text(status).font(.system(size: 12)).foregroundColor(.secondary) }
                 HStack {
                     Spacer()
-                    Button(preview.isApplied ? "已应用" : "确认同步到画布") {
+                    Button(localizedContent: { language in preview.isApplied ? AppInterfaceStrings.text("已应用", language: language) : AppInterfaceStrings.text("确认同步到画布", language: language) }) {
                         context.applyMutation(conversationID: conversationID)
                     }
                     .disabled(preview.isApplied)
@@ -134,7 +134,7 @@ struct AgentCanvasMutationPreview: View {
     }
 
     private func details(_ node: CanvasNode, prefix: String) -> some View {
-        Text("\(prefix)：\(node.groupId) · 槽位 \(node.slot)\n位置 \(coordinate(node.x)), \(coordinate(node.y)) · 尺寸 \(coordinate(node.width)) × \(coordinate(node.height))")
+        AppLocalizedText("%@：%@ · 槽位 %@\n位置 %@, %@ · 尺寸 %@ × %@", localizedArguments: { language in [String(describing: (prefix)), String(describing: (node.groupId)), String(describing: (node.slot)), String(describing: (coordinate(node.x))), String(describing: (coordinate(node.y))), String(describing: (coordinate(node.width))), String(describing: (coordinate(node.height)))] })
             .font(.system(size: 11)).foregroundColor(.secondary).textSelection(.enabled)
     }
 

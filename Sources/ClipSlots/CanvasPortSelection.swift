@@ -37,6 +37,7 @@ extension CanvasWorkspaceView {
         for node in staticPortNodes.reversed() {
             guard canvas.connectionPolicy.canConnect(nodeID: node.id) else { continue }
             for output in [true, false] {
+                guard output ? node.hasCanvasOutputPort : node.hasCanvasInputPort else { continue }
                 guard portMotions.motion(nodeID: node.id, output: output).opacity() > 0.01 else { continue }
                 let port = portPoint(of: node, output: output)
                 guard portIsExposed(port, nodeId: node.id),

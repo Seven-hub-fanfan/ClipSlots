@@ -42,6 +42,42 @@ func runCanvasWorkflowTests(_ t: TestRunner) {
     t.equal(textPlan.fragments.first?.edgeID, "c", "text optimization reads text even for reference role")
     t.check(textPlan.imageRequest == nil && textPlan.videoRequest == nil, "text optimization never creates media request")
 
+    do {
+        let settings = CanvasCinemaOptics(body: .alexa35, lens: .anamorphic, focalLength: .mm35, aperture: .f28)
+        var guided = facts[2]
+        guided.node.cinemaOptics = settings
+        let guidedPlan = CanvasWorkflowResolver.resolve(guided, all: all, edges: edges)
+        let original = "低饱和胶片\n\n慢慢推近"
+        t.check(guidedPlan.prompt.hasPrefix(original + "\n\n摄影指导：") &&
+                guidedPlan.prompt.contains("ARRI ALEXA 35") && guidedPlan.prompt.contains("椭圆散景") &&
+                guidedPlan.prompt.contains("35 mm") && guidedPlan.prompt.contains("T2.8"),
+                "camera guidance compiles all four choices without changing upstream or editor text")
+        t.equal(guidedPlan.videoRequest?.prompt, guidedPlan.prompt, "Crate video receives the compiled prompt")
+        t.equal(guidedPlan.videoRequest?.firstFramePath, "/private/product.png", "camera guidance never injects a preview as a reference")
+        var apiSource = facts[0]
+        apiSource.body = "Twilight exterior"
+        guided.body = "Slow push in"
+        let promptEdge = edges.filter { $0.fromNodeId == style.id }
+        let question = try ModelCanvasInput.question(node: guided.node, facts: [guided, apiSource], edges: promptEdge)
+        t.check(question.prompt.hasPrefix("Slow push in\n\nTwilight exterior\n\nCamera direction:") &&
+                question.prompt.contains("anamorphic cine lens"), "custom API receives guidance in the base prompt language")
+        t.check(question.references.isEmpty, "local preview never becomes a custom API input")
+        guided.node.generationProvider = .byteartist
+        let baPlan = CanvasWorkflowResolver.resolve(guided, all: [style.id: apiSource], edges: promptEdge)
+        t.check(baPlan.prompt.contains("Camera direction:") && baPlan.prompt.contains("T2.8"),
+                "BA plan receives the same optics direction")
+        let encoded = try JSONEncoder().encode(guided.node)
+        t.equal(try JSONDecoder().decode(CanvasNode.self, from: encoded).cinemaOptics, settings,
+                "saved optics survive node persistence")
+        let old = try JSONDecoder().decode(CanvasNode.self, from: JSONEncoder().encode(video))
+        t.check(old.cinemaOptics == nil && old.guidedGenerationPrompt(original) == original,
+                "legacy automatic nodes retain their exact prompts")
+        let raptor = CanvasCinemaOptics(body: .vRaptor, focalLength: .mm35)
+        t.check(settings.projection.squeeze == 2 && abs(raptor.projection.gateWidth - 38.4) < 0.01 &&
+                raptor.projection.imageDistanceMM > 35,
+                "view angle uses active gate, anamorphic factor and finite focus")
+    } catch { t.check(false, "camera guidance on generation paths: \(error)") }
+
     let samples = [
         "  中文🙂 e\u{301} & < > \" ' \\\\ $() `字符` \t\n",
         "\n# 分镜\n\n| 时间 | 画面 |\n| --- | --- |\n| 00:01 | 慢推 |\n\n    保留缩进\n",

@@ -119,7 +119,7 @@ struct AgentLocalAppMarketView: View {
         }
         .sheet(isPresented: $showSkills, onDismiss: { if fixtureSkills == nil { library.refresh() } }) {
             VStack(spacing: 0) {
-                HStack { Text("管理本地技能"); Spacer(); Button("完成") { showSkills = false } }.padding(12)
+                HStack { AppLocalizedText("管理本地技能"); Spacer(); Button(localized: "完成") { showSkills = false } }.padding(12)
                 AgentSkillPickerView(builtinToolCount: AgentBuiltinTools().specs().count)
             }
         }
@@ -138,14 +138,14 @@ struct AgentLocalAppMarketView: View {
             }.buttonStyle(.plain)
                 .accessibilityLabel(browsing ? "返回对话" : "返回应用市场")
                 .accessibilityIdentifier(browsing ? "agent-market-close" : "agent-market-back")
-            Text(browsing ? "应用市场" : "应用详情").font(.system(size: 16, weight: .semibold))
+            AppLocalizedText(browsing ? "应用市场" : "应用详情").font(.system(size: 16, weight: .semibold))
             Spacer(minLength: 0)
             Menu {
-                Button("管理本地技能") { showSkills = true }.disabled(isReadOnly)
-                Button("上传与安装技能") { plugin = PluginCatalog.clipSlotsSkill }.disabled(isReadOnly)
-                Button("我的创作 Skill") { showWorkflows = true }.disabled(isReadOnly || model.canvasContext == nil)
-                Button("Agent 设置") { showConfig = true }.disabled(isReadOnly)
-                Button("刷新技能") { library.refresh() }
+                Button(localized: "管理本地技能") { showSkills = true }.disabled(isReadOnly)
+                Button(localized: "上传与安装技能") { plugin = PluginCatalog.clipSlotsSkill }.disabled(isReadOnly)
+                Button(localized: "我的创作 Skill") { showWorkflows = true }.disabled(isReadOnly || model.canvasContext == nil)
+                Button(localized: "Agent 设置") { showConfig = true }.disabled(isReadOnly)
+                Button(localized: "刷新技能") { library.refresh() }
             } label: { Image(systemName: "ellipsis").frame(width: 24, height: 28) }
                 .menuStyle(.borderlessButton).fixedSize()
                 .accessibilityIdentifier("agent-market-manage")
@@ -156,7 +156,7 @@ struct AgentLocalAppMarketView: View {
         VStack(spacing: 0) {
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass").foregroundStyle(TapSkin.secondaryInk)
-                TextField("搜索应用、技能或用例", text: $search).textFieldStyle(.plain)
+                TextField(localized: "搜索应用、技能或用例", text: $search).textFieldStyle(.plain)
                     .accessibilityIdentifier("agent-market-search")
                 if !search.isEmpty {
                     Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain)
@@ -170,7 +170,7 @@ struct AgentLocalAppMarketView: View {
                 ForEach(AgentMarketTab.allCases, id: \.self) { item in
                     Button { tab = item; if item == .skills { category = .all } } label: {
                         VStack(spacing: 8) {
-                            Text(item.rawValue).font(.system(size: 12, weight: tab == item ? .semibold : .regular))
+                            AppLocalizedText(item.rawValue).font(.system(size: 12, weight: tab == item ? .semibold : .regular))
                             Capsule().fill(tab == item ? TapSkin.ink : .clear).frame(height: 2)
                         }
                     }.buttonStyle(.plain).accessibilityIdentifier("agent-market-tab-\(item)")
@@ -182,7 +182,7 @@ struct AgentLocalAppMarketView: View {
                     HStack(spacing: 6) {
                         ForEach(AgentMarketCategory.allCases) { item in
                             Button { category = item } label: {
-                                Text(item.rawValue).font(.system(size: 10, weight: .medium))
+                                AppLocalizedText(item.rawValue).font(.system(size: 10, weight: .medium))
                                     .padding(.horizontal, 10).padding(.vertical, 7)
                                     .background(category == item ? TapSkin.tone(0xe9e9ed, 0x303033) : cardFill, in: Capsule())
                             }.buttonStyle(.plain).accessibilityIdentifier("agent-market-category-\(item.id)")
@@ -235,7 +235,7 @@ struct AgentLocalAppMarketView: View {
                             heading("本地技能", metadata: "\(filteredSkills.count) 项 · 已启用 \(enabled.intersection(Set(skills.map(\.slug))).count) 项")
                             ForEach(filteredSkills) { skill in skillRow(skill) }
                         } else if tab == .skills && search.isEmpty {
-                            Text(library.isScanning ? "正在读取本地技能…" : "暂无本地技能，可从管理菜单上传或安装。")
+                            AppLocalizedText(library.isScanning ? "正在读取本地技能…" : "暂无本地技能，可从管理菜单上传或安装。")
                                 .font(.system(size: 12)).foregroundStyle(TapSkin.secondaryInk)
                         }
                     }
@@ -250,8 +250,8 @@ struct AgentLocalAppMarketView: View {
                     if noResults {
                         VStack(spacing: 10) {
                             Image(systemName: "magnifyingglass").font(.system(size: 25))
-                            Text("没有找到匹配的应用或技能").font(.system(size: 12))
-                            Button("清除搜索") { search = ""; category = .all }.buttonStyle(.plain).font(.system(size: 11))
+                            AppLocalizedText("没有找到匹配的应用或技能").font(.system(size: 12))
+                            Button(localized: "清除搜索") { search = ""; category = .all }.buttonStyle(.plain).font(.system(size: 11))
                         }.foregroundStyle(TapSkin.secondaryInk).frame(maxWidth: .infinity).padding(.vertical, 50)
                             .accessibilityIdentifier("agent-market-empty")
                     }
@@ -287,7 +287,7 @@ struct AgentLocalAppMarketView: View {
                 actionBar("查看安装与接入", disabled: isReadOnly) { plugin = item }
             }
         } else {
-            VStack { Text("该技能已不在本地目录中"); Button("返回市场") { selection = nil } }.padding(24)
+            VStack { AppLocalizedText("该技能已不在本地目录中"); Button(localized: "返回市场") { selection = nil } }.padding(24)
         }
     }
 
@@ -300,18 +300,18 @@ struct AgentLocalAppMarketView: View {
                     Text(recipe.summary).font(.system(size: 12)).foregroundStyle(TapSkin.secondaryInk)
                     detailSection("你将获得", text: recipe.output)
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("准备创作资料").font(.system(size: 13, weight: .semibold))
-                        TextField("主题 / 产品名称（必填）", text: $topic).textFieldStyle(.roundedBorder)
+                        AppLocalizedText("准备创作资料").font(.system(size: 13, weight: .semibold))
+                        TextField(localized: "主题 / 产品名称（必填）", text: $topic).textFieldStyle(.roundedBorder)
                             .accessibilityIdentifier("agent-market-topic")
-                        TextField("受众、风格、时长等补充要求", text: $requirements).textFieldStyle(.roundedBorder)
+                        TextField(localized: "受众、风格、时长等补充要求", text: $requirements).textFieldStyle(.roundedBorder)
                             .accessibilityIdentifier("agent-market-requirements")
                         HStack {
-                            Text("画面比例")
-                            Picker("画面比例", selection: $ratio) {
+                            AppLocalizedText("画面比例")
+                            Picker(localized: "画面比例", selection: $ratio) {
                                 ForEach(["16:9", "9:16", "1:1", "4:3"], id: \.self) { Text($0).tag($0) }
                             }.labelsHidden().frame(width: 105)
                             Spacer()
-                            Button { model.chooseAttachments() } label: { Label("添加资料", systemImage: "paperclip") }
+                        Button { model.chooseAttachments() } label: { Label(localized: "添加资料", systemImage: "paperclip") }
                                 .disabled(isReadOnly || model.isImportingAttachments)
                         }.font(.system(size: 11))
                         if !model.draftAttachments.isEmpty || !model.draftReferences.isEmpty {
@@ -355,7 +355,7 @@ struct AgentLocalAppMarketView: View {
                         if slugs.contains(skill.slug) { slugs.remove(skill.slug) } else { slugs.insert(skill.slug) }
                         enabledRaw = AgentPreferences.encodeEnabledSlugs(slugs)
                     } label: {
-                        Label(enabled.contains(skill.slug) ? "停用技能" : "启用技能",
+                    Label(localized: enabled.contains(skill.slug) ? "停用技能" : "启用技能",
                               systemImage: enabled.contains(skill.slug) ? "checkmark.circle.fill" : "plus.circle")
                     }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).padding(12)
                         .background(cardFill, in: RoundedRectangle(cornerRadius: 10))
@@ -379,7 +379,7 @@ struct AgentLocalAppMarketView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     cover("point.3.connected.trianglepath.dotted", color: 0x527b85, title: "当前项目", height: 142)
-                    Text("画布 MCP").font(.system(size: 22, weight: .semibold))
+                    AppLocalizedText("画布 MCP").font(.system(size: 22, weight: .semibold))
                     detailSection("让其他 Agent 参与创作", text: "连接当前项目与会话，读取节点和素材；支持节点编辑、连线、编组、布局及生成等原生画布能力。")
                     detailSection("访问范围", text: isReadOnly || model.accessMode == .allDirectoriesReadOnly
                                   ? "当前为只读模式，只提供读取能力。"

@@ -34,13 +34,52 @@ enum AttachmentTransfer {
 
     static func provider(_ source: SlotFileMove) -> NSItemProvider {
         let data = (try? JSONEncoder().encode(source)) ?? Data()
+        return provider(type: type(for: source), data: data)
+    }
+
+    private static func provider(type: UTType, data: Data) -> NSItemProvider {
         let provider = NSItemProvider()
-        provider.registerDataRepresentation(forTypeIdentifier: type(for: source).identifier, visibility: .ownProcess) {
+        provider.registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .ownProcess) {
             completion in
             completion(data, nil)
             return nil
         }
         return provider
+    }
+
+    // The system drag pasteboard can be read outside our process. Publish an
+    // opaque token there, never the internal move, slot paths or private IDs.
+    private static var nativeMoves: [UUID: SlotFileMove] = [:]
+    private static var activeNativeMove: UUID?
+    static func retainNativeMove(_ move: SlotFileMove) -> UUID {
+        let token = UUID()
+        nativeMoves[token] = move
+        activeNativeMove = token
+        return token
+    }
+    static func finishNativeMove(_ token: UUID) {
+        if activeNativeMove == token { activeNativeMove = nil }
+        // Drop item-provider delivery may arrive after AppKit calls endedAt.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { nativeMoves.removeValue(forKey: token) }
+    }
+
+    static var localSlotType: UTType? {
+        activeNativeMove.flatMap { nativeMoves[$0] }.map { type(for: $0) }
+    }
+
+    static func dropProviders(_ info: DropInfo, for types: [UTType]) -> [NSItemProvider] {
+        // SwiftUI can turn an NSFilePromiseProvider item into a provider for
+        // only its public representations. Match our live AppKit token before
+        // reading those representations, so a local move cannot become an import.
+        if let token = activeNativeMove, let move = nativeMoves[token] {
+            let type = type(for: move)
+            let data = Data(token.uuidString.utf8)
+            if types.contains(type), NSPasteboard(name: .drag).data(forType: .init(type.identifier)) == data {
+                return [provider(type: type, data: data)]
+            }
+            return []
+        }
+        return info.itemProviders(for: types)
     }
 
     enum Loaded { case move(SlotFileMove), additions([SlotContent.SlotAttachment]) }
@@ -55,9 +94,14 @@ enum AttachmentTransfer {
             guard internalItems.count == 1 else { return false }
             let isBundle = internalItems[0].hasItemConformingToTypeIdentifier(bundleType.identifier)
             internalItems[0].loadDataRepresentation(forTypeIdentifier: (isBundle ? bundleType : bodyType).identifier) { data, _ in
-                guard let data, let move = try? JSONDecoder().decode(SlotFileMove.self, from: data),
-                      (move.attachmentBundle != nil) == isBundle else { return }
-                DispatchQueue.main.async { completion(.move(move)) }
+                guard let data else { return }
+                DispatchQueue.main.async {
+                    let token = String(data: data, encoding: .utf8).flatMap(UUID.init(uuidString:))
+                    let move = token.flatMap { nativeMoves[$0] }
+                        ?? (try? JSONDecoder().decode(SlotFileMove.self, from: data))
+                    guard let move, (move.attachmentBundle != nil) == isBundle else { return }
+                    completion(.move(move))
+                }
             }
             return true
         }
@@ -187,10 +231,10 @@ extension SlotStoreObservable {
             }
             if count > threshold {
                 let alert = NSAlert()
-                alert.messageText = "附件将达到 \(count) 项"
-                alert.informativeText = "较多附件可能增加打开和预览时的负担。仍可继续添加；也可以分到其他槽位。"
-                alert.addButton(withTitle: "继续添加")
-                alert.addButton(withTitle: "取消")
+                alert.messageText = AppInterfaceStrings.format("附件将达到 %@ 项", arguments: [String(describing: (count))])
+                alert.informativeText = AppInterfaceStrings.text("较多附件可能增加打开和预览时的负担。仍可继续添加；也可以分到其他槽位。")
+                alert.addButton(withTitle: AppInterfaceStrings.text("继续添加"))
+                alert.addButton(withTitle: AppInterfaceStrings.text("取消"))
                 guard alert.runModal() == .alertFirstButtonReturn else { return false }
             }
         }
@@ -216,9 +260,18 @@ extension SlotStoreObservable {
 
     func fileMoveSource(groupID: String, slot: Int,
                         attachment: SlotContent.SlotAttachment? = nil,
-                        moveAllAttachments: Bool = false) -> SlotFileMove? {
-        guard canvasTextDocuments["\(groupID)#\(slot)"]?.flush() != false else { return nil }
-        guard let snapshot = try? canvasStorage(groupId: groupID).editorSnapshot(slot, in: groupID) else { return nil }
+                        moveAllAttachments: Bool = false,
+                        rendered: SlotContent? = nil) -> SlotFileMove? {
+        let snapshot: SlotEditorSnapshot
+        if let group = specialSlots.first(where: { $0.id == groupID }), let visible = rendered {
+            // Drag tracking must not wait for the write queue or cross-process
+            // lock. The drop transaction checks this rendered identity again.
+            snapshot = SlotEditorSnapshot(slot: slot, group: group, pageName: "", content: visible)
+        } else {
+            guard canvasTextDocuments["\(groupID)#\(slot)"]?.flush() != false,
+                  let cold = try? canvasStorage(groupId: groupID).editorSnapshot(slot, in: groupID) else { return nil }
+            snapshot = cold
+        }
         if let attachment, !snapshot.content.attachments.contains(attachment) { return nil }
         if moveAllAttachments {
             guard !snapshot.content.attachments.isEmpty else { return nil }
@@ -293,10 +346,10 @@ extension SlotStoreObservable {
         let count = (storage.getOrUnknown(slot, in: groupID)?.attachments.count ?? 0) + additions.count
         if threshold > 0, count > threshold {
             let alert = NSAlert()
-            alert.messageText = "附件将达到 \(count) 项"
-            alert.informativeText = "较多附件可能增加打开和预览时的负担。仍可继续添加；也可以分到其他槽位。"
-            alert.addButton(withTitle: "继续添加")
-            alert.addButton(withTitle: "取消")
+            alert.messageText = AppInterfaceStrings.format("附件将达到 %@ 项", arguments: [String(describing: (count))])
+            alert.informativeText = AppInterfaceStrings.text("较多附件可能增加打开和预览时的负担。仍可继续添加；也可以分到其他槽位。")
+            alert.addButton(withTitle: AppInterfaceStrings.text("继续添加"))
+            alert.addButton(withTitle: AppInterfaceStrings.text("取消"))
             guard alert.runModal() == .alertFirstButtonReturn else { return false }
         }
         guard canvasTextDocuments["\(groupID)#\(slot)"]?.flush() != false else { return false }
@@ -325,7 +378,7 @@ struct SlotBodyDragModifier: ViewModifier {
     @ViewBuilder func body(content view: Content) -> some View {
         if AttachmentTransfer.canDrag(content), let store {
             view.overlay(FirstMouseClickHandle(action: onOpen,
-                moveSource: { store.fileMoveSource(groupID: groupID, slot: slot) },
+                moveSource: { store.fileMoveSource(groupID: groupID, slot: slot, rendered: content) },
                 dragImage: { CompactFileDrag.image(thumbnail: thumbnail,
                     count: SlotFileMove.isTextBody(content) ? 1 : AttachmentTransfer.body(content).count) },
                 onDragStarted: { AttachmentPreviewWindowController.shared.hide() }))
@@ -343,19 +396,139 @@ struct SlotBodyDragModifier: ViewModifier {
     }
 }
 
+/// Public representations use the normal AppKit copy contract. Finder can ask
+/// for a named file without us reading or staging the bytes during mouse tracking.
+final class SlotDragFilePromise: NSFilePromiseProvider {
+    private let export: ExportDelegate
+    private let extras: NSPasteboardItem
+
+    init(file: SlotContent.SlotAttachment, extras: NSPasteboardItem) {
+        let export = ExportDelegate(file)
+        self.export = export
+        self.extras = extras
+        // The convenience initializer calls `self.init()` in AppKit. Use the
+        // designated initializer so it cannot dispatch into a subclass stub.
+        super.init()
+        fileType = export.type.identifier
+        delegate = export
+    }
+    required init?(coder: NSCoder) { nil }
+
+    override func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {
+        let original = super.writableTypes(for: pasteboard)
+        return original + extras.types.filter { !original.contains($0) }
+    }
+    override func pasteboardPropertyList(forType type: NSPasteboard.PasteboardType) -> Any? {
+        extras.types.contains(type) ? extras.pasteboardPropertyList(forType: type)
+            : super.pasteboardPropertyList(forType: type)
+    }
+
+    private final class ExportDelegate: NSObject, NSFilePromiseProviderDelegate {
+        private static let queue: OperationQueue = {
+            let queue = OperationQueue()
+            queue.name = "com.clipslots.drag-export"
+            queue.qualityOfService = .userInitiated
+            queue.maxConcurrentOperationCount = 2
+            return queue
+        }()
+        let file: SlotContent.SlotAttachment
+        let name: String
+        let type: UTType
+
+        init(_ file: SlotContent.SlotAttachment) {
+            self.file = file
+            let last = (file.name as NSString).lastPathComponent
+            type = UTType(filenameExtension: (last as NSString).pathExtension)
+                ?? (file.type == .text ? .plainText : .data)
+            name = last.isEmpty || last == "." || last == ".." || last == "/" ? "Attachment" : last
+        }
+        func filePromiseProvider(_ provider: NSFilePromiseProvider, fileNameForType fileType: String) -> String { name }
+        func operationQueue(for filePromiseProvider: NSFilePromiseProvider) -> OperationQueue { Self.queue }
+        func filePromiseProvider(_ provider: NSFilePromiseProvider, writePromiseTo url: URL,
+                                 completionHandler: @escaping (Error?) -> Void) {
+            do {
+                if let data = file.data, !data.isEmpty {
+                    try data.write(to: url, options: [.withoutOverwriting])
+                } else if let path = file.storagePath ?? file.localFileReferencePath {
+                    let source = URL(fileURLWithPath: path)
+                    let values = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                    guard values.isRegularFile == true, values.isSymbolicLink != true else {
+                        throw AgentCanvasError.unavailable
+                    }
+                    let cloned = source.path.withCString { sourcePath in
+                        url.path.withCString { clonefile(sourcePath, $0, 0) == 0 }
+                    }
+                    if !cloned { try FileManager.default.copyItem(at: source, to: url) }
+                } else { throw AgentCanvasError.unavailable }
+                completionHandler(nil)
+            } catch { completionHandler(error) }
+        }
+    }
+}
+
+extension AttachmentTransfer {
+    static func draggingWriters(move: SlotFileMove, token: UUID) -> [NSPasteboardWriting] {
+        let internalType = NSPasteboard.PasteboardType(type(for: move).identifier)
+        let first = NSPasteboardItem()
+        first.setData(Data(token.uuidString.utf8), forType: internalType)
+        if let body = move.body, SlotFileMove.isTextBody(body), let text = body.plainText {
+            first.setString(text, forType: .string)
+            return [first]
+        }
+        let files = move.attachmentBundle ?? move.attachment.map { [$0] } ?? move.body.map(SlotFileMove.files) ?? []
+        guard !files.isEmpty else { return [first] }
+        return files.enumerated().compactMap { index, file -> NSPasteboardWriting? in
+            let item = index == 0 ? first : NSPasteboardItem()
+            switch file.type {
+            case .url:
+                if let url = file.url { item.setString(url, forType: .URL) }
+                return item.types.isEmpty ? nil : item
+            case .text:
+                if let data = file.data, let text = String(data: data, encoding: .utf8) {
+                    item.setString(text, forType: .string)
+                }
+                return SlotDragFilePromise(file: file, extras: item)
+            case .image, .file:
+                if let path = file.storagePath ?? file.localFileReferencePath,
+                   (path as NSString).lastPathComponent == file.name {
+                    item.setString(URL(fileURLWithPath: path).absoluteString, forType: .fileURL)
+                }
+                if file.type == .image, let data = file.data,
+                   let type = UTType(filenameExtension: (file.name as NSString).pathExtension),
+                   type.conforms(to: .image) {
+                    item.setData(data, forType: .init(type.identifier))
+                }
+                return SlotDragFilePromise(file: file, extras: item)
+            case .reference:
+                return item.types.isEmpty ? nil : item
+            }
+        }
+    }
+}
+
 struct FileTransferDropDelegate: DropDelegate {
     @Binding var isTargeted: Bool
     var types: [UTType] = AttachmentTransfer.dropTypes
+    var canReceiveHere: () -> Bool = { true }
     let receive: ([NSItemProvider]) -> Bool
-    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: types) }
-    func dropEntered(info: DropInfo) { isTargeted = true }
+    func validateDrop(info: DropInfo) -> Bool {
+        if let type = AttachmentTransfer.localSlotType { return types.contains(type) }
+        return info.hasItemsConforming(to: types)
+    }
+    func dropEntered(info: DropInfo) { isTargeted = canReceiveHere() }
     func dropExited(info: DropInfo) { isTargeted = false }
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: info.hasItemsConforming(to: [AttachmentTransfer.bodyType, AttachmentTransfer.bundleType]) ? .move : .copy)
+        let allowed = canReceiveHere()
+        if isTargeted != allowed { isTargeted = allowed }
+        guard allowed else { return DropProposal(operation: .cancel) }
+        return DropProposal(operation: AttachmentTransfer.localSlotType != nil
+            || info.hasItemsConforming(to: [AttachmentTransfer.bodyType, AttachmentTransfer.bundleType]) ? .move : .copy)
     }
     func performDrop(info: DropInfo) -> Bool {
         isTargeted = false
-        return receive(info.itemProviders(for: types))
+        guard canReceiveHere() else { return false }
+        let providers = AttachmentTransfer.dropProviders(info, for: types)
+        return !providers.isEmpty && receive(providers)
     }
 }
 
@@ -420,14 +593,17 @@ struct GroupDragSwitchDelegate: DropDelegate {
     }
     func dropExited(info: DropInfo) { dwell.cancel() }
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        if info.hasItemsConforming(to: [AttachmentTransfer.bundleType]) {
+        if AttachmentTransfer.localSlotType == AttachmentTransfer.bundleType
+            || info.hasItemsConforming(to: [AttachmentTransfer.bundleType]) {
             return DropProposal(operation: .cancel)
         }
-        return DropProposal(operation: info.hasItemsConforming(to: [AttachmentTransfer.bodyType]) ? .move : .copy)
+        return DropProposal(operation: AttachmentTransfer.localSlotType != nil
+            || info.hasItemsConforming(to: [AttachmentTransfer.bodyType]) ? .move : .copy)
     }
     func performDrop(info: DropInfo) -> Bool {
         dwell.cancel()
         guard !info.hasItemsConforming(to: [AttachmentTransfer.bundleType]) else { return false }
-        return receive?(info.itemProviders(for: AttachmentTransfer.dropTypes)) ?? false
+        let providers = AttachmentTransfer.dropProviders(info, for: AttachmentTransfer.dropTypes)
+        return !providers.isEmpty && (receive?(providers) ?? false)
     }
 }

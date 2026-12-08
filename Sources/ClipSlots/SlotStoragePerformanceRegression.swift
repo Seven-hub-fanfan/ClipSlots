@@ -111,17 +111,19 @@ enum SlotStoragePerformanceRegression {
         }
         store.reloadAll()
         let canvas=CanvasStore()
-        let library=CanvasLibrarySummaries()
+        let library=CanvasLibraryBrowser()
         library.connect(store:store,canvas:canvas)
         let start=ProcessInfo.processInfo.systemUptime
-        for group in extra.prefix(2) { library.show(group.id) }
-        for _ in 0..<300 {
-            if extra.prefix(2).allSatisfy({!library.summary($0.id).values.isEmpty}) { break }
-            try await Task.sleep(for:.milliseconds(10))
+        for group in extra.prefix(2) {
+            library.navigate(page: group.pageId, group: group.id)
+            for _ in 0..<300 {
+                if library.completedReadGroups.contains(group.id) { break }
+                try await Task.sleep(for:.milliseconds(10))
+            }
         }
         let firstReady=(ProcessInfo.processInfo.systemUptime-start)*1000
         try await Task.sleep(for:.milliseconds(2200))
-        let loaded=extra.filter{!library.summary($0.id).values.isEmpty}.map(\.id)
+        let loaded=extra.filter{library.completedReadGroups.contains($0.id)}.map(\.id)
         let lazy: [String:Any]=["groups":extra.count,"shown_groups":2,"populated_groups":loaded.count,
             "first_ready_ms":firstReady,"hidden_groups_remain_unloaded":loaded.count==2,
             "observed_across_timer_refresh":true]

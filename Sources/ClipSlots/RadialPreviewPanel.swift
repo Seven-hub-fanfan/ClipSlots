@@ -170,7 +170,7 @@ struct RadialPreviewPanel: View {
                 Image(systemName: isPinned ? "pin.fill" : "pin")
                     .foregroundColor(isPinned ? .accentColor : .secondary)
                     .padding(6)
-                    .background(Circle().fill(isPinned ? Color.accentColor.opacity(0.16) : Color.clear))
+                    .background(Circle().fill(isPinned ? AppTheme.minimalControlInk.opacity(0.16) : Color.clear))
             }
             .help(isPinned ? "已置顶：拖到哪里就固定到哪里" : "置顶预览窗")
         }
@@ -745,7 +745,7 @@ private struct RadialFileCardPreview: View {
         VStack(spacing: 10) {
             Image(systemName: icon)
                 .font(.system(size: 42, weight: .semibold))
-                .foregroundColor(.accentColor)
+                .foregroundColor(AppTheme.minimalControlInk)
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
             Text(url.lastPathComponent)
@@ -786,7 +786,7 @@ private struct RadialVideoPreview: View {
                 VStack(spacing: 10) {
                     Image(systemName: "play.rectangle.fill")
                         .font(.system(size: 42, weight: .semibold))
-                        .foregroundColor(.accentColor)
+                        .foregroundColor(AppTheme.minimalControlInk)
                     Text("视频预览")
                         .font(.system(size: 13, weight: .semibold))
                     Text(url.lastPathComponent)

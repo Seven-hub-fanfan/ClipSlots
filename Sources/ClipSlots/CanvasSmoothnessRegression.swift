@@ -61,9 +61,11 @@ extension CanvasWorkspaceView {
             name: "视频源", at: CGPoint(x: 200, y: 720), kind: .video).node
         linkDrag = .init(fromNodeId: videoNode.id, start: outputPortHome(of: videoNode),
             cursor: CGPoint(x: 1300, y: 300), targetNodeId: nil)
-        check(connectionAppearance(for: invalid) == .idle, "unrelated incompatible card stays unmasked")
+        check(connectionAppearance(for: invalid, aimedNodeID: linkAppearanceTargetID) == .idle,
+              "unrelated incompatible card stays unmasked")
         linkDrag?.cursor = CGPoint(x: screenFrame(of: invalid).midX, y: screenFrame(of: invalid).midY)
-        check(connectionAppearance(for: invalid) == .invalid, "aimed incompatible card explains rejection")
+        check(connectionAppearance(for: invalid, aimedNodeID: linkAppearanceTargetID) == .invalid,
+              "aimed incompatible card explains rejection")
         cancelCanvasPointer()
 
         canvas.connectionPolicy = .init(readOnly: true)

@@ -121,6 +121,10 @@ extension CanvasWorkspaceView {
             return nil
         }
         guard source.kind.isMediaNode else { return startGeneration(source, restarting: true) }
+        if source.modelProfileID == nil, source.generationProvider == .byteartist, preparedByteArtist == nil {
+            guard canvas.adjacentGenerationIDs[source.id] == nil else { return nil }
+            return prepareByteArtistBatch(source, upstreamResults: upstreamResults, singleAttempt: singleAttempt)
+        }
         guard GenerationRunStore.shared.latest(project: canvas.activeProjectId, node: source)?
             .requiresSubmissionReconciliation != true else {
             store.transientUI.showToast("上次提交结果未知，请先核对任务后再重新生成", duration: 4)
@@ -138,18 +142,6 @@ extension CanvasWorkspaceView {
         if source.modelProfileID == nil, let reason = plan.blockingReasons.first {
             store.transientUI.showToast(reason, duration: 4)
             return nil
-        }
-        if source.modelProfileID == nil && source.generationProvider == .byteartist {
-            do { _ = try validateByteArtist(source, plan: plan) }
-            catch { store.transientUI.showToast(error.localizedDescription, duration: 4); return nil }
-            if preparedByteArtist == nil {
-                if singleAttempt {
-                    canvas.adjacentLastResultIDs[source.id] = [source.id]
-                    return startGeneration(source, restarting: true, upstreamResults: upstreamResults,
-                                           preparedPlan: plan)
-                }
-                return prepareByteArtistBatch(source, plan: plan, upstreamResults: upstreamResults)
-            }
         }
         let group = canvas.privateGroupId
         guard store.ensureCanvasPrivateGroup(id: group, name: canvas.activeProject.privateGroupName) else { return nil }
@@ -209,9 +201,14 @@ extension CanvasWorkspaceView {
         canvas.adjacentGenerationIDs[source.id] = batchID
         // Capture every request before submitting any task. Batch siblings never
         // inherit an output that finishes while another request is being prepared.
-        let tasks = resultNodes.compactMap {
-            startGeneration(canvas.node(id: $0.id) ?? $0, restarting: true, upstreamResults: upstreamResults,
-                            preparedPlan: plan, preparedByteArtist: preparedByteArtist)
+        let history = preparedByteArtist.map { _ in CanvasWorkflowCapture.snapshot(canvas: canvas, store: store) }
+        let tasks = resultNodes.compactMap { item -> Task<Void, Never>? in
+            let node = canvas.node(id: item.id) ?? item
+            if let preparedByteArtist, let history {
+                return startByteArtistGeneration(node, plan: plan, restarting: true,
+                    prepared: preparedByteArtist, history: history)
+            }
+            return startGeneration(node, restarting: true, upstreamResults: upstreamResults, preparedPlan: plan)
         }
         let aggregate = Task { @MainActor in
             defer {

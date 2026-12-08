@@ -34,6 +34,10 @@ private actor FollowupConnectorHTTP: AgentMarketHTTP {
 
 @MainActor enum AgentFollowupRegression {
     static func run(root: URL, check: (Bool, String) -> Void) async throws {
+        if ProcessInfo.processInfo.environment["CLIPSLOTS_WORKSPACE_LOADING_ONLY"] == "1" {
+            try await workspaceLoading(root: root, check: check)
+            return
+        }
         // Minimal LevelDB fixture; no live account or provider credentials.
         func varint(_ input: UInt64) -> [UInt8] {
             var value = input, out: [UInt8] = []
@@ -128,46 +132,50 @@ private actor FollowupConnectorHTTP: AgentMarketHTTP {
                   "\(model): editor and sidebar share model artwork rule")
         }
         try await editorPresentation(check: check)
+        try await workspaceLoading(root: root, check: check)
+    }
+
+    private static func workspaceLoading(root: URL, check: (Bool, String) -> Void) async throws {
+        let framesCount = 46
         let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 480, height: 360),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let loading = WorkspaceLoadingView(frame: NSRect(x: 0, y: 0, width: 480, height: 360))
         window.contentView = loading; window.makeKeyAndOrderFront(nil)
         loading.show(title: "冷启动图案")
-        check(loading.frames?.images.count == 86 && loading.symbol.contents != nil,
-              "cold loading cover has the complete animation immediately")
+        check(loading.frames?.images.count == framesCount && loading.symbol.contents != nil,
+              "cold loading cover has the complete C1 animation immediately")
         let coldFrames = loading.frames
-        check(coldFrames?.images.allSatisfy { $0.width <= 128 && $0.height <= 128 } == true,
-              "shared animation frames are limited to the 64pt Retina display size")
+        check(coldFrames?.images.allSatisfy { $0.width == 320 && $0.height == 320 } == true,
+              "shared C1 frames preserve the 320px Retina source")
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            check((loading.symbol.animation(forKey: "morph") as? CAKeyframeAnimation)?.values?.count == 87,
+            check((loading.symbol.animation(forKey: "morph") as? CAKeyframeAnimation)?.values?.count == framesCount + 1,
                   "cold show starts the real morph before any asynchronous wait")
         }
         try transitionPoster(loading: loading, root: root, name: "cold", check: check)
-        let firstPulseStart = loading.symbol.animation(forKey: "pulse")?.beginTime
+        let morphStart = loading.symbol.animation(forKey: "morph")?.beginTime
         await loading.prepareAnimation()
         await CanvasDisplayClock.shared.nextFrame()
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            check(loading.symbol.animation(forKey: "pulse")?.beginTime == firstPulseStart
-                  && loading.symbol.animation(forKey: "morph")?.beginTime == firstPulseStart,
-                  "morph and pulse start together without a later decoding handoff")
+            check(loading.symbol.animation(forKey: "morph")?.beginTime == morphStart,
+                  "warming the shared resource does not restart the active morph")
         }
         loading.layoutSubtreeIfNeeded(); loading.show(title: "正在准备画布")
-        check(loading.symbol.bounds.size == CGSize(width: 64, height: 64)
-              && loading.envelope.position == CGPoint(x: 240, y: 180), "canvas loader centered at exact TapNow size")
-        check(loading.frames?.images.count == 86 && abs((loading.frames?.duration ?? 0) - 3.44) < 0.001,
-              "all 86 original WebP frames retain 40ms timing")
+        check(loading.symbol.bounds.size == CGSize(width: 148, height: 148)
+              && loading.envelope.position == CGPoint(x: 240, y: 180), "canvas loading mark remains centered")
+        check(loading.frames?.images.count == framesCount && abs((loading.frames?.duration ?? 0) - 0.762) < 0.001,
+              "lossless C1 asset retains its authored timing")
         try transitionThemeFrames(loading: loading, check: check)
-        if let url = AgentBackgroundResources.pageURL?.deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("TapNowMotion/workspace-loading.webp") {
+        if let url = ClipFlowBrandResources.workspaceLoadingURL {
             let digest = SHA256.hash(data: try Data(contentsOf: url)).map { String(format: "%02x", $0) }.joined()
-            check(digest == "e90e059cd2c39b8c739a2e00f25fbed5f3e322a69dfe26be4b17d5ea93c798e0",
-                  "dark canvas loader uses byte-identical TapNow artwork including luminance gradients")
-        } else { check(false, "original loading asset exists") }
+            check(digest == "a2c4f83954b39eb1dd7925f0b36437aa961558f3f4e1b7a683ede325e17839b1",
+                  "the shared native loader reads the approved C1 asset")
+        } else { check(false, "bundled C1 loading asset exists") }
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            check((loading.symbol.animation(forKey: "morph") as? CAKeyframeAnimation)?.values?.count == 87
-                  && (loading.symbol.animation(forKey: "pulse") as? CAKeyframeAnimation)?.duration == 2,
-                  "morph frames loop with the original two-second scale pulse")
+            let morph = loading.symbol.animation(forKey: "morph") as? CAKeyframeAnimation
+            check(morph?.values?.count == framesCount + 1 && morph?.repeatCount == 0
+                  && loading.symbol.animation(forKey: "pulse") == nil,
+                  "C1 runs once without a separate pulse")
             check(loading.layer?.opacity == 1 && loading.layer?.animation(forKey: "visibility") == nil
                   && loading.envelope.animationKeys()?.isEmpty != false,
                   "loading cover is immediately opaque without an entering fade or reveal")
@@ -186,19 +194,19 @@ private actor FollowupConnectorHTTP: AgentMarketHTTP {
               "hidden transition releases animation and input interception")
         loading.show(title: "释放帧后再次加载")
         check(loading.frames?.images.first === coldFrames?.images.first && loading.symbol.contents != nil,
-              "repeated loading reuses already decoded original animation frames")
+              "repeated loading reuses the decoded C1 frames")
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            check((loading.symbol.animation(forKey: "morph") as? CAKeyframeAnimation)?.values?.count == 87,
+            check((loading.symbol.animation(forKey: "morph") as? CAKeyframeAnimation)?.values?.count == framesCount + 1,
                   "repeated show starts the complete morph immediately")
         }
         try transitionPoster(loading: loading, root: root, name: "repeat", check: check)
         loading.hide()
         try await Task.sleep(for: .milliseconds(250))
         window.close()
-        try await readyBlurLifecycle(check: check)
+        try await readyCoverLifecycle(check: check)
     }
 
-    private static func readyBlurLifecycle(check: (Bool, String) -> Void) async throws {
+    private static func readyCoverLifecycle(check: (Bool, String) -> Void) async throws {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 480, height: 360),
@@ -218,10 +226,10 @@ private actor FollowupConnectorHTTP: AgentMarketHTTP {
                   && !base.layerUsesCoreImageFilters,
                   "\(appearance.rawValue): loading never blurs an incomplete destination")
             loading.hide()
-            let blur = base.layer?.animation(forKey: "workspace-ready-blur") as? CAKeyframeAnimation
-            check(blur?.duration == 0.28 && blur?.values as? [Int] == [0, 6, 0]
-                  && base.layerUsesCoreImageFilters && base.layer?.filters?.count == 2,
-                  "\(appearance.rawValue): ready reveal adds a short native blur beside existing filters")
+            check((loading.layer?.animation(forKey: "visibility") as? CABasicAnimation)?.duration == 0.18
+                  && base.layer?.animation(forKey: "workspace-ready-blur") == nil
+                  && base.layer?.filters?.count == 1,
+                  "\(appearance.rawValue): ready reveal fades only the cover")
             try await Task.sleep(for: .milliseconds(45))
             loading.show(title: "Restart")
             check(base.layer?.animation(forKey: "workspace-ready-blur") == nil
@@ -231,7 +239,7 @@ private actor FollowupConnectorHTTP: AgentMarketHTTP {
                   "\(appearance.rawValue): restarting restores the root and opaque loading cover immediately")
             try await Task.sleep(for: .milliseconds(300))
             check(loading.symbol.contents != nil && loading.layer?.opacity == 1,
-                  "\(appearance.rawValue): previous blur cleanup cannot remove a restarted animation")
+                  "\(appearance.rawValue): previous fade cleanup cannot remove a restarted animation")
             loading.hide()
             try await Task.sleep(for: .milliseconds(350))
             check(base.layer?.animation(forKey: "workspace-ready-blur") == nil
@@ -243,7 +251,7 @@ private actor FollowupConnectorHTTP: AgentMarketHTTP {
             loading.removeFromSuperview()
             check(base.layer?.animation(forKey: "workspace-ready-blur") == nil
                   && base.layer?.filters?.count == 1 && !base.layerUsesCoreImageFilters,
-                  "\(appearance.rawValue): detaching the loader removes its transient blur")
+                  "\(appearance.rawValue): detaching the loader leaves the destination filter alone")
             window.close()
         }
     }
@@ -374,10 +382,11 @@ private actor FollowupConnectorHTTP: AgentMarketHTTP {
         }
         check(window.occlusionState.contains(.visible), "transition runtime window is visible")
         var samples: [[String: Double]] = []
+        loading.show(title: "C1 native frames")
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let start = CACurrentMediaTime()
             var uniqueFrames = Set<Int>()
-            while CACurrentMediaTime() - start < 2.1 {
+            while CACurrentMediaTime() - start < 0.98 {
                 await CanvasDisplayClock.shared.nextFrame()
                 guard let presentation = loading.symbol.presentation() else { continue }
                 if let image = presentation.contents {
@@ -388,16 +397,18 @@ private actor FollowupConnectorHTTP: AgentMarketHTTP {
             }
             let duration = (samples.last?["time"] ?? 0) - (samples.first?["time"] ?? 0)
             let scales = samples.compactMap { $0["scale"] }
-            check(samples.count >= 60 && duration > 2, "visible compositor yields sustained transition samples")
-            check(uniqueFrames.count >= 35, "visible native compositor advances through original morph frames")
-            check((scales.min() ?? 0) >= 0.949 && (scales.max() ?? 2) <= 1.051
-                  && (scales.max() ?? 0) - (scales.min() ?? 0) > 0.09,
-                  "runtime scale pulse spans the original 0.95–1.05 range")
+            check(samples.count >= 30 && duration > 0.9, "visible compositor covers a full C1 pass")
+            check(uniqueFrames.count >= 18, "visible native compositor advances through C1 frames")
+            check(scales.allSatisfy { abs($0 - 1) < 0.001 },
+                  "native motion is the designed shape change, without a scale pulse")
+            let isLight = loading.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua
+            let rest = isLight ? loading.frames?.lightImages.last : loading.frames?.images.last
+            check(loading.symbol.animation(forKey: "morph") == nil
+                  && (loading.symbol.contents as AnyObject?) === rest,
+                  "long waits hold the finished splice instead of looping")
             check(samples.allSatisfy { ($0["opacity"] ?? 0) > 0.999 },
                   "loading backdrop stays fully opaque throughout compositor sampling")
         }
-        let morphStart = loading.symbol.animation(forKey: "morph")?.beginTime
-        let pulseStart = loading.symbol.animation(forKey: "pulse")?.beginTime
         var raster: [NSAppearance.Name: [UInt8]] = [:]
         for appearance in [NSAppearance.Name.darkAqua, .aqua, .darkAqua, .aqua] {
             window.appearance = NSAppearance(named: appearance)
@@ -408,12 +419,11 @@ private actor FollowupConnectorHTTP: AgentMarketHTTP {
                 : NSColor.black
             check(loading.layer?.backgroundColor == backdrop.cgColor,
                   "\(appearance.rawValue): existing loader backdrop follows window theme")
-            let expected = light ? loading.frames?.lightImages.first : loading.frames?.images.first
+            let expected = light ? loading.frames?.lightImages.last : loading.frames?.images.last
             check((loading.symbol.contents as AnyObject?) === expected,
                   "\(appearance.rawValue): existing loader selects the matching morph colors")
-            check(loading.symbol.animation(forKey: "morph")?.beginTime == morphStart
-                  && loading.symbol.animation(forKey: "pulse")?.beginTime == pulseStart,
-                  "\(appearance.rawValue): theme switch preserves morph and pulse clocks")
+            check(loading.symbol.animation(forKey: "morph") == nil,
+                  "\(appearance.rawValue): changing themes does not replay a settled morph")
             if let layer = loading.layer,
                let context = CGContext(data: nil, width: 480, height: 360, bitsPerComponent: 8,
                    bytesPerRow: 480 * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -440,39 +450,39 @@ private actor FollowupConnectorHTTP: AgentMarketHTTP {
         if let light = raster[.aqua], let dark = raster[.darkAqua] {
             check(light[0] == 236 && dark[0] == 0,
                   "rendered light backdrop matches reference #ececec and dark backdrop is black")
-            let outsideSymbol = (180 * 480 + 209) * 4
+            let outsideSymbol = (180 * 480 + 165) * 4
             check(light[outsideSymbol] == 236 && dark[outsideSymbol] == 0,
                   "rendered frame backdrop matches the surrounding theme without a rectangular seam")
             var gradientError = 0
             var lightMin = 255, darkMax = 0
-            for y in 148..<212 {
-                for x in 208..<272 {
+            for y in 100..<260 {
+                for x in 160..<320 {
                     let index = (y * 480 + x) * 4
                     lightMin = min(lightMin, Int(light[index]))
                     darkMax = max(darkMax, Int(dark[index]))
-                    let expected = 236.0 - 168.0 * Double(dark[index]) / 255
+                    let expected = 236.0 - 168.0 * Double(dark[index]) / 244
                     gradientError = max(gradientError, abs(Int(light[index]) - Int(expected.rounded())))
                 }
             }
-            check(abs(lightMin - 68) <= 2 && darkMax > 247,
-                  "rendered light glyph matches reference #444444 and dark glyph remains white")
+            check(lightMin >= 59 && lightMin <= 69 && darkMax >= 244,
+                  "rendered light and dark C1 artwork match the theme palette")
             check(gradientError <= 2, "rendered light morph retains the original gradients in the reference palette")
         } else { check(false, "both theme rasters are available") }
         window.setContentSize(NSSize(width: 620, height: 400))
         loading.layoutSubtreeIfNeeded()
         check(loading.envelope.position == CGPoint(x: 310, y: 200)
-              && loading.symbol.bounds.size == CGSize(width: 64, height: 64),
-              "resizing keeps the 64px morph animation centered")
+            && loading.symbol.bounds.size == CGSize(width: 148, height: 148),
+              "resizing keeps the 148-point morph centered")
         try JSONSerialization.data(withJSONObject: ["samples": samples,
-            "reference": "TapNow loading-overlay-CfKK9qM2.js / loading-BWU_g4Wm.webp",
-            "scope": "Native presentation-layer timing; not a recording of TapNow's live transition"],
+            "reference": "ClipFlow C1 · 顺滑合拢",
+            "scope": "Native presentation-layer timing"],
             options: [.prettyPrinted, .sortedKeys])
             .write(to: root.appendingPathComponent("transition-runtime.json"))
     }
 
     private static func transitionThemeFrames(loading: WorkspaceLoadingView, check: (Bool, String) -> Void) throws {
         guard let frames = loading.frames, frames.lightImages.count == frames.images.count else {
-            check(false, "both themes contain every original animation frame"); return
+            check(false, "both themes contain every C1 animation frame"); return
         }
         func pixels(_ image: CGImage) -> [UInt8]? {
             guard let context = CGContext(data: nil, width: image.width, height: image.height,
@@ -496,24 +506,25 @@ private actor FollowupConnectorHTTP: AgentMarketHTTP {
                 let alpha = Int(original[index + 3])
                 alphaChanged = alphaChanged || original[index + 3] != adapted[index + 3]
                 for channel in 0..<3 {
-                    let expected = (236.0 * Double(alpha) - 168.0 * Double(original[index + channel])) / 255
+                    let expected = 236.0 * Double(alpha) / 255
+                        - 168.0 * Double(original[index + channel]) / 244
                     maximumError = max(maximumError, abs(Int(adapted[index + channel]) - Int(expected.rounded())))
                 }
                 if original[index] > 2 && Int(original[index]) < alpha - 2 { gradientPixels += 1 }
                 if alpha == 255 && original[index] == 0 && adapted[index] == 236 { referenceBackdropPixels += 1 }
-                if alpha == 255 && original[index] == 255 && adapted[index] == 68 { referenceGlyphPixels += 1 }
+                if alpha == 255 && original[index] == 244 && adapted[index] == 68 { referenceGlyphPixels += 1 }
             }
         }
-        check(!alphaChanged, "all 86 light frames preserve the original alpha values")
-        check(uniqueDarkFrames.count >= 70, "complete cached animation contains distinct original morph shapes")
+        check(!alphaChanged, "all C1 light frames preserve the original alpha values")
+        check(uniqueDarkFrames.count >= 40, "the cache contains distinct C1 morph poses")
         let cachedBytes = (frames.images + frames.lightImages).reduce(0) {
             $0 + $1.bytesPerRow * $1.height
         }
         check(cachedBytes <= 12 * 1024 * 1024, "both themes share a bounded display-size animation cache")
         check(maximumError <= 2 && gradientPixels > 1000,
-              "all 86 light frames retain full luminance gradients in the reference gray palette")
+              "C1 light frames retain the shadow gradations")
         check(referenceBackdropPixels > 1000 && referenceGlyphPixels > 1000,
-              "all 86 adapted frames reach the screenshot's #ececec backdrop and #444444 glyph")
+              "C1 light frames reach the #ececec backdrop and #444444 glyph")
     }
 
     private static func editorPresentation(check: (Bool, String) -> Void) async throws {

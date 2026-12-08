@@ -18,6 +18,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Implementing only openFiles silently loses the remaining selection.
     func application(_ application: NSApplication, open urls: [URL]) {
         receiveOpenFiles(urls.filter(\.isFileURL))
+        let accountURLs = urls.filter { $0.scheme == ClipFlowWebAuthorization.scheme }
+        if !accountURLs.isEmpty {
+            Task { @MainActor in
+                for url in accountURLs { await ClipFlowAccountStore.shared.receive(url) }
+            }
+        }
     }
 
     func application(_ sender: NSApplication, openFiles filenames: [String]) {
@@ -48,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// 上一次已应用的主题原始值，用于在 UserDefaults 变更通知里过滤掉与外观无关的写入。
     private var lastAppliedAppearanceRaw: String?
+    @MainActor private lazy var dockIcon = ClipFlowDockIcon()
 
     /// 把 App 内选择的主题同步到 `NSApp.appearance`。
     ///
@@ -59,9 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 设置 `NSApp.appearance` 后一处生效、覆盖全部 AppKit 界面，不必逐个 NSAlert 去设 window.appearance。
     /// `.system` 时置 nil，保持「跟随系统」语义不变。这只影响外观呈现，不改变任何主题偏好的存储与语义。
     private func applyAppAppearance() {
-        let raw = UserDefaults.standard.string(forKey: "appearanceMode")
-            ?? ThemeMode.light.rawValue
-        let mode = ThemeMode(rawValue: raw) ?? .light
+        let raw = AppearanceDefaults.currentRawValue
+        let mode = ThemeMode(rawValue: raw) ?? AppearanceDefaults.theme
         lastAppliedAppearanceRaw = raw
         NSApp.appearance = mode.nsAppearance
     }
@@ -79,8 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // defaults，这里只会判等直接返回；真正用得上的是「外部写入」——CLI / 调试时
             // `defaults write ... appearanceSkin`，或将来多窗口场景下另一处入口改了它。
             AppSkinCenter.syncFromDefaults()
-            let raw = UserDefaults.standard.string(forKey: "appearanceMode")
-                ?? ThemeMode.light.rawValue
+            let raw = AppearanceDefaults.currentRawValue
             guard raw != self.lastAppliedAppearanceRaw else { return }
             self.applyAppAppearance()
         }
@@ -173,12 +178,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 点 Dock 图标 / 重新打开时也走一次自救（窗口已存在时系统只是把它 order front，
     /// 若它停在屏外照样看不见）。
     ///
-    /// v2.16.1：**一个窗口都没有时必须返回 `false`**。
+    /// 没有主窗口时必须允许系统的默认 reopen 处理。
     /// `applicationShouldTerminateAfterLastWindowClosed` 为 `false`（关掉窗口 App 继续驻留），
-    /// 所以「⌘W 关窗」之后进程还活着但零窗口。此前这里无条件 `return true`，含义是
-    /// 「reopen 我自己处理了」——但它只对**已存在**的窗口 `makeKeyAndOrderFront`，零窗口时
-    /// 什么都没做，还把 SwiftUI `WindowGroup` 默认的「reopen 时补一个窗口」给挡掉了。
-    /// 返回 `false` = 交还系统默认行为，SwiftUI 会新建窗口，界面能回来。
+    /// 所以「⌘W 关窗」之后进程还活着但零窗口。此前零窗口分支返回 `false`，
+    /// 只对**已存在**的窗口 `makeKeyAndOrderFront`，挡住了 SwiftUI `WindowGroup`
+    /// 默认的「reopen 时补一个窗口」。
+    /// AppKit 的约定是 true = 执行正常任务，false = 不做任何事。
+    /// 零窗口时返回 false 会阻止 SwiftUI WindowGroup 恢复主窗口。
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         // #region debug-point B:window-reopen
         #if DEBUG
@@ -188,7 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let window = NSApp.windows.first(where: {
             $0.styleMask.contains(.titled) && !($0 is NSPanel)
         }) else {
-            return false
+            return true
         }
         // v2.17.5：Dock 图标点击 / reopen 是「把窗口拉回眼前」的显式语义，必须无条件
         // deminiaturize。`rescueMainWindowVisibility` 从 v2.17.5 起只在真正离屏时才动
@@ -210,6 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         LaunchDefaults.applyForUpdate()
         applyAppAppearance()
+        dockIcon.start(in: NSApp)
         // 皮肤缓存也在首帧前对齐，避免首帧用默认皮肤画一遍再被通知刷成用户选的那套。
         AppSkinCenter.syncFromDefaults()
     }
@@ -243,6 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 修复「NSAlert 等 AppKit 弹窗不跟随 App 主题、没有浅色界面」。详见 applyAppAppearance。
         // hotfix6 起 willFinishLaunching 已经跑过一次，这里保留是为了「delegate 被晚装」的场景。
         applyAppAppearance()
+        dockIcon.start(in: NSApp)
 
         // v2.11.7 hotfix6: 窗口 chrome 与皮肤解绑（见 normalizeMainWindowChrome）。
         normalizeMainWindowChrome()
@@ -377,11 +385,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func setupHotKeys() {
         guard let store = store else { return }
+        hotkeyManager.onRegistrationFailures = { [weak store] failures in
+            store?.hotkeyRegistrationErrors = failures
+        }
+        hotkeyManager.startObservingShortcutConfigurationApps()
 
         let failures = hotkeyManager.register(
             config: store.config,
             onPaste: { [weak store] slot in
                 guard let store = store else { return }
+                guard !(NSApp.isActive && store.isSettingsPresented) else { return }
                 NSLog("[ClipSlots] onPaste slot=\(slot) storeInstanceID=\(store.instanceID) activeHotkeySpecialSlotId=\(store.activeHotkeySpecialSlotId)")
                 // v2.11.7 hotfix18: 画布在台上时，Cmd+数字的语义变成「把该槽位送进画布」，
                 // 而不是写系统剪贴板 —— 用户在画布里按 Cmd+1 想要的是内容进节点，不是进别的 App。
@@ -398,6 +411,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             onSave: { [weak store] slot in
                 guard let store = store else { return }
+                guard !(NSApp.isActive && store.isSettingsPresented) else { return }
                 NSLog("[ClipSlots] onSave slot=\(slot) storeInstanceID=\(store.instanceID) activeHotkeySpecialSlotId=\(store.activeHotkeySpecialSlotId)")
                 // v2.10.0: 方案A —— 拨杆状态分流。拨杆1「自动存储」开 → 走空槽自动存储；关 → 原有单槽保存。
                 if AutoModeState.shared.autoStoreEnabled {
@@ -407,12 +421,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             },
             onRadial: { [weak self] in
+                guard !(NSApp.isActive && self?.store?.isSettingsPresented == true) else { return }
                 self?.showRadialMenu()
             },
             onPrevious: { [weak store] in
+                guard !(NSApp.isActive && store?.isSettingsPresented == true) else { return }
                 store?.switchToPreviousSlotGroup()
             },
             onNext: { [weak store] in
+                guard !(NSApp.isActive && store?.isSettingsPresented == true) else { return }
                 store?.switchToNextSlotGroup()
             }
         )

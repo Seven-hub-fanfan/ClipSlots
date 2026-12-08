@@ -1,0 +1,1 @@
+function e(x,r){return x=x-0,a()[x]}const t=Object.freeze({blue:e(0),red:e(1),green:e(2),amber:e(3),violet:e(4),gray:e(5)}),c=Object.freeze({white:e(6),rose:e(7),teal:e(8)});function a(){const x=["#4f7fc4","#c0685e","#5f9a58","#c4933c","#8468b8","#8a8a8a","#d9d6cf","#c56a86","#4f9a96"];return a=function(){return x},a()}export{t as IDENTITY,c as IDENTITY_MORE};

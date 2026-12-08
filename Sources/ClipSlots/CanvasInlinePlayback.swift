@@ -172,8 +172,8 @@ struct CanvasInlineVideoPreview: View {
             } else if phase == .failed {
                 VStack(spacing: 4 * scale) {
                     Image(systemName: "exclamationmark.triangle").font(.system(size: 16 * scale))
-                    Text("无法播放此视频").font(.system(size: 12 * scale))
-                    Text("格式不受支持或文件已损坏").font(.system(size: 10 * scale))
+                    AppLocalizedText("无法播放此视频").font(.system(size: 12 * scale))
+                    AppLocalizedText("格式不受支持或文件已损坏").font(.system(size: 10 * scale))
                 }
                 .foregroundColor(.white).padding(10 * scale)
                 .background(RoundedRectangle(cornerRadius: 8 * scale).fill(.black.opacity(0.7)))
@@ -186,7 +186,7 @@ struct CanvasInlineVideoPreview: View {
             }
         }
         .allowsHitTesting(false)
-        .accessibilityLabel(phase == .playing ? "视频播放中，单击暂停，双击放大" : "单击播放视频，双击放大")
+        .localizedAccessibilityLabel(content: { language in phase == .playing ? AppInterfaceStrings.text("视频播放中，单击暂停，双击放大", language: language) : AppInterfaceStrings.text("单击播放视频，双击放大", language: language) })
     }
 }
 

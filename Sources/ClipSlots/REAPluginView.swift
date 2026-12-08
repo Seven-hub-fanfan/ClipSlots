@@ -63,6 +63,8 @@ struct REAPluginView: View {
             Text("原生深度反编译需额外配置 Hopper / Ghidra 等分析器。REA：MIT 开源许可。")
                 .font(.system(size: 10)).foregroundColor(.secondary)
         }
+        .buttonStyle(AppControlButtonStyle())
+        .tint(AppTheme.minimalControlInk)
         .sheet(isPresented: $showingEnvironment) { EnvironmentSetupView(includeREA: true) }
         .onDisappear { task?.cancel() }
     }

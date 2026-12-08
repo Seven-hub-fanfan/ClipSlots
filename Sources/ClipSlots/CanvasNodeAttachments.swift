@@ -139,11 +139,7 @@ struct CanvasAttachmentPreviewImage: View {
     let attachment: SlotContent.SlotAttachment
     /// 解码上限（像素）。预览区在 1x 下约 236×148，取 480 兼顾 Retina 与放大后的清晰度。
     var maxPixel: CGFloat = 480
-    /// 填充模式（v2.15.0）。
-    ///
-    /// 默认 `.fill` 是槽位卡堆叠预览的需求：那里的卡片是**固定尺寸的小卡**，留白会让一叠卡片
-    /// 显得参差不齐。媒体节点相反 —— 它要传达"这张图是什么形状"，裁掉边缘就是在骗人（用户还会
-    /// 对着旁边的 `9:16` 角标怀疑角标错了）。所以媒体卡显式传 `.fit`。
+    /// Thumbnails fill their tiles. Use `.fit` when showing the whole image.
     var contentMode: ContentMode = .fill
 
     @State private var image: NSImage?

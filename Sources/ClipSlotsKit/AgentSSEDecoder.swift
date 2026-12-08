@@ -110,12 +110,16 @@ public struct AgentUsage: Equatable, Sendable {
     public let completionTokens: Int
     public let totalTokens: Int
     public let cachedTokens: Int?
+    public let hasPromptTokens: Bool
+    public let hasCompletionTokens: Bool
 
-    public init(promptTokens: Int, completionTokens: Int, totalTokens: Int, cachedTokens: Int?) {
+    public init(promptTokens: Int, completionTokens: Int, totalTokens: Int, cachedTokens: Int?,
+                hasPromptTokens: Bool = true, hasCompletionTokens: Bool = true) {
         self.promptTokens = promptTokens
         self.completionTokens = completionTokens
         self.totalTokens = totalTokens
         self.cachedTokens = cachedTokens
+        self.hasPromptTokens = hasPromptTokens; self.hasCompletionTokens = hasCompletionTokens
     }
 }
 
@@ -179,7 +183,8 @@ struct WireChunk: Decodable {
             out.append(.usage(AgentUsage(promptTokens: u.promptTokens ?? 0,
                                          completionTokens: u.completionTokens ?? 0,
                                          totalTokens: u.totalTokens ?? 0,
-                                         cachedTokens: u.promptCacheHitTokens ?? u.promptTokensDetails?.cachedTokens)))
+                                         cachedTokens: u.promptCacheHitTokens ?? u.promptTokensDetails?.cachedTokens,
+                                         hasPromptTokens: u.promptTokens != nil, hasCompletionTokens: u.completionTokens != nil)))
         }
         return out
     }

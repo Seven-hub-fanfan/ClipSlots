@@ -35,13 +35,13 @@ actor CanvasImageDownloads {
         root = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
         #endif
-        let directory = root.appendingPathComponent("ClipSlots", isDirectory: true)
+        let directory = root.appendingPathComponent("ClipFlow", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let identity = taskID.unicodeScalars.map {
             CharacterSet.alphanumerics.contains($0) ? String($0) : "_"
         }.joined()
         let digest = SHA256.hash(data: Data(taskID.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
-        let name = "ClipSlots-\(identity.prefix(60))-\(digest)"
+        let name = "ClipFlow-\(identity.prefix(60))-\(digest)"
         var destination = directory.appendingPathComponent(name + "." + ext)
         if FileManager.default.fileExists(atPath: destination.path) {
             if FileManager.default.contentsEqual(atPath: file.path, andPath: destination.path) { return destination }

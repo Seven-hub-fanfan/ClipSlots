@@ -225,9 +225,9 @@ extension CanvasWorkspaceView {
             AttachmentManagerPanelController.shared.close()
             await settle()
         }
-        if let fan = controlRegions["slot-fan-\(slot.id)"], let anchor = inputRouter.anchorView {
+        if let gallery = controlRegions["slot-gallery-\(slot.id)"], let anchor = inputRouter.anchorView {
             let before = canvas.node(id: slot.id)!.frame
-            let p = CGPoint(x: fan.midX, y: fan.midY)
+            let p = CGPoint(x: gallery.minX + gallery.width * 0.25, y: gallery.midY)
             await mouse(.leftMouseDown, at: p, in: anchor)
             for step in 1...8 {
                 await mouse(.leftMouseDragged, at: CGPoint(x: p.x + CGFloat(step)*6, y: p.y+CGFloat(step)*2), in: anchor)
@@ -237,15 +237,6 @@ extension CanvasWorkspaceView {
                   "populated slot preview native drag moves node")
         }
         await settle()
-        if let fan = controlRegions["slot-fan-\(slot.id)"], let anchor = inputRouter.anchorView {
-            await mouse(.mouseMoved, at: CGPoint(x: fan.midX, y: fan.midY), in: anchor)
-            await settle()
-            let key = CanvasFanWindowState.key(nodeId: slot.id, styleTag: "fan")
-            let before = CanvasFanWindowRegistry.shared.start(for: key, total: 8, capacity: 5)
-            await click(CGPoint(x: fan.maxX - 15 * zoom, y: fan.midY))
-            let after = CanvasFanWindowRegistry.shared.start(for: key, total: 8, capacity: 5)
-            check(after != before, "slot fan next-page arrow is clickable", data: ["before": before, "after": after])
-        }
         canvas.select(id: video.id, additive: false)
         await settle()
         if let aspect = controlRegions["composer-aspect"] {

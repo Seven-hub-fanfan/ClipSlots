@@ -18,7 +18,7 @@ public struct ModelURLSessionTransport: ModelHTTPTransport {
     }
 }
 
-private final class ModelNoRedirect: NSObject, URLSessionTaskDelegate {
+final class ModelNoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                     completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
@@ -50,8 +50,9 @@ public struct ModelEvaluationOutput: Sendable {
     public var text = ""
     public var urls: [String] = []
     public var paths: [String] = []
-    public init(text: String = "", urls: [String] = [], paths: [String] = []) {
-        self.text = text; self.urls = urls; self.paths = paths
+    public var usage: ModelTokenUsage
+    public init(text: String = "", urls: [String] = [], paths: [String] = [], usage: ModelTokenUsage = .init()) {
+        self.text = text; self.urls = urls; self.paths = paths; self.usage = usage
     }
 }
 
@@ -154,6 +155,24 @@ public struct ModelEvaluationService: Sendable {
     }
 
     public func submit(question: ModelQuestion, profile: ModelProfile, key: String?,
+                       usageID: String = UUID().uuidString,
+                       didConfirmTask: @Sendable (String) async throws -> Void) async throws -> ModelEvaluationOutput? {
+        let started = Date()
+        do {
+            let result = try await submitRequest(question: question, profile: profile, key: key, didConfirmTask: didConfirmTask)
+            await ModelUsageLedger.shared.recordSafely(.init(id: usageID, profile: profile, startedAt: started,
+                outcome: result == nil ? .unknown : .succeeded, usage: result?.usage ?? .init(),
+                mediaOutputs: result.map { $0.urls.count + $0.paths.count }))
+            return result
+        } catch {
+            let outcome: ModelUsageRecord.Outcome
+            if case ModelWorkspaceError.submissionUnknown = error { outcome = .unknown }
+            else { outcome = error is CancellationError ? .cancelled : .failed }
+            await ModelUsageLedger.shared.recordSafely(.init(id: usageID, profile: profile, startedAt: started, outcome: outcome))
+            throw error
+        }
+    }
+    private func submitRequest(question: ModelQuestion, profile: ModelProfile, key: String?,
                        didConfirmTask: @Sendable (String) async throws -> Void) async throws -> ModelEvaluationOutput? {
         let body = try input(question: question, profile: profile)
         let request = try request(profile: profile, key: key, url: profile.endpoint, method: "POST", body: body)
@@ -181,12 +200,15 @@ public struct ModelEvaluationService: Sendable {
             return .init(paths: [file.path])
         }
         guard let root = try? JSONDecoder().decode(JSONValue.self, from: data) else { throw ModelWorkspaceError.submissionUnknown }
+        // Reject reflection before persisting task IDs, URLs or media metadata.
+        guard !ModelSecretRedaction.contains(root, secret: key) else { throw ModelWorkspaceError.submissionUnknown }
+        let usage = ModelTokenUsage.parse(root)
         switch profile.contract {
         case .chatCompletions, .responses, .anthropicMessages, .geminiContent:
             guard let text = try? ModelTextWire.assistant(root, contract: profile.contract)["content"]?.stringValue, !text.isEmpty else {
                 throw ModelWorkspaceError.submissionUnknown
             }
-            return .init(text: text)
+            return .init(text: text, usage: usage)
         case .imageGenerations:
             let urls = root["data"]?.arrayValue?.compactMap { $0["url"]?.stringValue }.filter { GenerationWire.mediaURL($0) != nil } ?? []
             var paths: [String] = []
@@ -202,11 +224,11 @@ public struct ModelEvaluationService: Sendable {
                 } catch { throw ModelWorkspaceError.submissionUnknown }
             }
             guard !urls.isEmpty || !paths.isEmpty else { throw ModelWorkspaceError.submissionUnknown }
-            return .init(urls: urls, paths: paths)
+            return .init(urls: urls, paths: paths, usage: usage)
         case .syncMedia:
             let urls = ModelJSONPath.media(ModelJSONPath.value(root, path: profile.outputPath ?? ""))
             guard !urls.isEmpty else { throw ModelWorkspaceError.submissionUnknown }
-            return .init(urls: urls)
+            return .init(urls: urls, usage: usage)
         case .audioSpeech: throw ModelWorkspaceError.response
         case .asyncMedia:
             guard let id = ModelJSONPath.value(root, path: profile.asynchronous.taskIDPath)?.stringValue,
@@ -240,6 +262,7 @@ public struct ModelEvaluationService: Sendable {
         let (data, status) = try await ModelRequestBudget.shared.withPermit(profile: snapshot) { try await transport.send(req) }
         guard (200...299).contains(status) else { throw ModelWorkspaceError.http(status) }
         let root = try JSONDecoder().decode(JSONValue.self, from: data)
+        guard !ModelSecretRedaction.contains(root, secret: key) else { throw ModelWorkspaceError.response }
         guard let items = ModelJSONPath.value(root, path: service.discoveryPath)?.arrayValue else { throw ModelWorkspaceError.response }
         return items.compactMap {
             guard let id = $0["id"]?.stringValue ?? $0["name"]?.stringValue, !id.isEmpty else { return nil }
@@ -247,23 +270,65 @@ public struct ModelEvaluationService: Sendable {
         }
     }
 
-    public func query(profile: ModelProfile, key: String?, taskID: String) async throws -> ModelEvaluationOutput? {
+    public func discover(_ lookup: ModelListLookup, key: String?) async throws -> [DiscoveredModel] {
+        let profile = lookup.profile
+        if lookup.requiresKey {
+            guard let key, ModelAPIBatchParser.validKey(key) else { throw ModelWorkspaceError.credential }
+        }
+        let req = try request(profile: profile, key: key, url: lookup.url.absoluteString, method: "GET")
+        let (data, status) = try await ModelRequestBudget.shared.withPermit(profile: profile) {
+            try Task.checkCancellation()
+            return try await transport.send(req)
+        }
+        guard (200...299).contains(status) else { throw ModelWorkspaceError.http(status) }
+        guard data.count <= 2 * 1024 * 1024,
+              let root = try? JSONDecoder().decode(JSONValue.self, from: data),
+              !ModelSecretRedaction.contains(root, secret: key),
+              let items = ModelJSONPath.value(root, path: lookup.responsePath)?.arrayValue,
+              items.count <= 5000 else { throw ModelWorkspaceError.response }
+        var seen = Set<String>()
+        func text(_ value: String?) -> String? {
+            guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  value.utf8.count <= 512, !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return nil }
+            return value
+        }
+        let models = items.compactMap { item -> DiscoveredModel? in
+            guard let id = text(item["id"]?.stringValue ?? item["name"]?.stringValue),
+                  seen.insert(id).inserted else { return nil }
+            let title = text(item["display_name"]?.stringValue ?? item["displayName"]?.stringValue) ?? id
+            return DiscoveredModel(id: id, title: title)
+        }
+        guard items.isEmpty || !models.isEmpty else { throw ModelWorkspaceError.response }
+        return models.sorted { $0.id.localizedStandardCompare($1.id) == .orderedAscending }
+    }
+
+    public func query(profile: ModelProfile, key: String?, taskID: String,
+                      usageID: String? = nil, startedAt: Date? = nil) async throws -> ModelEvaluationOutput? {
         let encoded = taskID.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
         let url = profile.asynchronous.queryURL.replacingOccurrences(of: "{id}", with: encoded)
+        guard ModelAPIEndpoint.origin(url) == ModelAPIEndpoint.origin(profile.endpoint) else {
+            throw ModelWorkspaceError.invalid("任务查询地址必须与提交地址同源。")
+        }
         let req = try request(profile: profile, key: key, url: url, method: "GET")
         let (data, status) = try await ModelRequestBudget.shared.withPermit(profile: profile) { try await transport.send(req) }
         guard (200...299).contains(status) else { throw ModelWorkspaceError.http(status) }
         let root = try JSONDecoder().decode(JSONValue.self, from: data)
+        guard !ModelSecretRedaction.contains(root, secret: key) else { throw ModelWorkspaceError.response }
         guard let state = ModelJSONPath.value(root, path: profile.asynchronous.statusPath)?.stringValue else {
             throw ModelWorkspaceError.response
         }
         if profile.asynchronous.failureValues.contains(state) {
+            if let usageID { await ModelUsageLedger.shared.recordSafely(.init(id: usageID, profile: profile,
+                startedAt: startedAt ?? Date(), outcome: .failed)) }
             throw ModelWorkspaceError.remoteFailed
         }
         guard profile.asynchronous.successValues.contains(state) else { return nil }
         let urls = ModelJSONPath.media(ModelJSONPath.value(root, path: profile.asynchronous.outputPath))
         guard !urls.isEmpty else { throw ModelWorkspaceError.response }
-        return .init(urls: urls)
+        let usage = ModelTokenUsage.parse(root)
+        if let usageID { await ModelUsageLedger.shared.recordSafely(.init(id: usageID, profile: profile,
+            startedAt: startedAt ?? Date(), outcome: .succeeded, usage: usage, mediaOutputs: urls.count)) }
+        return .init(urls: urls, usage: usage)
     }
 
     public func generateQuestions(profile: ModelProfile, key: String?, topic: String,

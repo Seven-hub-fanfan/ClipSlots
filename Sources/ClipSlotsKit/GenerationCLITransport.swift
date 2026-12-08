@@ -65,7 +65,8 @@ enum GenerationAdapterRuntime {
         // Provider credentials and native runtime overrides must not leak between adapters.
         for key in ["CRATE_TOKEN", "CRATE_USER", "CRATE_ENV", "CRATE_BASE_URL", "BA_REFERENCES_DIR",
                     "BA_CLI_TASK_CACHE_FILE", "BA_CLI_AUTH_BASE_DIR", "BA_CLI_CREDENTIAL_FILE",
-                    "BYTEARTIST_API_BASE", "BYTECLOUD_AUTH_RPC_BINARY", "BYTECLOUD_CORE_RPC_BINARY"] {
+                    "BYTEARTIST_API_BASE", "BYTEARTIST_PLATFORM_CONFIG",
+                    "BYTECLOUD_AUTH_RPC_BINARY", "BYTECLOUD_CORE_RPC_BINARY"] {
             env.removeValue(forKey: key)
         }
         env["NO_COLOR"] = "1"

@@ -106,7 +106,8 @@ public enum WindowLayoutMetrics {
     /// on the same constant; a wider switcher must never overflow a smaller host.
     public static let workspaceSwitcherWidth: CGFloat = 244
     public static let minWindowContentWidth: CGFloat = ceil(
-        centerReservedRowMinWidth(leftMin: 322, rightMin: 432,
+        // 232pt compact search + 8pt gap + 194pt for the five header controls.
+        centerReservedRowMinWidth(leftMin: 322, rightMin: 434,
                                   centerWidth: workspaceSwitcherWidth) + 40)
 
     /// 主窗口内容区的最小高度。编辑页需要容下顶栏 + 页面行 + 组标签行 + 一行卡片 + 底栏。

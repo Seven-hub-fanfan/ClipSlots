@@ -88,17 +88,20 @@ struct ContentView: View {
     @ObservedObject var store: SlotStoreObservable
     // v2.10.0: 三档金属拨杆共享状态（自动存储 / 自动粘贴 / 自动切换）。
     // v2.10.79 (改动A 观察下沉): 改为非观察的 `let` 引用——ContentView 自身不再订阅 autoMode，
-    // 仅把该引用透传给局部观察它的子视图（LeverClusterView / AutoAdvanceToggleView）以及既有的
+    // 仅把该引用透传给局部观察它的子视图（SpaceAutomationControl）以及既有的
     // CursorBadgesView / CrossGroupCursorHintView。拨杆翻动只重绘这些小簇，不再触发整棵
     // ContentView.body 重新求值。（全量 grep 已确认 ContentView 内对 autoMode 的响应式读取只在
     // 摇杆簇与自动切换按钮，其余仅透传，故撤订阅安全、不破坏开关联动。）
     private let autoMode = AutoModeState.shared
     // v2.10.70: 观察 live-resize 状态，拖拽缩放窗口期间把整窗环境背景降级为纯色填充。
     @ObservedObject private var liveResize = LiveResizeMonitor.shared
-    @State private var showingSpecialSlotManagement = false
-    @State private var showingHotkeyTemplatePopover = false
     // v2.9.8: plugins page popover.
     @State private var showingPlugins = false
+    @ObservedObject private var teams = WorkspaceTeamDirectory.shared
+    @AppStorage("clipflow.spaceSidebar.collapsed") private var spaceSidebarCollapsed = false
+    @State private var showingSpaceTrash = false
+    @State private var focusSlotSearch = false
+    @State private var namingRequest: AppNamingRequest?
 
     // v2.10.69: 量化后的网格容器宽度 + 缓存的列数组。拖拽 resize 时仅当宽度跨过 8pt 台阶才更新，
     // 其余帧沿用同一 [GridItem] 实例（身份稳定），避免逐像素重排。
@@ -122,7 +125,6 @@ struct ContentView: View {
     @State private var gridColumnCount: Int = 0
 
     // v2.9.8: update checker.
-    @ObservedObject private var updateChecker = UpdateChecker.shared
     @State private var showingConnectionFullscreen = false
     // v2.9.37: hover state for the footer "上次粘贴" button (subtle hover highlight).
     @State private var lastPasteHovering = false
@@ -171,6 +173,7 @@ struct ContentView: View {
     @State private var matchedSlotCountCache: Int = 0
     // P2-27 (v2.10.9): 防抖 work item 从 @State 迁到视图持有的 holder（引用语义，body 外可安全 mutate）。
     @StateObject private var searchDebounce = SearchDebounceHolder()
+    @State private var groupSelectionMotion = GroupSelectionMotion()
 
     // v2.7.1: stable connection sheet replaces broken node-canvas UI.
     @State private var showingConnectionManagement = false
@@ -193,10 +196,17 @@ struct ContentView: View {
             }
             return
         }
-        AgentDraftEditor.commitFocusedDraft(sourceID: ObjectIdentifier(
-            agentSessions.sidebarSession(canvas: canvasStore, store: store)))
-        workspaceTransition.switchTo(mode, prepare: {
+        let previousMode = workspaceMode
+        workspaceTransition.switchTo(mode,
+            preservesProjectChrome: workspaceMode.usesCanvasNavigation && mode.usesCanvasNavigation,
+            coverPresentation: mode == .canvas ? canvasStagePresentation : .framed,
+            beforePreparation: { await cinemapOwner.waitForNavigationMotion() }, prepare: {
+            AgentDraftEditor.commitFocusedDraft(sourceID: ObjectIdentifier(
+                previousMode == .canvas ? agentSessions.sidebarSession(canvas: canvasStore, store: store) : agentSessions.edit))
             if mode == .canvas {
+                // Project metadata is already in memory. Editor reconciliation
+                // belongs to opening a project, not showing its home page.
+                if canvasStore.projectHomePresented { return true }
                 let ready = await workspaceTransition.preparation.prepare(canvas: canvasStore, store: store)
                 if !ready {
                     store.transientUI.showToast("内容仍在更新，请稍后切换画布。")
@@ -211,7 +221,10 @@ struct ContentView: View {
             }
             var transaction = Transaction()
             transaction.disablesAnimations = true
-            withTransaction(transaction) { workspaceMode = mode }
+            withTransaction(transaction) {
+                workspaceAssets.followWorkspace(mode, canvas: canvasStore)
+                workspaceMode = mode
+            }
         })
     }
 
@@ -222,7 +235,35 @@ struct ContentView: View {
     /// 任一槽位变化都会重算整棵 body（项目已知技术债）；画布拖拽是每帧写坐标的高频操作，
     /// 一旦并进去，拖一个节点就会连带重绘标题栏与整格槽位卡片。
     @StateObject private var canvasOwner = CanvasWorkspaceOwner()
+    @StateObject private var cinemapOwner = CinemapWorkspaceOwner()
+    @State private var workspaceAssets = WorkspaceAssets()
     private var canvasStore: CanvasStore { canvasOwner.canvas }
+    private var canvasStagePresentation: WorkspaceStagePresentation {
+        canvasOwner.projectHomePresented ? .framed : .fullBleed
+    }
+    private var assetsRoot: URL { canvasStore.workspaceDataRoot }
+    private func refreshCinemapAssets() {
+        let root = assetsRoot
+        workspaceAssets.connect(root: root)
+        workspaceAssets.refresh { try await cinemapOwner.assetCatalogue(root: root) }
+    }
+    private func openCinemapAsset(_ item: WorkspaceAssets.Item) {
+        canvasStore.isLibraryMaximized = false
+        if item.category == .scenes {
+            cinemapOwner.openLibraryScene(item.id)
+            requestWorkspace(.cinemap)
+        } else if let starter = item.starter {
+            let root = assetsRoot
+            Task {
+                do {
+                    try await cinemapOwner.createLibraryScene(starter: starter, name: item.title, root: root)
+                    requestWorkspace(.cinemap)
+                } catch {
+                    store.transientUI.showToast(error.localizedDescription)
+                }
+            }
+        }
+    }
 
     // MARK: - v2.11.8 Agent 侧栏
 
@@ -239,9 +280,14 @@ struct ContentView: View {
     @AppStorage(AgentPreferences.sharedSidebarVisibleKey) private var sharedAgentVisible = false
     @Environment(\.accessibilityReduceMotion) private var reduceSidebarMotion
     @State private var canvasAgentExpanded = false
+    @State private var canvasBlankPrompt: CanvasBlankPrompt?
 
     private var agentSidebarVisible: Bool {
-        workspaceMode != .agent && sharedAgentVisible
+        (workspaceMode == .edit || workspaceMode == .canvas) && sharedAgentVisible
+    }
+
+    private var agentSidebarExpanded: Bool {
+        agentSidebarVisible && canvasAgentExpanded
     }
 
     private var agentSidebarBinding: Binding<Bool> {
@@ -251,19 +297,38 @@ struct ContentView: View {
         withAnimation(reduceSidebarMotion ? nil : Anim.navigationReveal) { sharedAgentVisible = visible }
     }
 
-    // v2.9.17: theme switch now takes effect instantly with no transition effect.
-    // The previous water-ripple overlay (v2.7.45) was removed per product request.
-    /// v2.10.91: 有效主题（显式 dark/light 直接取用，system 回落到环境 colorScheme）。
-    /// 口径与 RetroPosterAmbientBackground 原先内部的 effectiveScheme 完全一致，只是把推导上移到这里，
-    /// 以便作为参数显式传给氛围层（配合 .equatable() 短路，且主题变化必然穿透）。
-    private func cycleAppearanceMode() {
-        let current = ThemeMode(rawValue: AppearanceDefaults.currentRawValue) ?? .system
-        switch current {
-        // v2.7.41: toolbar theme switch only toggles light/dark.
-        // Keep "follow system" only in Settings to avoid confusing three-state cycling.
-        case .system: AppearanceDefaults.currentRawValue = ThemeMode.dark.rawValue
-        case .light:  AppearanceDefaults.currentRawValue = ThemeMode.dark.rawValue
-        case .dark:   AppearanceDefaults.currentRawValue = ThemeMode.light.rawValue
+    private func addCanvasPrompt(projectID: String, text: String, submitIfEmpty: Bool) {
+        guard workspaceMode == .canvas, canvasStore.activeProjectId == projectID,
+              !canvasStore.projectHomePresented else { return }
+        let model = agentSessions.sidebarSession(canvas: canvasStore, store: store)
+        let existing = model.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasDraft = !existing.isEmpty || !model.draftAttachments.isEmpty
+            || !model.draftReferences.isEmpty || !model.draftSkillReferences.isEmpty
+        model.draft = existing.isEmpty ? text : model.draft + "\n\n" + text
+        canvasBlankPrompt = (hasDraft || !submitIfEmpty) ? nil : .init(projectID: projectID,
+            conversationID: model.selectedConversationID, text: text)
+        setAgentSidebarVisible(true)
+        if hasDraft || !submitIfEmpty { store.transientUI.showToast(AppInterfaceStrings.text("已加入项目助手草稿")) }
+    }
+
+    private func connectBlankCanvasFolder(projectID: String) {
+        guard workspaceMode == .canvas, canvasStore.activeProjectId == projectID else { return }
+        let model = agentSessions.sidebarSession(canvas: canvasStore, store: store)
+        guard !model.isRunning, !model.canResumeGateway, !model.isControllingRun else {
+            store.transientUI.showToast(AppInterfaceStrings.text("请等项目助手完成当前任务后再连接目录"))
+            return
+        }
+        let conversationID = model.selectedConversationID
+        model.workingDirectories.choose(onFailure: { store.transientUI.showToast($0, duration: 3) }) { id in
+            guard workspaceMode == .canvas, canvasStore.activeProjectId == projectID,
+                  model.selectedConversationID == conversationID,
+                  !model.isRunning, !model.canResumeGateway, !model.isControllingRun else { return }
+            model.selectWorkingDirectory(id)
+            if model.workingDirectoryID == id {
+                store.transientUI.showToast(AppInterfaceStrings.text("已连接项目助手的本地目录"))
+            } else if let error = model.workingDirectories.error {
+                store.transientUI.showToast(error, duration: 3)
+            }
         }
     }
 
@@ -299,7 +364,7 @@ struct ContentView: View {
                 // ignoresSafeArea / 负 padding 这类会把布局越修越脆的偏方。
 
                 // ★ v2.11.7 hotfix17: 画布是一块**完全独立的全屏工作区**，不共享槽位界面的任何 chrome。
-                // 顶栏（logo/拨杆/搜索/筛选/设置）、操作行（页面/槽位组/自动切换/打包/导入/清空）、
+                // 顶栏（品牌/自动化/搜索/设置）、操作行（页面/连接/文件）、
                 // 页签行、底部快捷键条全部按模式摘掉——它们的每一个控件都在操作「当前槽位组」，
                 // 而画布上根本没有「当前槽位组」这个概念，留着只会诱导误操作（尤其「清空」）。
                 // ★ v2.11.7 hotfix25: 头部只有「标题 / 搜索行」留在整窗级这一层。
@@ -316,11 +381,6 @@ struct ContentView: View {
                 // 注意：修法仍然是**改结构**，不是给侧栏补 `ignoresSafeArea(.top)` / 负 padding
                 // 去"顶穿"上面那几行。那类偏方会让侧栏画到别人的布局里（横幅一出现就当场对不齐），
                 // 而且缺口的真正来源是"侧栏起点被上面的行往下推"，不改层级就永远治不干净。
-                if workspaceMode == .edit {
-                    WorkspaceSectionAdmission(admission: workspaceTransition.sections.admission(for: "0-title"),
-                                              height: 116) { headerTitleSection }
-                }
-
                 // ★ v2.10.93（resize 丝滑第二刀）：这里原来是一个包住整个网格的 `GeometryReader`，
                 // 内部把容器宽度量化成 8pt 台阶写回两个 @State（quantizedGridWidth / gridColumnsState），
                 // 再用 `.fixed(列宽)` 构造列，并在 live-resize 期间用 `.frame(width:)` 把内容宽度**冻住**。
@@ -363,47 +423,78 @@ struct ContentView: View {
                 //      操作行的每个控件都在操作"当前这一组槽位"，它的作用域就是工作区，同宽才对；
                 //      而让它通宽的代价是侧栏被它往下推、贴不到顶。
                 HStack(spacing: 0) {
+                    if workspaceMode == .edit && !agentSidebarExpanded {
+                        SpaceWorkspaceSidebar(store: store, teams: teams, collapsed: $spaceSidebarCollapsed,
+                                              width: $cinemapOwner.sidebarWidth, onCreatePage: promptCreatePage,
+                                              onRenamePage: { promptRenamePage(id: $0, currentName: $1) },
+                                              onDeletePage: { confirmDeletePage(id: $0, name: $1) },
+                                              onFocusSearch: { focusSlotSearch = true },
+                                              onHideSearch: {
+                                                  focusSlotSearch = false
+                                                  searchText = ""
+                                                  selectedFilter = .all
+                                              },
+                                              onConnect: { showingConnectionFullscreen = true },
+                                              showingTrash: $showingSpaceTrash) {
+                            slotSearch
+                        } mascot: {
+                            HeaderMascotView(model: agentSessions.sidebarSession(canvas: canvasStore, store: store),
+                                             canvas: canvasStore) { setAgentSidebarVisible(!sharedAgentVisible) }
+                        }
+                    } else if workspaceMode.usesCanvasNavigation {
+                        WorkspaceProjectSidebar(owner: cinemapOwner, canvas: canvasStore, assets: workspaceAssets,
+                                                mode: workspaceMode) {
+                            action, id, name in
+                            if action == "assets" {
+                                workspaceAssets.open(from: workspaceMode, canvas: canvasStore)
+                                return
+                            }
+                            if action == "templates" {
+                                workspaceAssets.openWorkflows(canvas: canvasStore)
+                                if workspaceMode != .canvas { requestWorkspace(.canvas) }
+                                return
+                            }
+                            canvasStore.projectNavigationRequest = .init(action: action, projectID: id, name: name)
+                            requestWorkspace(.canvas)
+                        }
+                    }
                     // ★ v2.11.7 hotfix25: 左列 = 编辑模式头部的下半段（操作行 / 槽位组页签 / 横幅 /
                     // 搜索结果）+ 工作区本体。它整列被 Agent 侧栏挤压，而标题栏在上一层通宽不受影响 ——
                     // 侧栏因此从标题栏下沿一路贴到底，头顶不再有缺口。
                     VStack(spacing: 0) {
-                        if workspaceMode == .edit {
-                            WorkspaceSectionAdmission(admission: workspaceTransition.sections.admission(for: "1-actions"),
-                                                      height: 100) { editHeaderRows }
-                        }
-
                         Group {
                             switch workspaceMode {
                             case .canvas:
-                                CanvasWorkspaceView(store: store,
-                                                    canvas: canvasStore,
-                                                    agentVisible: $sharedAgentVisible,
-                                                    snapshots: workspaceTransition.preparation.snapshots,
-                                                    entryPrepared: true,
-                                                    isWorkspaceTransitioning: { workspaceTransition.isSwitching },
-                                                    textSurfacePool: workspaceTransition.preparation.textSurfaces,
-                                                    sectionMounts: workspaceTransition.sections)
-                                    // 画布延伸到窗口 chrome：`fullSizeContentView`
-                                    // 让内容铺到窗口顶边、标题栏不再切走那 28pt。见 CanvasChromePin
-                                    // （含「哪些项 SwiftUI 会抢、只能用它的开关」的实测记录）。
-                                    // V2.17.4: 画布和面板使用同一套动态外观，不覆盖应用的深浅偏好。
-                                    // ★ v2.16.1：标题栏那层浅色材质要用 SwiftUI 的开关关掉，
-                                    // 手写 `titlebarAppearsTransparent` 会被 SwiftUI 每帧刷回去
-                                    // （调用栈见 CanvasChromePin 注释）。关掉之后
-                                    // `fullSizeContentView` 铺到窗口顶边的画布才真的透出来，
-                                    // 红绿灯浮在画布上 —— 这就是 TapNow 的顶边。
-                                    .toolbarBackground(.hidden, for: .windowToolbar)
+                                WorkspaceStageSurface(presentation: canvasStagePresentation) {
+                                    CanvasWorkspaceView(store: store,
+                                                        canvas: canvasStore,
+                                                        agentVisible: $sharedAgentVisible,
+                                                        snapshots: workspaceTransition.preparation.snapshots,
+                                                        entryPrepared: true,
+                                                        isWorkspaceTransitioning: { workspaceTransition.isSwitching },
+                                                        onConnectBlankFolder: connectBlankCanvasFolder,
+                                                        onSendBlankPrompt: { addCanvasPrompt(projectID: $0, text: $1, submitIfEmpty: true) },
+                                                        onStageHomePrompt: { addCanvasPrompt(projectID: $0, text: $1, submitIfEmpty: false) },
+                                                        textSurfacePool: workspaceTransition.preparation.textSurfaces,
+                                                        sectionMounts: workspaceTransition.sections,
+                                                        workspaceAssets: workspaceAssets, onRefreshCinemap: refreshCinemapAssets,
+                                                        onOpenCinemapAsset: openCinemapAsset)
+                                }
+                                .toolbarBackground(.hidden, for: .windowToolbar)
                             case .edit:
-                                editWorkspace
+                                spaceStage
+                            case .cinemap:
+                                WorkspaceStageSurface(usesNativeClip: true) {
+                                    CinemapWorkspaceWithAssets(canvas: canvasStore, assets: workspaceAssets,
+                                        store: store, owner: cinemapOwner, root: assetsRoot,
+                                        onRefresh: refreshCinemapAssets, onOpen: openCinemapAsset)
+                                }
+                                .toolbarBackground(.hidden, for: .windowToolbar)
                             case .agent:
-                                ModelWorkspaceView(store: store)
+                                spaceStage
                             }
                         }
                         .animation(nil, value: workspaceMode)
-                        if workspaceMode == .edit {
-                            WorkspaceSectionAdmission(admission: workspaceTransition.sections.admission(for: "2-footer"),
-                                                      height: 56) { bottomBar }
-                        }
                     }
                     // ★ v2.11.7 hotfix24: 给工作区一条最小宽度，并把它的布局优先级抬到侧栏之上。
                     //
@@ -419,26 +510,25 @@ struct ContentView: View {
                     // hotfix25 起这条 minWidth 落在**整个左列**（含操作行）上而不只是工作区，语义正好：
                     // 左列有多宽，操作行和卡片网格就有多宽。
                     .animation(nil, value: sharedAgentVisible)
-                    .frame(minWidth: canvasAgentExpanded ? 0 : workspaceMode == .canvas
+                    .frame(minWidth: agentSidebarExpanded ? 0 : workspaceMode == .canvas
                            ? WindowLayoutMetrics.canvasViewportMinWidth
                            : WindowLayoutMetrics.editWorkspaceMinWidth)
-                    .frame(width: canvasAgentExpanded ? 0 : nil)
+                    .frame(width: agentSidebarExpanded ? 0 : nil)
                     .clipped()
-                    .opacity(canvasAgentExpanded ? 0 : 1)
-                    .allowsHitTesting(!canvasAgentExpanded)
+                    .opacity(agentSidebarExpanded ? 0 : 1)
+                    .allowsHitTesting(!agentSidebarExpanded)
                     .layoutPriority(1)
                     .overlay(alignment: .bottomTrailing) {
-                        if workspaceMode == .canvas && !canvasAgentExpanded {
-                            AgentOrbButton(isOpen: sharedAgentVisible) {
-                                setAgentSidebarVisible(!sharedAgentVisible)
-                            }
-                            .padding(.trailing, 14)
-                            .padding(.bottom, 16)
+                        if workspaceMode == .canvas && !agentSidebarExpanded {
+                            workspaceAgentOrb
+                                .padding(.trailing, 14 + canvasStagePresentation.gutter)
+                                .padding(.bottom, 16 + canvasStagePresentation.gutter)
                         }
                     }
 
                     if agentSidebarVisible {
-                        AgentSidebarView(model: agentSessions.sidebarSession(canvas: canvasStore, store: store),
+                        AgentSidebarView(model: workspaceMode == .canvas
+                                         ? agentSessions.sidebarSession(canvas: canvasStore, store: store) : agentSessions.edit,
                                          isVisible: agentSidebarBinding, workspaceMode: workspaceMode,
                                          isExpanded: canvasAgentExpanded,
                                          onToggleExpanded: {
@@ -446,7 +536,11 @@ struct ContentView: View {
                                          },
                                          legacyCanvasModel: agentSessions.canvas,
                                          legacyEditModel: agentSessions.edit,
-                                         entryMounts: workspaceTransition.sidebarMounts)
+                                         entryMounts: workspaceTransition.sidebarMounts,
+                                         canvasBlankPrompt: workspaceMode == .canvas ? canvasBlankPrompt : nil,
+                                         onBlankPromptHandled: { id in
+                                             if canvasBlankPrompt?.id == id { canvasBlankPrompt = nil }
+                                         })
                             .ignoresSafeArea(.container, edges: workspaceMode == .canvas ? .top : [])
                             .transition(reduceSidebarMotion ? .identity : .opacity)
                             // 侧栏自己是定宽的，这里再声明一次「不许被压」：没有它，SwiftUI 仍可能
@@ -460,6 +554,15 @@ struct ContentView: View {
                 // 已删除 —— 两份实例就是两套落位，正是「切页时胶囊会跑」的来源。
                 // 现在只有内容区根节点上那唯一一份（见 workspaceModeSwitcherPinned）。
 
+            }
+            .overlay(alignment: .topLeading) {
+                if workspaceMode == .edit {
+                    WorkspaceSectionAdmission(admission: workspaceTransition.sections.admission(for: "0-title-left"),
+                                              width: CinemapDesktopChrome.brandWidth,
+                                              height: CinemapDesktopChrome.headerHeight) {
+                        spaceBrand
+                    }
+                }
             }
             .background(
                 // ★ v2.10.91 (perf 第四轮): 整窗氛围层改为「显式传入主题 + EquatableView 短路」。
@@ -491,7 +594,9 @@ struct ContentView: View {
                     // 画布模式把 chrome 全摘了之后，它直接糊在网格上，还会在切到画布的瞬间闪一下
                     // （用户视频 0:04 的「蓝色点击反馈圆圈」就是这个闪现，不是按钮的点击动画）。
                     // 画布要的是一张能给网格线做对比基准的中性底，不是海报。
-                    AppTheme.canvasSurface
+                    // The footer reveals controls over the same surface as the Space slot grid.
+                    workspaceMode == .canvas && canvasStagePresentation == .fullBleed
+                        ? AppTheme.canvasSurface : WorkspaceSidebarStyle.background
                 }
                 .ignoresSafeArea()
             )
@@ -501,6 +606,7 @@ struct ContentView: View {
             // 「当前是编辑还是画布」「搜索框在不在」「Agent 侧栏开没开」全都无关 —— 不是"算得准"，
             // 是**没有第二个位置可算**。切页时它连一次 relayout 都不会发生，只有段内选中背景在滑。
             .modifier(WorkspaceLoadingOverlay(transition: workspaceTransition,
+                                               sidebarWidth: WorkspaceSidebarStyle.width(cinemapOwner.sidebarWidth, collapsed: cinemapOwner.sidebarCollapsed),
                                                navigation: workspaceModeSwitcherPinned))
 
             // v2.10.52 (perf 第四批 · 巨型 @Published Store 拆分): Toast / 浮层提示改由独立子视图
@@ -528,7 +634,6 @@ struct ContentView: View {
                 store: store,
                 ui: store.transientUI,
                 onOpenPlugins: {
-                    // v2.9.17: sidebar「插件市场」→ 关设置、开独立插件市场 popover（锚在工具栏）。
                     store.setSettingsOverlay(false)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                         showingPlugins = true
@@ -542,21 +647,78 @@ struct ContentView: View {
         // This also gives the loading surface the full window rectangle during workspace switches.
         .ignoresSafeArea(.container, edges: .top)
         .navigationTitle("")
+        .tint(AppTheme.minimalControlInk)
+        .accentColor(AppTheme.minimalControlInk)
         .toolbarBackground(.hidden, for: .windowToolbar)
         .background(CanvasWindowAppearancePin().frame(width: 0, height: 0))
         .overlay(alignment: .top) {
-            MainWindowDragRegion(leadingControlsWidth: workspaceMode == .canvas
-                ? CanvasSlotLibraryPanel.width(expanded: canvasStore.isLibraryExpanded) : 90)
-                .frame(height: 28)
+            MainWindowDragRegion(leadingControlsWidth: workspaceMode.usesCanvasNavigation
+                ? WorkspaceSidebarStyle.width(cinemapOwner.sidebarWidth, collapsed: cinemapOwner.sidebarCollapsed)
+                : CinemapDesktopChrome.brandWidth)
+                .frame(height: CinemapDesktopChrome.navigationHeight)
                 .ignoresSafeArea(.container, edges: .top)
         }
         .onChange(of: sharedAgentVisible) { visible in
-            if !visible { canvasAgentExpanded = false }
+            if !visible { canvasAgentExpanded = false; canvasBlankPrompt = nil }
+        }
+        .onChange(of: canvasOwner.projectHomePresented) { presented in
+            if presented { canvasAgentExpanded = false; canvasBlankPrompt = nil }
+        }
+        .onChange(of: canvasOwner.activeProjectID) { _ in canvasBlankPrompt = nil }
+        .onReceive(canvasStore.$isLibraryExpanded.dropFirst().removeDuplicates()) { expanded in
+            if cinemapOwner.sidebarCollapsed != expanded { cinemapOwner.sidebarCollapsed = expanded }
+        }
+        .onChange(of: workspaceMode) { mode in
+            if mode != .canvas { canvasBlankPrompt = nil }
+            if mode == .edit { reconcileSpaceTeam() }
+            if mode != .edit {
+                focusSlotSearch = false
+                showingSpaceTrash = false
+                searchText = ""
+                selectedFilter = .all
+            }
+        }
+        .onChange(of: teams.activeID) { _ in
+            showingSpaceTrash = false
+            if (canvasStore.activeProject.workspaceID ?? WorkspaceTeamDirectory.personalID) != teams.activeID {
+                canvasStore.projectHomePresented = true
+            }
+            cinemapOwner.switchTeam()
+            if workspaceMode == .edit { reconcileSpaceTeam() }
+        }
+        .onChange(of: store.currentPageId) { id in
+            if workspaceMode == .edit, !teams.contains(id, in: .space) { reconcileSpaceTeam() }
+        }
+        .onChange(of: store.pages.isEmpty) { empty in
+            if !empty && workspaceMode == .edit { reconcileSpaceTeam() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AgentChatModel.externalApprovalNotification)) { event in
+            guard workspaceMode == .canvas, !canvasStore.projectHomePresented,
+                  let model = event.object as? AgentChatModel,
+                  model === agentSessions.sidebarSession(canvas: canvasStore, store: store),
+                  model.pendingInteractions.contains(where: \.isPending) else { return }
+            setAgentSidebarVisible(true)
         }
         .onAppear {
+            reconcileSpaceTeam()
             AgentPreferences.migrateSidebarVisibility()
-            AppearanceDefaults.ensureDefaultLightIfNeeded()
+            let assets = workspaceAssets, root = assetsRoot, owner = cinemapOwner, canvas = canvasStore, slotStore = store
+            owner.onSavedAsset = { [weak assets, weak slotStore] url in
+                guard let assets else { return }
+                assets.connect(root: root)
+                do { try assets.register([url], exported: true) }
+                catch { slotStore?.transientUI.showToast("文件已保存，素材库登记失败：\(error.localizedDescription)") }
+            }
+            owner.onAssetCatalogueChanged = { [weak owner, weak canvas, weak assets] in
+                guard canvas?.isLibraryExpanded == true, let assets, assets.source == .cinemap, let owner else { return }
+                assets.connect(root: root)
+                assets.refresh { try await owner.assetCatalogue(root: root) }
+            }
             #if DEBUG
+            CanvasBlankStartRegression.schedule(canvas: canvasStore, cinemap: cinemapOwner,
+                request: { requestWorkspace($0) }, ready: { !workspaceTransition.isSwitching },
+                session: { agentSessions.sidebarSession(canvas: canvasStore, store: store) },
+                closeAgent: { sharedAgentVisible = false })
             ModelWorkspaceRegression.schedule(store: store)
             WorkspaceMotionProbe.schedule(store: store, canvas: canvasStore, transition: workspaceTransition,
                                           mode: { workspaceMode }, request: { requestWorkspace($0) })
@@ -572,10 +734,14 @@ struct ContentView: View {
             #endif
         }
         .task { await ModelWorkspaceStore.shared.load() }
+        .sheet(isPresented: $showingPlugins) { PluginsView { showingPlugins = false } }
         // v2.9.12: Cmd+, / "设置…" menu opens the in-app overlay.
         // v2.10.91: 显隐与「热键安全区」标志的同步统一由 store.setSettingsOverlay 负责。
-        .onReceive(NotificationCenter.default.publisher(for: .openInAppSettings)) { _ in
-            store.setSettingsOverlay(true)
+        .onReceive(NotificationCenter.default.publisher(for: .openInAppSettings)) { note in
+            store.setSettingsOverlay(true, category: note.object as? SettingsCategory)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ModelConfigurationBridge.openNotification)) { _ in
+            store.setSettingsOverlay(true, category: .defaultModels)
         }
         // v2.11.7 hotfix24（诊断专用）：程序化切换工作区。
         // 只有 PerfAutoTest 的 narrowshot 场景会发这条通知（见 main.swift 的通知名声明处）。
@@ -583,6 +749,9 @@ struct ContentView: View {
             guard let raw = note.userInfo?["mode"] as? String,
                   let mode = WorkspaceMode(rawValue: raw), mode.isSelectable else { return }
             requestWorkspace(mode)
+        }
+        .sheet(item: $namingRequest) { request in
+            AppNamingSheet(request: request, onClose: { namingRequest = nil })
         }
         // v2.6.7: Import options sheet
         .sheet(item: $store.pendingImportSelection) { selection in
@@ -731,7 +900,9 @@ struct ContentView: View {
                 }
                 .background(ScrollTrackAutoFade().frame(width: 0, height: 0))
             }
-            .background(AppTheme.windowBackground)
+            #if DEBUG
+            .background(MainWindowChromeRegression.SurfaceBounds(.slotGrid))
+            #endif
             .transaction { $0.animation = nil }
             // v2.10.47: 切组过渡遮罩——柔和高光扫过淡化后的旧内容，表示「正在切换/加载」。
             // v2.10.76 (Phase 1): 遮罩显隐迁入 GroupSwitchVeilOverlay，只观察 store.transientUI。
@@ -776,46 +947,37 @@ struct ContentView: View {
     /// 注意底板是 `.background`，不参与布局 —— 加不加都不影响那颗胶囊的落位。
     private var workspaceModeSwitcherPinned: some View {
         WorkspaceNavigationBar(selection: Binding(get: { workspaceMode }, set: { requestWorkspace($0) }),
-                               navigation: workspaceTransition.navigation)
-            .padding(.top, WorkspaceModeSwitcher.pinnedTopInset)
+                               navigation: workspaceTransition.navigation, cinemapOwner: cinemapOwner,
+                               root: canvasStore.projectHomeInput().root)
+            .frame(height: CinemapDesktopChrome.headerHeight)
     }
 
-    /// 头部上半段：标题 / 搜索行 + 那条 1px 分隔线（v2.11.7 hotfix25 从 `headerView` 拆出）。
-    ///
-    /// 这一段是**整窗级**的：logo、检查更新、两个拨杆、搜索框、主题 / Agent / 插件 / 键盘 / 设置，
-    /// 全都不属于任何一个工作区，所以留在最外层 VStack 里通宽显示，不被 Agent 侧栏截断。
-    /// 分隔线也留在这里通宽 —— 它划的是"标题栏 / 以下全部内容"这条界，而不是"标题栏 / 卡片区"。
-    ///
-    /// 搜索相关的 `onChange` 观察者都挂在这一段：它在编辑模式下始终挂载，不像下半段那样
-    /// 会随搜索态插入/移除，观察者的生命周期因此最稳。
-    private var headerTitleSection: some View {
-        // v2.11.7 hotfix4: 工具栏**不再是一块浮动面板**。
-        //
-        // hotfix3 把这两行（标题/搜索行 + 操作行）装进了白色大圆角面板 + 外阴影里，
-        // 结果工具栏成了压在内容上的独立悬浮块，和下面的卡片区分成两层——用户一眼就看出
-        // 「割裂」。现在改回一体化：没有面板底、没有圆角、没有外阴影，工具栏与卡片区共用
-        // 同一张画布底（见下面的 HeaderSurfaceBackground），左右留白也换成 `AppTheme.pagePadding`
-        // ——和卡片区同一个值，工具栏里的控件才会与下面第一列卡片左右对齐。
-        //
-        // 新拟物的质感全部下沉到控件自身：内凹搜索框、微凸按钮、内凹滑道。层级由控件表达，
-        // 不由一块板表达。
-        //
-        // 行间那条分隔线保持 1px 的 Neu.hairline 而不是 Divider()：Divider 是系统分隔色的实线，
-        // 在一体化的底上会重新读成「上下两块拼起来」。
-        VStack(spacing: 0) {
-            titleBar
-                .padding(.horizontal, AppTheme.pagePadding)
-                .padding(.top, 10)
-                .padding(.bottom, 8)
+    private var spaceStage: some View {
+        WorkspaceStageSurface { spacePageStage }
+    }
 
-            Rectangle()
-                .fill(Neu.hairline)
-                .frame(height: 1)
-        }
-        // v2.11.7 hotfix4: 顶部不再用磨砂材质，而是**和卡片区一样的窗口底色**——
-        // 一体化的前提是两边同底。材质层（NSVisualEffectView）会把桌面/窗后内容透上来，
-        // 明度天然与下面的不透明画布不同，看着就是「上面一条，下面一块」。
-        .background(HeaderSurfaceBackground())
+    private var spacePageStage: some View {
+            VStack(spacing: 0) {
+                WorkspaceSectionAdmission(admission: workspaceTransition.sections.admission(for: "1-actions"),
+                                          height: 100) { editHeaderRows }
+                editWorkspace
+            }
+            .background(WorkspaceStageMetrics.homeBackground)
+            .overlay(alignment: .bottomLeading) {
+                if !agentSidebarExpanded {
+                    WorkspaceSectionAdmission(admission: workspaceTransition.sections.admission(for: "2-footer"),
+                                              height: SpaceFooterLayout.height) { bottomBar }
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !agentSidebarExpanded {
+                    workspaceAgentOrb
+                        .padding(.trailing, AppTheme.pagePadding)
+                        .padding(.bottom, SpaceFooterLayout.orbBottomInset)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("space-workspace-stage")
         // v2.8.0 (perf M1/M2): drive the cached global-search results from explicit
         // input changes instead of recomputing inside the view body on every render.
         .onChange(of: searchText) { _ in
@@ -843,6 +1005,7 @@ struct ContentView: View {
         // v2.10.49: 首次出现时初始化匹配计数缓存，避免进入即处于搜索态时读到 0 的短暂错值。
         .onAppear {
             recomputeMatchedSlotCount()
+            if isSearchActive { scheduleGlobalSearchRecompute(debounced: false) }
         }
         // P2-26 (v2.10.9): 视图消失时取消尚未触发的搜索防抖 work item，避免其在视图销毁后再触发。
         .onDisappear {
@@ -850,13 +1013,16 @@ struct ContentView: View {
             store.globalSearchGeneration += 1
             globalSearchIsRunning = false
         }
-        .perfCount("headerTitleSection.body")
     }
 
-    /// 编辑模式头部的下半段 + 两个纵向插入块，整体活在内容行的**左列**（v2.11.7 hotfix25）。
-    ///
-    /// 顺序与 hotfix24 及以前完全一致（操作行 → 槽位组页签 → 热键横幅 → 搜索结果），只是整体
-    /// 从"整窗级"降到"左列级"，于是右侧 Agent 侧栏能贴到标题栏下沿。
+    private var workspaceAgentOrb: some View {
+        AgentOrbButton(isOpen: sharedAgentVisible) { setAgentSidebarVisible(!sharedAgentVisible) }
+        #if DEBUG
+        .background(MainWindowChromeRegression.SurfaceBounds(.orb))
+        #endif
+    }
+
+    /// Keep the results inside the stage while the sidebar holds the input.
     private var editHeaderRows: some View {
         VStack(spacing: 0) {
             headerView
@@ -872,7 +1038,7 @@ struct ContentView: View {
             }
             .animation(Anim.reveal, value: store.hotkeyRegistrationErrors.isEmpty)
 
-            // Search results remain in the content area; the controls themselves live in titleBar.
+            // Search results expand inside the same stage as the slots.
             //
             // v2.10.87（动画打磨）: 原实现是裸 `if isSearchActive { ... }`，无任何过渡——敲下第一个
             // 搜索字符的瞬间，这一整块（组内计数提示 / 全局搜索结果面板）凭空出现，把下方槽位网格
@@ -899,14 +1065,20 @@ struct ContentView: View {
         }
     }
 
-    /// 头部下半段：操作行 + 槽位组页签（v2.11.7 hotfix25 起不含标题栏，见 `headerTitleSection`）。
+    /// Space actions and slot groups share the stage background with the cards.
     private var headerView: some View {
         VStack(spacing: 0) {
             actionBar
                 .padding(.horizontal, AppTheme.pagePadding)
                 .padding(.vertical, 8)
 
-            specialSlotTagBar
+            HStack(spacing: 16) {
+                specialSlotTagBar
+                SlotGroupDotUsageView(
+                    used: stride(from: 1, through: store.config.slots, by: 1)
+                        .filter { !(store.slots[$0]?.isEmpty ?? true) }.count,
+                    total: store.config.slots)
+            }
                 .padding(.horizontal, AppTheme.pagePadding)
                 .padding(.bottom, 4)
 
@@ -917,102 +1089,26 @@ struct ContentView: View {
             // hotfix4: 底部 Divider 也去掉。工具栏与卡片区同底、无描边、无阴影，
             // 中间再压一条系统分隔线就等于把「一体化」又切回两块。
         }
-        // 与标题栏同底（见 headerTitleSection 的注释）：一体化的前提是两边同底。
-        .background(HeaderSurfaceBackground())
-        .popover(isPresented: $showingSpecialSlotManagement) {
-            SpecialSlotManagementView(store: store)
-        }
         .perfCount("headerView.body")
     }
 
-    // Layer 1: Title + Stats + Settings
-    private var titleBar: some View {
-        // ★ v2.11.7 hotfix24: 外层从 `HStack` 换成 `CenterReservedRow`。
-        //
-        // 原来是 `HStack(spacing: 14) { 左簇; 拨杆; Spacer(8); 透明占位; Spacer(8); 搜索栏; 图标簇 }`。
-        // 两个 Spacer 分的是「剩余空间」，于是让出来的空档并不在整行中线上，而真正显示的那颗胶囊
-        // （挂在内容区根节点的 overlay 上）却是按窗口中线定位的 —— 两者随窗口变窄越分越开，
-        // 实测 840pt 宽时胶囊已经盖住「自动粘贴」拨杆的标签。而且 HStack 放不下时是**静默溢出**、
-        // 由窗口裁掉，不会把「需要更宽」上报给窗口（详见 CenterReservedRow 与 WindowLayoutMetrics 的注释）。
-        //
-        // `CenterReservedRow` 把中间那块精确挖在 `midX`，并把两簇的最小宽度如实上报，
-        // 于是「胶囊压住控件」「两簇被裁」都变成构造上不可能。
-        CenterReservedRow(centerWidth: WorkspaceModeSwitcher.preferredWidth) {
-            // 左簇：logo + 标题/检查更新 + 两个拨杆。
-            WorkspaceSectionAdmission(admission: workspaceTransition.sections.admission(for: "0-title-left"),
-                                      width: 414, height: 80) {
-            HStack(spacing: 14) {
-            HStack(spacing: 14) {
-                ZStack {
-                // The transparent raster reserves room for hover and dangling
-                // feet. Its visible silhouette matches the supplied header
-                // reference; the shared layout keeps both themes aligned.
-                HeaderMascotView(model: agentSessions.sidebarSession(canvas: canvasStore, store: store),
-                                 canvas: canvasStore) {
-                    setAgentSidebarVisible(!sharedAgentVisible)
-                }
-                .frame(width: HeaderMascotView.canvasSide, height: HeaderMascotView.canvasSide)
-            }
-            .frame(width: 88, height: 80)
+    private var spaceBrand: some View {
+        HStack(spacing: 8) {
+            SpaceTitlebarAppIcon()
+                .frame(width: 54, height: CinemapDesktopChrome.headerHeight)
+            Text("ClipFlow")
+                .font(.system(size: 21, weight: .bold))
+        }
+        .padding(.leading, WorkspaceSidebarStyle.leadingInset)
+        .frame(height: CinemapDesktopChrome.headerHeight)
+    }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("ClipSlots")
-                    .font(.system(size: 22, weight: .bold))
-
-                Button {
-                    updateChecker.checkForUpdates()
-                    } label: {
-                        HStack(spacing: 5) {
-                            if updateChecker.isChecking {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .scaleEffect(0.7)
-                            } else {
-                                Image(systemName: "arrow.triangle.2.circlepath")
-                                    .font(.system(size: 11, weight: .semibold))
-                            }
-                            AppLocalizedText(updateChecker.isChecking ? "检查中…" : "检查更新")
-                                .font(.system(size: 11, weight: .medium))
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(AppTheme.chromeAccentSoftFill)
-                        .foregroundColor(AppTheme.chromeAccentInk)
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    }
-                    .buttonStyle(.borderless)
-                    .disabled(updateChecker.isChecking)
-                    .localizedHelp("检查是否有新版本")
-            }
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            .layoutPriority(2)
-
-            LeverClusterView(store: store, autoMode: autoMode)
-                .fixedSize(horizontal: true, vertical: false)
-                .layoutPriority(2)
-            }
-            }
-            // 左簇整体贴左：`CenterReservedRow` 给它的槽位是「整行的左半」，比它实际需要的宽，
-            // 多出来的部分必须留在右侧（靠近中线那一侧），否则 logo 会往中间飘。
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            // 右簇：搜索栏 + 图标簇。
-            //
-            // ★ v2.11.7 hotfix24: 这一簇原来直接铺在顶栏 HStack 里，两处漏洞：
-            //   1. 图标簇（外观/Agent/插件/键盘/设置）**没有** fixedSize/layoutPriority，窗口一窄
-            //      就被压，5 枚 32pt 图标瓦片溢出到窗口右边被裁（实测 840pt 时齿轮已掉出去）。
-            //   2. 搜索栏写着 `minWidth: 0`，允许它被压成 0 宽；但它内部的窄变体本身要 ~232pt，
-            //      压过头后**内容溢出到框外**，「全部」筛选菜单直接叠在图标瓦片底下叠字。
-            // 现在：搜索栏去掉 `minWidth: 0`（让它如实上报窄变体的最小宽度），图标簇补上 fixedSize
-            // 与高优先级。两者的最小宽度之和会被 CenterReservedRow 上报为整行下限。
-            HStack(spacing: 8) {
-            WorkspaceSectionAdmission(admission: workspaceTransition.sections.admission(for: "0-title-search"),
-                                      width: 232, height: 68) {
+    private var slotSearch: some View {
             SlotSearchBar(
                 searchText: $searchText,
                 selectedFilter: $selectedFilter,
                 searchScope: $searchScope,
+                focusRequested: $focusSlotSearch,
                 onNavigate: { delta in
                     guard searchScope == .global, !globalSearchResultsCache.isEmpty else { return }
                     let index = globalSearchResultsCache.firstIndex { $0.id == globalSearchSelectedId }
@@ -1027,217 +1123,117 @@ struct ContentView: View {
                     jumpToSearchResult(result)
                 }
             )
-            // Compact the complete search well, including scope and filter,
-            // to the user's 330pt target. Keep a fixed cap during resizing.
-            //
-            // v2.11.7 hotfix24: 刻意**不写 minWidth** —— 让 SlotSearchBar 自己的
-            // `WidthThresholdLayout` 回答最小宽度（提案 width: 0 时它选窄变体，答 ~232pt）。
-            // 写死一个更小的 minWidth（哪怕 80）只会让它再次被压到内容溢出、菜单叠到图标底下。
-            .frame(idealWidth: 330, maxWidth: 330)
-            .layoutPriority(0)
-            }
-
-            WorkspaceSectionAdmission(admission: workspaceTransition.sections.admission(for: "0-title-tools"),
-                                      width: 152, height: 68) {
-            HStack(spacing: 8) {
-                AppAppearanceButton()
-
-            // v2.9.8: 插件入口（月亮与键盘图标之间）
-            Button {
-                showingPlugins = true
-            } label: {
-                // v2.9.23: 干净简洁的主题色拼图图标（去掉层次渲染灰色锯齿与红点通知），
-                // 与相邻工具栏图标（外观/键盘）保持一致的样式。
-                // v2.11.7 hotfix: 这枚图标只是「插件入口」，不带任何状态 → 简洁模式必须和左右
-                // 邻居（外观 / 键盘 / 设置）一样是中性墨色，否则它会成为整个界面上唯一的彩色图标。
-                // v2.11.8: 与左右邻居一起换成新拟物凸起方块（见 NeumorphicKit 的 neuIconTile）。
-                Image(systemName: "puzzlepiece.extension.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(AppTheme.chromeAccentInk)
-                    .neuIconTile()
-            }
-            .buttonStyle(.plain)
-            .localizedHelp("插件")
-            .popover(isPresented: $showingPlugins) {
-                PluginsView {
-                    showingPlugins = false
-                }
-            }
-
-            Button {
-                showingHotkeyTemplatePopover = true
-            } label: {
-                Image(systemName: "keyboard")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(Neu.ink)
-                    .neuIconTile()
-            }
-            .buttonStyle(.plain)
-            .localizedHelp("快捷键模板：%@", AppInterfaceStrings.text(store.config.hotkeyTemplate.kind.title))
-            .popover(isPresented: $showingHotkeyTemplatePopover) {
-                HotkeyTemplatePopover(
-                    config: store.config,
-                    onSave: { newConfig in
-                        store.updateConfig(newConfig)
-                        showingHotkeyTemplatePopover = false
-                    }
-                )
-                .frame(width: 360)
-            }
-
-            // v2.9.12: settings now open as an in-app overlay (Obsidian-style),
-            // embedded in the main window so it follows the window when dragged.
-            Button {
-                store.setSettingsOverlay(true)
-            } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(Neu.ink)
-                    .neuIconTile()
-            }
-            .buttonStyle(.plain)
-            .localizedHelp("设置")
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            .layoutPriority(2)
-            }
-            }
-            // 右簇整体贴右：多出来的空间留在左侧（靠近中线那一侧）。
-            .frame(maxWidth: .infinity, alignment: .trailing)
-        }
-        .frame(maxWidth: .infinity)
-        // ★ v2.11.7 hotfix22: 这里原本挂着 `.overlay(alignment: .center) { WorkspaceModeSwitcher }`。
-        // 现在整个 App 只保留**一份**切换器，挂在内容区根节点上（见 body 里的
-        // `workspaceModeSwitcherPinned`），编辑 / 画布共用同一实例，位置不可能随模式变化。
-        //
-        // ★ v2.11.7 hotfix24: 中间那块空档不再靠「Spacer + 透明占位」让位，改由外层
-        // `CenterReservedRow` 精确挖在整行中线上（原做法挖出来的位置随两簇宽度差偏左，
-        // 窗口一窄就和按窗口中线定位的胶囊错开、把拨杆标签盖住）。
     }
+
+    private var primarySlotKey: String { store.config.hotkeyTemplate.keyToken(for: 1) ?? "1" }
 
     // Layer 2: Page Selector + Actions
     private var actionBar: some View {
+        HStack(spacing: 10) {
+            pageSelector
+            Spacer(minLength: 0)
+            ZStack(alignment: .trailing) { crossGroupCursorHint }
+                .frame(minWidth: 0, maxWidth: 360, alignment: .trailing)
+                .clipped()
+            spaceActions
+        }
+        .frame(minHeight: 36)
+    }
+
+    private var pageSelector: some View {
+        PageNavigationControl(store: store, scope: teams.activeID,
+            onCreate: promptCreatePage,
+            onRename: { promptRenamePage(id: $0, currentName: $1) },
+            onDelete: { confirmDeletePage(id: $0, name: $1) })
+    }
+
+    private var spaceActions: some View {
         HStack(alignment: .center, spacing: 10) {
-            PageNavigationControl(store: store,
-                onCreate: { promptCreatePage() },
-                onRename: { promptRenamePage(id: $0, currentName: $1) },
-                onDelete: { confirmDeletePage(id: $0, name: $1) })
-
-            Spacer(minLength: 8)
-
-            crossGroupCursorHint
-                .frame(maxWidth: 360, alignment: .trailing)
-
-            AutoAdvanceToggleView(autoMode: autoMode)
-                .fixedSize()
-
-            if store.isSlotConnectionEnabled {
-                connectionToolButton
-            }
-            toolbarActions
-                .fixedSize()
+            SpaceAutomationControl(store: store, autoMode: autoMode,
+                saveShortcut: shortcutDisplay(store.config.saveKey, slotToken: primarySlotKey),
+                pasteShortcut: shortcutDisplay(store.config.pasteKey, slotToken: primarySlotKey))
+            fileActions
         }
-        .frame(minHeight: 36, alignment: .center)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
-    // v2.10.79 (改动A 观察下沉): 原 `autoAdvanceToggle` / `leverCluster` 及其私有辅助
-    // `leverWithCursorControls` / `cursorControlButton` 已迁至独立子视图
-    // AutoAdvanceToggleView / LeverClusterView（见 LeverClusterView.swift），由它们各自
-    // @ObservedObject 局部观察 autoMode，使拨杆翻动不再触发整棵 ContentView.body 重求值。
-
-    // v2.7.39: keep the top-right action group vertically centered and easier to hit.
-    // The previous system Button styles had inconsistent intrinsic heights, making the
-    // group look stuck to the top of the row.
-    private var toolbarActions: some View {
-        HStack(alignment: .center, spacing: 8) {
-            ToolbarActionButton(
-                title: "打包",
-                icon: "shippingbox",
-                role: .normal,
-                action: { store.startPackExport() }
-            )
-            .localizedHelp("把选中的页面/槽位组打包导出为 .clipslotspack")
-
-            ToolbarActionButton(
-                title: "导入",
-                icon: "folder.badge.plus",
-                role: .normal,
-                action: { store.startToolbarImport() }
-            )
-            .localizedHelp("导入图片/文件夹，或导入槽位包（.clipslotspack）")
-
-            ToolbarActionButton(
-                title: "清空",
-                icon: "trash",
-                role: .destructive,
-                action: { store.clearAllSlotsInCurrentSpecialSlotWithConfirmation() }
-            )
-            .localizedHelp("清空当前槽位组中的全部槽位")
-        }
-        .frame(height: 36, alignment: .center)
-        .padding(.horizontal, 2)
+    private var fileActions: some View {
+        SpaceActionPopover(title: "文件", icon: "folder", identifier: "editor-files", items: [
+            .init(title: "打包导出", icon: "shippingbox", id: "editor-action-打包", action: store.startPackExport),
+            .init(title: "导入文件", icon: "folder.badge.plus", id: "editor-action-导入", action: store.startToolbarImport),
+        ])
     }
-
-    // v2.9.31: "自动切换" toggle moved to the filter row (see SlotSearchBar, v2.9.33).
 
     // v2.4: renamed from specialSlotTagBar — shows only current page's slot groups
     private var specialSlotTagBar: some View {
         let pageGroups = store.currentPageSlotGroups
-        return ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(spacing: 6) {
-                ForEach(pageGroups) { group in
-                    GroupNavigationTab(gate: store.transientUI.navigationGate,
-                        groupID: group.id, name: group.name, currentGroupID: store.currentSpecialSlotId,
-                        action: { store.switchSpecialSlot(id: group.id, fromNavigation: true) },
-                        onDropFiles: { store.dropFilesIntoGroup($0, groupID: group.id) })
-                    .contextMenu {
-                        Button {
-                            renameSlotGroup(id: group.id, currentName: group.name)
-                        } label: {
-                            Label(localized: "重命名", systemImage: "pencil")
+        let gate = store.transientUI.navigationGate
+        return GroupTabAppearanceScope { appearance in
+            HStack(spacing: appearance.spacing) {
+                SlotGroupScrollStrip(ids: pageGroups.map(\.id), currentID: store.currentSpecialSlotId, gate: gate,
+                                    canScroll: { !store.transientUI.isSettingsOverlayPresented }) { maximumWidth in
+                    HStack(spacing: appearance.spacing) {
+                        ForEach(pageGroups) { group in
+                            groupTab(group, canDelete: pageGroups.count > 1, maximumWidth: maximumWidth)
+                                .id(group.id)
                         }
-                        if pageGroups.count > 1 {
-                            Button(role: .destructive) {
-                                store.deleteSpecialSlotWithConfirmation(id: group.id)
-                            } label: {
-                                Label(localized: "删除", systemImage: "trash")
-                            }
-                        }
+                    }
+                    .environment(\.groupSelectionMotion, groupSelectionMotion)
+                    .backgroundPreferenceValue(GroupTabBoundsKey.self) { groupTabSelection($0) }
+                    .overlayPreferenceValue(GroupTabBoundsKey.self) {
+                        groupTabSelection($0, labels: Dictionary(uniqueKeysWithValues: pageGroups.map { ($0.id, $0.name) }),
+                                          foreground: true)
                     }
                 }
 
-                Button {
-                    store.createQuickSpecialSlot()
-                } label: {
-                    // v2.11.7 hotfix9: 与组标签同规格的新拟物方块（原来是灰底薄片 + 闭合灰描边）。
-                    Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(Neu.ink)
-                        .frame(width: NeumorphicMetrics.actionHeight,
-                               height: NeumorphicMetrics.actionHeight)
-                        .neuRaised(radius: NeumorphicMetrics.actionRadius)
-                }
-                .buttonStyle(.plain)
-                .disabled(pageGroups.count >= store.specialSlotSettings.maxSpecialSlots)
-                .localizedHelp(pageGroups.count >= store.specialSlotSettings.maxSpecialSlots
-                      ? "当前页面的槽位组数量已达到上限" : "新建槽位组")
-
-                Button {
-                    showingSpecialSlotManagement = true
-                } label: {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(Neu.subtleInk)
-                        .frame(width: NeumorphicMetrics.actionHeight,
-                               height: NeumorphicMetrics.actionHeight)
-                        .neuRaised(radius: NeumorphicMetrics.actionRadius)
-                }
-                .buttonStyle(.plain)
-                .localizedHelp("管理槽位组")
+                GroupAddTabButton { store.createQuickSpecialSlot() }
+                    .disabled(pageGroups.count >= store.specialSlotSettings.maxSpecialSlots)
+                    .localizedHelp(pageGroups.count >= store.specialSlotSettings.maxSpecialSlots
+                          ? "当前页面的槽位组数量已达到上限" : "新建槽位组")
+                    .accessibilityIdentifier("space-group-add")
+                    .fixedSize()
             }
+            .frame(height: GroupTabMetrics.hitHeight)
         }
-        .frame(height: NeumorphicMetrics.actionHeight)
         .perfCount("groupTagBar.body")
+    }
+
+    private func groupTab(_ group: SpecialSlot, canDelete: Bool, maximumWidth: CGFloat) -> some View {
+        GroupNavigationTab(gate: store.transientUI.navigationGate,
+            groupID: group.id, name: group.name, currentGroupID: store.currentSpecialSlotId,
+            action: { store.switchSpecialSlot(id: group.id, fromNavigation: true) },
+            onDropFiles: { store.dropFilesIntoGroup($0, groupID: group.id) }, maximumWidth: maximumWidth)
+            .contextMenu {
+                Button {
+                    renameSlotGroup(id: group.id, currentName: group.name)
+                } label: {
+                    Label(localized: "重命名", systemImage: "pencil")
+                }
+                if group.id == store.currentSpecialSlotId {
+                    Button(role: .destructive) {
+                        guard group.id == store.currentSpecialSlotId else { return }
+                        store.clearAllSlotsInCurrentSpecialSlotWithConfirmation()
+                    } label: {
+                        Label(localized: "清空当前组…", systemImage: "trash")
+                    }
+                }
+                if canDelete {
+                    Button(role: .destructive) {
+                        store.deleteSpecialSlotWithConfirmation(id: group.id)
+                    } label: {
+                        Label(localized: "删除", systemImage: "trash")
+                    }
+                }
+            }
+    }
+
+    private func groupTabSelection(_ anchors: [String: Anchor<CGRect>], labels: [String: String] = [:],
+                                   foreground: Bool = false) -> some View {
+        GeometryReader { geometry in
+            GroupSelectionBackground(gate: store.transientUI.navigationGate,
+                currentID: store.currentSpecialSlotId, frames: anchors.mapValues { geometry[$0] },
+                motion: groupSelectionMotion, labels: labels, foreground: foreground)
+        }
     }
 
     private var activeHotkeyLayerNotice: some View {
@@ -1300,77 +1296,37 @@ struct ContentView: View {
 
     // v2.4: renamed from renameSpecialSlot
     private func renameSlotGroup(id: String, currentName: String) {
-        let alert = NSAlert()
-        alert.messageText = AppInterfaceStrings.text("重命名槽位组")
-        alert.addButton(withTitle: AppInterfaceStrings.text("确定"))
-        alert.addButton(withTitle: AppInterfaceStrings.text("取消"))
-
-        let textField = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        textField.stringValue = currentName
-        textField.placeholderString = AppInterfaceStrings.text("输入新名称")
-        alert.accessoryView = textField
-
-        // P2-4: non-blocking sheet instead of runModal.
-        runAlertNonBlocking(alert) { response in
-            if response == .alertFirstButtonReturn {
-                let newName = textField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !newName.isEmpty {
-                    store.renameSpecialSlot(id: id, name: newName)
-                }
-            }
-        }
+        namingRequest = AppNamingRequest(title: "重命名槽位组", placeholder: "输入新名称",
+            initialValue: currentName, icon: "folder") { store.renameSpecialSlot(id: id, name: $0) }
     }
 
     // MARK: - Page Dialog Helpers (v2.4)
 
     private func promptCreatePage() {
-        let alert = NSAlert()
-        alert.messageText = AppInterfaceStrings.text("新建页面")
-        alert.addButton(withTitle: AppInterfaceStrings.text("确定"))
-        alert.addButton(withTitle: AppInterfaceStrings.text("取消"))
-
-        let textField = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        textField.placeholderString = AppInterfaceStrings.text("输入页面名称")
-        alert.accessoryView = textField
-
-        // P2-4: non-blocking sheet instead of runModal.
-        runAlertNonBlocking(alert) { response in
-            if response == .alertFirstButtonReturn {
-                let name = textField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !name.isEmpty {
-                    store.createPage(name: name)
-                }
+        let teamID = teams.activeID
+        namingRequest = AppNamingRequest(title: "新建页面", placeholder: "输入页面名称",
+            confirmTitle: "新建") {
+                showingSpaceTrash = false
+                store.createPage(name: $0, teamID: teamID)
             }
-        }
+    }
+
+    private func reconcileSpaceTeam() {
+        guard !store.pages.isEmpty, !teams.contains(store.currentPageId, in: .space) else { return }
+        store.activateSpaceTeam(teams.activeID)
+        scheduleGlobalSearchRecompute(debounced: false)
     }
 
     private func promptRenamePage(id: String, currentName: String) {
-        let alert = NSAlert()
-        alert.messageText = AppInterfaceStrings.text("重命名页面")
-        alert.addButton(withTitle: AppInterfaceStrings.text("确定"))
-        alert.addButton(withTitle: AppInterfaceStrings.text("取消"))
-
-        let textField = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        textField.stringValue = currentName
-        textField.placeholderString = AppInterfaceStrings.text("输入新名称")
-        alert.accessoryView = textField
-
-        // P2-4: non-blocking sheet instead of runModal.
-        runAlertNonBlocking(alert) { response in
-            if response == .alertFirstButtonReturn {
-                let newName = textField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !newName.isEmpty {
-                    store.renamePage(id: id, name: newName)
-                }
-            }
-        }
+        namingRequest = AppNamingRequest(title: "重命名页面", placeholder: "输入新名称",
+            initialValue: currentName, icon: "doc") { store.renamePage(id: id, name: $0) }
     }
 
     private func confirmDeletePage(id: String, name: String) {
         // v2.10.47: 回退 v2.10.46 的 inline 确认卡（负优化）——恢复系统 NSAlert（非阻塞 sheet）。
         let alert = NSAlert()
         alert.messageText = AppInterfaceStrings.text("删除页面？")
-        alert.informativeText = AppInterfaceStrings.format("将删除页面「%@」及其下所有槽位组和槽位内容。此操作不可撤销。", arguments: [name])
+        alert.informativeText = AppInterfaceStrings.format("页面「%@」及其槽位组将移入回收站。", arguments: [name])
         alert.alertStyle = .warning
         alert.addButton(withTitle: AppInterfaceStrings.text("删除"))
         alert.addButton(withTitle: AppInterfaceStrings.text("取消"))
@@ -1412,101 +1368,52 @@ struct ContentView: View {
     }
 
     private var bottomBar: some View {
-        HStack(spacing: 10) {
-            // v2.7.37: keep the shortcut hint only in the bottom bar, because it is compact
-            // and leaves the top content area to the slot grid.
-            ShortcutBadge(title: "保存", shortcut: shortcutDisplay(store.config.saveKey, slotToken: "数字"), icon: "square.and.arrow.down")
-            ShortcutBadge(title: "粘贴", shortcut: shortcutDisplay(store.config.pasteKey, slotToken: "数字"), icon: "square.and.arrow.up")
-            ShortcutBadge(title: "圆盘", shortcut: shortcutDisplay(store.config.radialKey), icon: "circle.grid.cross")
-            ShortcutBadge(title: "切组", shortcut: "⌘ ← / ⌘ →", icon: "arrow.left.arrow.right")
-
-            // v2.9.36: persistent "上次粘贴" status, styled subtly so it never
-            // competes with the shortcut chips for attention.
-            lastPasteStatusView
-
-            Spacer()
-
-            AgentOrbButton(isOpen: sharedAgentVisible) {
-                setAgentSidebarVisible(!sharedAgentVisible)
+        SpaceFooterReveal { actionFocused in
+            HStack(spacing: 10) {
+                ShortcutBadge(title: "保存", shortcut: shortcutDisplay(store.config.saveKey, slotToken: "数字"), icon: "square.and.arrow.down")
+                ShortcutBadge(title: "粘贴", shortcut: shortcutDisplay(store.config.pasteKey, slotToken: "数字"), icon: "square.and.arrow.up")
+                ShortcutBadge(title: "圆盘", shortcut: shortcutDisplay(store.config.radialKey), icon: "circle.grid.cross")
+                ShortcutBadge(title: "切组", shortcut: "⌘ ← / ⌘ →", icon: "arrow.left.arrow.right")
+                lastPasteStatusView.focused(actionFocused)
             }
-
+            .padding(.horizontal, AppTheme.pagePadding)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("slot-workspace-footer")
         }
-        .padding(.horizontal, AppTheme.pagePadding)
-        .padding(.vertical, 6)
-        .background(HeaderSurfaceBackground())
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("slot-workspace-footer")
         #if DEBUG
         .background(MainWindowChromeRegression.SurfaceBounds(.footer))
         #endif
         .perfCount("bottomBar.body")
     }
 
-    // v2.9.37: footer "上次粘贴" status, redesigned to be low-key (small icon +
-    // secondary text, no coloured capsule) so it blends into the footer text.
-    // It is now a button: hover gives a subtle highlight, click jumps + scrolls to
-    // the last-paste group and flashes the corresponding card for 2s.
+    // Keep the footer label short. The tooltip retains the destination.
     private var lastPasteStatusView: some View {
-        Button {
+        let destination = store.lastPasteDescription
+        return Button {
             store.jumpToLastPaste()
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "arrow.uturn.forward.circle")
-                    .font(.system(size: 11, weight: .semibold))
-                if let desc = store.lastPasteDescription {
-                    AppLocalizedText("上次粘贴")
-                    Text(verbatim: desc)
-                        .foregroundColor(lastPasteHovering ? .primary : .secondary)
-                } else {
-                    AppLocalizedText("上次粘贴 —")
-                }
-            }
-            .font(.caption2)
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .foregroundColor(lastPasteHovering ? .primary : .secondary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(lastPasteHovering ? AppTheme.chipBackground : Color.clear)
-            )
-            .contentShape(Rectangle())
+            AppLocalizedText("上次粘贴")
+                .font(.caption2)
+                .lineLimit(1)
+                .foregroundColor(lastPasteHovering && destination != nil ? .primary : .secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(lastPasteHovering && destination != nil ? AppTheme.chipBackground : Color.clear)
+                )
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(store.lastPasteDescription == nil)
+        .accessibilityIdentifier("slot-footer-last-paste")
+        .disabled(destination == nil)
         .onHover { hovering in
             // Only highlight when the button is actionable (there is a location).
             lastPasteHovering = hovering && store.lastPasteDescription != nil
         }
         .animation(Anim.interactive, value: lastPasteHovering)
-        .localizedHelp(store.lastPasteDescription == nil ? "尚未粘贴过任何槽位" : "点击跳转到上次粘贴位置：%@",
-                       store.lastPasteDescription ?? "")
-    }
-
-    // v2.7.9: prominent connection button with current-group state.
-    // v2.7.36: standalone connection button, not mixed with shortcut chips.
-    private var connectionToolButton: some View {
-        Button {
-            showingConnectionFullscreen = true
-        } label: {
-            connectionMenuLabel
-        }
-        .buttonStyle(CompactActionStyle(selected: !store.currentConnectionMap.edges.isEmpty))
-        .fixedSize()
-        .accessibilityIdentifier("slot-connection-entry")
-        #if DEBUG
-        .background(MainWindowChromeRegression.SurfaceBounds(.connection))
-        #endif
-    }
-
-    private var connectionMenuLabel: some View {
-        let edgeCount = store.currentConnectionMap.edges.count
-        let hasConnections = edgeCount > 0
-        return CompactActionLabel(title: hasConnections ? "连接 · %ld" : "连接",
-                                  icon: "point.3.connected.trianglepath.dotted",
-                                  arguments: hasConnections ? [edgeCount] : [])
-        .localizedHelp(hasConnections ? "当前槽位组已有 %ld 条连接" : "打开节点连接工具", edgeCount)
+        .localizedHelp(destination == nil ? "尚未粘贴过任何槽位" : "点击跳转到上次粘贴位置：%@",
+                       destination ?? "")
     }
 
     private func keyChip(_ text: String, icon: String) -> some View {
@@ -1554,7 +1461,7 @@ struct ContentView: View {
             onCommitLabel: { newLabel in store.setLabel(slot, label: newLabel.isEmpty ? nil : newLabel, in: displayedGroup) },
             onEditText: { newText in store.updateTextSlot(slot, text: newText) },
             onEditHTML: { html in store.updateHTMLSlot(slot, html: html) },
-            onDropFiles: { urls in store.importDroppedFiles(urls, toSlot: slot) },
+            onDropFiles: { urls in store.importDroppedFiles(urls, toSlot: slot, groupID: displayedGroup) },
             onUploadFile: { store.chooseFileForEmptySlot(slot: slot, groupID: displayedGroup) },
             onClearBody: { store.clearSlotBody(slot) },
             // v2.11.0「槽位缩略图手动上传」：图标菜单与右键菜单双入口共用这三个回调。
@@ -1618,6 +1525,7 @@ struct ContentView: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .padding(.top, 2)
+                    .accessibilityIdentifier("slot-search-group-summary")
             } else {
                 GlobalSearchResultsView(
                     results: globalSearchResultsCache,
@@ -1644,9 +1552,8 @@ struct ContentView: View {
 
     private var noResultsView: some View {
         VStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 28))
-                .foregroundColor(.secondary.opacity(0.5))
+            DotMatrixIcon(glyph: .search, size: 36)
+                .foregroundColor(.secondary.opacity(0.7))
             AppLocalizedText("未找到匹配槽位")
                 .font(.subheadline)
                 .foregroundColor(.secondary)
@@ -1744,7 +1651,7 @@ struct ContentView: View {
         // 把真正繁重的逐槽展开（snapshot + getLabel，此前会逐槽抢 flock 同步读 label.txt 钉死主线程）
         // 连同 filter + sort 一起移到后台队列。大库全局搜索不再卡主线程。
         let canPublishOrderedPrefix = sortRule == .smart || sortRule == .pageGroupSlot
-        let groupRefs = store.searchableGroupsSnapshot().sorted { lhs, rhs in
+        let groupRefs = store.searchableGroupsSnapshot().filter { teams.contains($0.pageId, in: .space) }.sorted { lhs, rhs in
             if sortRule == .smart {
                 if (lhs.pageId == currentPageId) != (rhs.pageId == currentPageId) {
                     return lhs.pageId == currentPageId
@@ -1906,28 +1813,6 @@ private struct ShortcutBadge: View {
 
 // MARK: - v2.7.39 Toolbar Action Button
 
-private struct ToolbarActionButton: View {
-    enum Role {
-        case normal
-        case accent
-        case destructive
-    }
-
-    let title: String
-    let icon: String
-    let role: Role
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            CompactActionLabel(title: title, icon: icon)
-        }
-        .buttonStyle(CompactActionStyle(selected: role == .accent, destructive: role == .destructive))
-        .accessibilityIdentifier("editor-action-\(title)")
-    }
-
-}
-
 // MARK: - Hotkey Template Popover
 
 struct HotkeyTemplatePopover: View {
@@ -1970,10 +1855,9 @@ struct HotkeyTemplatePopover: View {
                     var newConfig = config
                     newConfig.hotkeyTemplate.kind = kind
                     newConfig.hotkeyTemplate.customKeys = customKeys
-                    newConfig.save()
                     onSave(newConfig)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(AppControlButtonStyle(role: .primary))
             }
         }
         .padding(16)
@@ -2151,7 +2035,7 @@ private struct CrossGroupCursorHintView: View {
 /// 让这份依赖不再牵连整个 titleBar 重算。
 private struct ThemeCycleButton: View {
     let onCycle: () -> Void
-    @AppStorage("appearanceMode") private var appearanceModeRaw = ThemeMode.light.rawValue
+    @AppStorage(AppearanceDefaults.key) private var appearanceModeRaw = AppearanceDefaults.theme.rawValue
     @AppStorage(AppInterfaceLanguage.preferenceKey) private var languageRaw = AppInterfaceLanguage.chinese.rawValue
 
     private var mode: ThemeMode { ThemeMode(rawValue: appearanceModeRaw) ?? .system }
@@ -2169,36 +2053,16 @@ private struct ThemeCycleButton: View {
     }
 }
 
-/// v2.10.93: 顶部磨砂玻璃材质层。
-///
-/// A dynamic solid color replaced the old material. It no longer needs to
-/// destroy and recreate its view identity when appearance changes.
-private struct HeaderSurfaceBackground: View {
-    var body: some View {
-        Rectangle()
-            .fill(AppTheme.windowBackground)
-    }
-}
-
 // MARK: - v2.7.40 Fullscreen Connection Mode
 
-private struct ConnectionFullscreenView: View {
+struct ConnectionFullscreenView: View {
     @ObservedObject var store: SlotStoreObservable
     var onClose: () -> Void
     var onOpenNodeCanvas: () -> Void
     var onOpenManager: () -> Void
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [
-                    AppTheme.windowBackground,
-                    AppTheme.accentHairline,
-                    AppTheme.windowBackground
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            ConnectionModeBackground()
 
             VStack(spacing: 18) {
                 HStack(spacing: 14) {
@@ -2212,6 +2076,10 @@ private struct ConnectionFullscreenView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         AppLocalizedText("连接模式")
                             .font(.system(size: 28, weight: .bold))
+                            .accessibilityElement()
+                            .localizedAccessibilityLabel("连接模式")
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier("connection-mode-title")
                         AppLocalizedText("为当前槽位组规划串联路径、模板与批量粘贴顺序")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(.secondary)
@@ -2221,7 +2089,7 @@ private struct ConnectionFullscreenView: View {
 
                     Button(localized: "完成") { onClose() }
                         .keyboardShortcut(.escape, modifiers: [])
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(AppControlButtonStyle(role: .primary))
                 }
                 .padding(.horizontal, 34)
                 .padding(.top, 28)
@@ -2245,6 +2113,23 @@ private struct ConnectionFullscreenView: View {
     }
 }
 
+struct ConnectionModeBackground: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        LinearGradient(
+            colors: [
+                AppTheme.windowBackground,
+                scheme == .light
+                    ? Color(nsColor: NSColor.controlAccentColor.withAlphaComponent(0.08))
+                    : AppTheme.accentHairline,
+                AppTheme.windowBackground
+            ],
+            startPoint: .topLeading, endPoint: .bottomTrailing
+        )
+        .ignoresSafeArea()
+    }
+}
+
 private struct ConnectionMetricCard: View {
     let title: String
     let value: String
@@ -2253,11 +2138,15 @@ private struct ConnectionMetricCard: View {
         HStack(spacing: 10) {
             Image(systemName: icon).foregroundColor(.accentColor)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.caption).foregroundColor(.secondary)
-                Text(value).font(.system(size: 16, weight: .bold)).lineLimit(1)
+                AppLocalizedText(title).font(.caption).foregroundColor(.secondary)
+                DotMatrixNumber(value: value, height: 22)
             }
             Spacer()
         }
+        .accessibilityElement(children: .ignore)
+        .localizedAccessibilityLabel(title)
+        .accessibilityValue(value)
+        .accessibilityIdentifier("connection-metric-\(title)")
         .padding(14)
         .frame(maxWidth: .infinity)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -2278,8 +2167,8 @@ private struct ConnectionFullscreenAction: View {
                 Image(systemName: icon)
                     .font(.system(size: 24, weight: .semibold))
                     .foregroundColor(tint)
-                Text(title).font(.system(size: 17, weight: .bold))
-                Text(subtitle).font(.caption).foregroundColor(.secondary)
+                AppLocalizedText(title).font(.system(size: 17, weight: .bold))
+                AppLocalizedText(subtitle).font(.caption).foregroundColor(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(18)
@@ -2344,13 +2233,15 @@ struct SettingsOverlayHost: View {
                         }
                     },
                     onClose: { store.setSettingsOverlay(false) },
-                    onOpenPlugins: onOpenPlugins
+                    onOpenPlugins: onOpenPlugins,
+                    initialCategory: ui.settingsDestination ?? .appearance,
+                    requestedCategory: ui.settingsDestination
                 )
                 // Fill the main window with small insets so it reads as an in-app
                 // panel (like Obsidian), while staying usable in small windows.
                 .frame(
-                    width: min(max(geo.size.width - 32, 480), 880),
-                    height: min(max(geo.size.height - 32, 380), 660)
+                    width: min(max(geo.size.width - 32, 480), 1160),
+                    height: min(max(geo.size.height - 32, 380), 800)
                 )
                 // v2.10.90 (perf · 设置进出场动画): 阴影模糊半径 30 → 18。半径直接决定离屏模糊的采样
                 // 面积，而面板进出场走 `.transition(.opacity)`，每帧透明度变化都要重合成这层大面积模糊。

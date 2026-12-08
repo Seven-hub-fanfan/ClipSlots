@@ -65,7 +65,7 @@ final class FolderImportService {
         )
     }
 
-    func makeSlotContent(for fileURL: URL) -> SlotContent {
+    func makeSlotContent(for fileURL: URL, originalName: String? = nil) -> SlotContent {
         let urlString = fileURL.absoluteString
         let data = Data(urlString.utf8)
 
@@ -83,12 +83,12 @@ final class FolderImportService {
         var content = SlotContent(
             items: [[item, urlItem]],
             timestamp: Date(),
-            label: fileURL.lastPathComponent
+            label: originalName ?? fileURL.lastPathComponent
         )
         // Directories remain navigable references. Every other URL requires a
         // successful regular-file ingestion; a missing source must fail save.
         if (try? fileURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory != true {
-            content.manageBodyFile(fileURL)
+            content.manageBodyFile(fileURL, originalName: originalName)
         }
         return content
     }

@@ -78,12 +78,13 @@ final class AgentWorkingDirectoryStore: ObservableObject {
         directories = next
         error = nil
     }
-    func choose(replacing id: UUID? = nil, completion: @escaping (UUID) -> Void) {
+    func choose(replacing id: UUID? = nil, onFailure: ((String) -> Void)? = nil,
+                completion: @escaping (UUID) -> Void) {
         guard !isChoosing else { return }
         let panel = NSOpenPanel()
-        panel.title = id == nil ? "添加本地目录" : "重新定位工作目录"
+        panel.title = AppInterfaceStrings.text(id == nil ? "添加本地目录" : "重新定位工作目录")
         panel.message = "Agent 可在此目录内读取文件；写入前会展示内容并等待确认。"
-        panel.prompt = "使用此目录"
+        panel.prompt = AppInterfaceStrings.text("使用此目录")
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
@@ -96,7 +97,10 @@ final class AgentWorkingDirectoryStore: ObservableObject {
                 defer { self.isChoosing = false }
                 guard response == .OK, let url = panel.url else { return }
                 do { completion(try await self.add(url, replacing: id)) }
-                catch { self.error = error.localizedDescription }
+                catch {
+                    if let onFailure { onFailure(error.localizedDescription) }
+                    else { self.error = error.localizedDescription }
+                }
             }
         }
     }

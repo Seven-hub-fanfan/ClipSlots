@@ -1,0 +1,92 @@
+/* ClipFlow fallback for the pinned town guide. Shared controls, type and
+   colors come from the original design tokens and components. */
+.town-guide {
+  position: fixed;
+  inset: 0;
+  z-index: var(--cm-z-guide, 120);
+  pointer-events: none;
+}
+.town-guide > :is(.town-progress, .town-tutorial) {
+  position: absolute;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  pointer-events: auto;
+}
+.town-guide > .town-progress {
+  inset-block-start: 54px;
+  inline-size: max-content;
+  max-inline-size: calc(100% - 2 * var(--cm-s4));
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.town-guide > .town-tutorial {
+  inset-block-start: 112px;
+  /* The tutorial also sets an end inset to clear the input. Keep the card
+     at its content height when both insets are set. */
+  block-size: max-content;
+  max-block-size: calc(100dvh - 132px);
+  max-inline-size: calc(100% - 2 * var(--cm-s8));
+  overflow: auto;
+}
+.town-guide :is(.town-progress, .town-tutorial)[hidden] { display: none; }
+.town-guide .tt-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 30px;
+  block-size: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--cm-r-full);
+  background: transparent;
+  color: var(--cm-faint);
+  cursor: pointer;
+}
+.town-guide .tt-icon-btn:is(:hover, :focus-visible) {
+  background: var(--cm-well);
+  color: var(--cm-ink);
+}
+.town-guide .tt-icon-btn :is(svg, img),
+.town-guide .cm-coach-ic :is(svg, img),
+.town-guide .cm-coach-acts button :is(svg, img) {
+  inline-size: 16px;
+  block-size: 16px;
+  object-fit: contain;
+}
+.town-guide .tt-spot {
+  position: fixed;
+  pointer-events: none;
+  border-radius: var(--cm-r-md);
+}
+.town-guide .tt-spot:not([hidden]):not(:empty) { box-shadow: var(--cm-guide-ring); }
+.town-guide .tt-toast {
+  position: absolute;
+  translate: -50% 0;
+  padding: var(--cm-s3) var(--cm-s6);
+  color: var(--cm-ink);
+  background: var(--cm-sheet);
+  border-radius: var(--cm-r-full);
+  box-shadow: var(--cm-e1);
+}
+.town-camera-labels, .town-camera-labels .tt-camline {
+  position: fixed;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  pointer-events: none;
+}
+.town-camera-labels .tt-camline path { fill: none; stroke: var(--cm-ink); }
+.town-camera-labels .tt-camtag {
+  position: absolute;
+  display: inline-flex;
+  gap: var(--cm-s3);
+  align-items: center;
+  color: var(--cm-ink);
+  background: var(--cm-sheet);
+  border-radius: var(--cm-r-full);
+  padding: var(--cm-s3);
+}
+.town-camera-labels .tt-camtag img { inline-size: 16px; block-size: 16px; }
+@media (max-width: 560px) {
+  .town-guide > .town-tutorial { inset-block-start: 147px; max-block-size: calc(100dvh - 167px); }
+  .town-guide .cm-steps { flex-wrap: wrap; justify-content: center; }
+}

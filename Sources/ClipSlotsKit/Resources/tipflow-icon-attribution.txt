@@ -1,0 +1,6 @@
+Tipflow official application icon
+Source: https://github.com/Seven-hub-fanfan/Tipflow/blob/main/img/tipflowicon.png
+Downloaded from: https://raw.githubusercontent.com/Seven-hub-fanfan/Tipflow/main/img/tipflowicon.png
+Project / copyright: Seven-hub-fanfan and Tipflow contributors
+Project license: GNU GPL-3.0 — https://github.com/Seven-hub-fanfan/Tipflow/blob/main/LICENSE
+Used to identify the Tipflow plugin and its official download.

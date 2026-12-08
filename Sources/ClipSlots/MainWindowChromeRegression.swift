@@ -10,7 +10,9 @@ enum MainWindowChromeRegression {
     private static weak var composer: NSView?
     private static weak var footer: NSView?
     private static weak var connection: NSView?
-    enum Surface { case sidebar, composer, footer, connection }
+    private static weak var slotGrid: NSView?
+    private static weak var orb: NSView?
+    enum Surface { case sidebar, composer, footer, connection, slotGrid, orb }
     struct SurfaceBounds: NSViewRepresentable {
         let surface: Surface
         init(_ surface: Surface) { self.surface = surface }
@@ -25,6 +27,8 @@ enum MainWindowChromeRegression {
             case .composer: MainWindowChromeRegression.composer = view
             case .footer: MainWindowChromeRegression.footer = view
             case .connection: MainWindowChromeRegression.connection = view
+            case .slotGrid: MainWindowChromeRegression.slotGrid = view
+            case .orb: MainWindowChromeRegression.orb = view
             }
         }
     }
@@ -173,6 +177,30 @@ enum MainWindowChromeRegression {
         window.setContentSize(CGSize(width: 1280, height: 720))
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        if environment["CLIPSLOTS_SPACE_VIEWPORT_ONLY"] == "1" {
+            check(mode() == .edit, "Space is the active workspace")
+            for (width, height) in [(1280, 720), (1120, 590)] {
+                window.setContentSize(CGSize(width: width, height: height))
+                await pause()
+                root.layoutSubtreeIfNeeded()
+                let grid = slotGrid.map { $0.convert($0.bounds, to: root) }
+                let launcher = orb.map { $0.convert($0.bounds, to: root) }
+                check(grid.map { abs(top($0) + $0.height - root.bounds.height) < 1 } ?? false,
+                      "\(width)×\(height): Space grid reaches the bottom")
+                check(launcher.map { abs(top($0) + $0.height + SpaceFooterLayout.orbBottomInset - root.bounds.height) < 1 } ?? false,
+                      "\(width)×\(height): Agent floats at the bottom edge")
+                observations.append(["window": "\(width)×\(height)", "rootHeight": root.bounds.height,
+                    "gridBottom": grid.map { top($0) + $0.height } as Any? ?? NSNull(),
+                    "orbBottom": launcher.map { top($0) + $0.height } as Any? ?? NSNull()])
+            }
+            let result: [String: Any] = ["passed": passed, "failures": failures,
+                "appearance": requestedAppearance.rawValue, "observations": observations]
+            if let bytes = try? JSONSerialization.data(withJSONObject: result, options: .prettyPrinted) {
+                try? bytes.write(to: directory.appendingPathComponent("report.json"), options: .atomic)
+            }
+            NSApp.terminate(nil)
+            return
+        }
         UserDefaults.standard.set(true, forKey: AgentPreferences.sharedSidebarVisibleKey)
         let frame = window.frame
         canvas.isLibraryExpanded = true
@@ -237,8 +265,8 @@ enum MainWindowChromeRegression {
                                        xs: target == .canvas ? [80] : [8])
                 check(pixelError < 1.0 / 255, "\(cycle) \(target.rawValue) settled top pixels match workspace surface")
                 if target == .canvas, let header = libraryHeader() {
-                    check(abs(top(header.convert(header.bounds, to: root))) < 0.5,
-                          "\(cycle) library header has zero vertical titlebar reservation")
+                    check(abs(top(header.convert(header.bounds, to: root)) - CinemapDesktopChrome.headerHeight) < 0.5,
+                          "\(cycle) library header begins at the shared stage top")
                 }
                 check(window.styleMask.contains(.fullSizeContentView),
                       "\(cycle) \(target.rawValue) fills native titlebar area")
@@ -257,10 +285,18 @@ enum MainWindowChromeRegression {
                         let bar = footer.convert(footer.bounds, to: root)
                         let entry = connection.convert(connection.bounds, to: root)
                         check(bar.maxX <= side.minX + 1, "edit footer stops before Agent")
-                        check(top(entry) < 200 && entry.maxX <= side.minX + 1,
-                              "connection entry is in the edit action row")
+                        check(top(entry) < 200 && entry.maxX <= side.minX + 1 && entry.minX < 36,
+                              "connection entry is in the fixed Space sidebar")
                     }
                 } else { check(false, "sidebar and composer bounds remain mounted") }
+                if target == .edit {
+                    let grid = slotGrid.map { $0.convert($0.bounds, to: root) }
+                    let launcher = orb.map { $0.convert($0.bounds, to: root) }
+                    check(grid.map { abs(top($0) + $0.height - root.bounds.height) < 1 } ?? false,
+                          "Space scrolling viewport reaches the window bottom under the floating footer")
+                    check(launcher.map { abs(top($0) + $0.height + SpaceFooterLayout.orbBottomInset - root.bounds.height) < 1 } ?? false,
+                          "Agent orb floats at the edge without reserving a footer row")
+                }
                 let current = AgentSessionStore.shared.sidebarSession(canvas: canvas, store: store)
                 check(current === shared && current.selectedConversationID == sharedID
                     && current.draft == "编辑与画布共用草稿🙂",
@@ -304,20 +340,10 @@ enum MainWindowChromeRegression {
         await pause()
         canvas.isLibraryExpanded = false
         await pause()
-        if let header = libraryHeader() {
-            let rect = header.convert(header.bounds, to: root)
-            check(top(rect) >= 28 && rect.width <= 40 && rect.height <= 36,
-                  "collapsed library is a compact control below native traffic lights")
-            check(CanvasSlotLibraryPanel.width(expanded: false) == 0,
-                  "collapsed library reserves no full-height rail")
-            let point = CGPoint(x: rect.maxX - 12, y: rect.midY)
-            let overlaps = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].contains { kind in
-                guard let button = window.standardWindowButton(kind) else { return false }
-                return button.convert(button.bounds, to: root).contains(point)
-            }
-            check(!overlaps, "collapsed library expander center avoids native traffic lights")
-            capture("library-collapsed")
-        } else { check(false, "collapsed library header is mounted") }
+        check(libraryHeader() == nil, "collapsed library has no in-canvas header")
+        check(CanvasSlotLibraryPanel.width(expanded: false) == 0,
+              "collapsed library reserves no full-height rail")
+        capture("library-collapsed")
         canvas.isLibraryExpanded = true
         await pause()
         check(libraryHeader().map { abs($0.convert($0.bounds, to: root).width - 240) < 0.5 } ?? false,

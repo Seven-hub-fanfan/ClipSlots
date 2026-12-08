@@ -50,8 +50,9 @@ struct CanvasGenerationMotion: NSViewRepresentable {
         .node-loading-grid-stars{mask-image:none!important;-webkit-mask-image:none!important;animation:none;opacity:.35}
         .node-loading-grid-sweep,.node-loading-sweep-glow,.node-loading-burst{display:none}
         """ : ""
-        let shade = hasMedia ? "node-loading-shadow-layer" : "node-loading-shadow-layer-empty"
-        let background = hasMedia ? "transparent" : "#070708"
+        // Reuse the original image-to-image overlay for every generation path.
+        let shade = "node-loading-shadow-layer"
+        let background = "transparent"
         let html = """
         <!doctype html><html><head><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'none'">

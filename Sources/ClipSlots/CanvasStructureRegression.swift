@@ -12,14 +12,16 @@ extension CanvasWorkspaceView {
             NSLog("[StructureReplica] %@ %@", value ? "PASS" : "FAIL", name)
         }
         func settle() async { try? await Task.sleep(for: .milliseconds(250)) }
-        guard let anchor = inputRouter.anchorView, let window = anchor.window else { return }
+        canvas.projectHomePresented = false
+        canvas.isLibraryExpanded = false
+        await settle()
+        guard let anchor = live.inputRouter.anchorView, let window = anchor.window else { return }
         func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags = .command) -> Bool {
             let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
             return live.inputRouter.routeForRegression(event)
         }
-        canvas.isLibraryExpanded = false
         let a = live.createNode(kind: .text, at: CGPoint(x: 150, y: 180), parentNodeId: nil,
                                 beginEditing: false, quiet: true)!
         let b = live.createNode(kind: .text, at: CGPoint(x: 650, y: 180), parentNodeId: a.id,

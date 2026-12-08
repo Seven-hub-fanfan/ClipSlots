@@ -86,18 +86,18 @@ extension CanvasWorkspaceView {
     /// 文本走已有 Agent 接口，禁用工具；任务仍使用画布身份票据。
     func startTextGeneration(_ snapshot: CanvasNode, service: (any AgentBackend)? = nil,
                              configuration: AgentConfig? = nil) {
-        guard let node = canvas.node(id: snapshot.id), node.kind == .text,
+        guard let node = canvas.node(id: snapshot.id), [.text, .slot].contains(node.kind),
               node.createdAt == snapshot.createdAt else { return }
         guard store.flushCanvasTextDocuments() else { return }
         let document = store.canvasTextDocument(groupID: node.groupId, slot: node.slot)
         let sourceRevision = document.revision
-        let plan = CanvasWorkflowCapture.plan(node: node, canvas: canvas, store: store)
+        let plan = CanvasWorkflowCapture.plan(node: node, canvas: canvas, store: store, polishingText: true)
         let previous = liveText(for: node)
         if let reason = plan.blockingReasons.first {
             store.transientUI.showToast(reason)
             return
         }
-        guard let ticket = canvas.beginGeneration(node) else {
+        guard let ticket = canvas.beginGeneration(node, preservingSubmission: node.kind == .slot) else {
             store.transientUI.showToast("这个节点正在生成")
             return
         }
@@ -123,9 +123,8 @@ extension CanvasWorkspaceView {
                 let result: String
                 await ModelWorkspaceStore.shared.load()
                 let models = ModelWorkspaceStore.shared
-                let profile = node.modelProfileID != nil ? models.canvasProfile(for: node) : models.defaultProfile(.canvasText)
-                let configured = node.modelProfileID != nil || models.document.defaults[ModelPurpose.canvasText.rawValue] != nil
-                if service == nil && configured {
+                let profile = models.canvasTextProfile(for: node)
+                if service == nil {
                     guard let profile else { throw ModelWorkspaceError.invalid("文本润色模型不可用，请在配置中心选择 LLM。") }
                     var q = ModelQuestion(); q.kind = .llm
                     q.prompt = CanvasImagePrompt.systemPrompt + "\n\n" + prompt
@@ -149,18 +148,20 @@ extension CanvasWorkspaceView {
                         groupId: current.groupId, slot: current.slot, before: previous, after: result))
                 }
                 canvas.noteSlotDataChanged()
-                canvas.updateGeneration(ticket.token) { $0.state = .succeeded(assetPath: "") }
+                canvas.updateGeneration(ticket.token) {
+                    $0.state = current.kind == .slot ? node.state : .succeeded(assetPath: "")
+                }
                 store.transientUI.showToast("正文已润色，可继续编辑或引用到图片、视频节点")
             } catch {
                 guard canvas.shouldTrackGeneration(ticket.token) else { return }
                 if Task.isCancelled || error is CancellationError || error as? AgentError == .cancelled {
-                    canvas.updateGeneration(ticket.token) { $0.state = .idle }
+                    canvas.updateGeneration(ticket.token) { $0.state = node.kind == .slot ? node.state : .idle }
                     return
                 }
-                canvas.updateGeneration(ticket.token) { $0.state = .failed(reason: error.localizedDescription) }
+                canvas.updateGeneration(ticket.token) { $0.state = node.kind == .slot ? node.state : .failed(reason: error.localizedDescription) }
                 if error as? AgentError == .missingAPIKey {
                     agentVisible = true
-                    store.transientUI.showToast("请在 Agent 设置中配置文本模型和 API Key", duration: 4)
+                    store.transientUI.showToast("请在模型配置中心设置画布文本模型与独立密钥", duration: 4)
                 } else {
                     store.transientUI.showToast(error.localizedDescription, duration: 4)
                 }

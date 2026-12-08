@@ -99,7 +99,7 @@ final class AgentScreenCapture: ObservableObject {
         if frames.isEmpty {
             guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
                 needsPermission = true
-                model.errorText = "需要屏幕录制权限。请在系统设置中允许 ClipSlots，然后重新打开应用再截图。"
+                model.errorText = "需要屏幕录制权限。请在系统设置中允许 ClipFlow，然后重新打开应用再截图。"
                 captureTicket = nil
                 return
             }

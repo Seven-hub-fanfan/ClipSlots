@@ -247,7 +247,7 @@ enum SlotConnectionError: LocalizedError, Equatable {
         case .toAlreadyHasUpstream(let e):    return "目标槽位已连接在槽位 \(e) 后"
         case .cycle:                          return "不能创建循环连接"
         case .invalidTemplate:                return "模板连接结构无效"
-        case .unsupportedTemplateVersion:     return "模板版本过新，请升级 ClipSlots"
+        case .unsupportedTemplateVersion:     return "模板版本过新，请升级 ClipFlow"
         }
     }
 
@@ -291,14 +291,21 @@ enum SlotConnectionColor: Int, CaseIterable, Codable {
 
     static func color(for id: Int?) -> Color {
         guard let id = id else { return .clear }
-        let colors = Self.allCases
-        guard !colors.isEmpty else { return .accentColor }
-        // CONN-1 (v2.10.32): `abs(id)` traps at runtime for `Int.min` (its magnitude is not
-        // representable). A hand-edited / corrupt template with colorId == Int.min would crash
-        // the moment its group's canvas or slot badge renders. Use a wrap-around modulo that is
-        // total over all Int values instead of abs().
-        let idx = ((id % colors.count) + colors.count) % colors.count
-        return colors[idx].swiftUIColor
+        let colors = allCases
+        let index = ((id % colors.count) + colors.count) % colors.count
+        return colors[index].swiftUIColor
+    }
+
+    /// Opaque text keeps the number and attachment count readable on every wire color.
+    static func ink(for id: Int) -> Color {
+        let color = NSColor(Self.color(for: id)).usingColorSpace(.sRGB) ?? .black
+        func linear(_ value: CGFloat) -> Double {
+            let channel = Double(value)
+            return channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        let luminance = 0.2126 * linear(color.redComponent)
+            + 0.7152 * linear(color.greenComponent) + 0.0722 * linear(color.blueComponent)
+        return luminance > 0.1791287847 ? .black : .white
     }
 }
 

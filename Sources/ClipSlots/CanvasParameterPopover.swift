@@ -19,15 +19,19 @@ enum CanvasParameterPopoverSession {
 /// the hosting controller in the middle of a picker button's action.
 extension View {
     func canvasParameterPopover<Content: View>(
-        isPresented: Binding<Bool>, @ViewBuilder content: () -> Content
+        isPresented: Binding<Bool>, preferredEdge: NSRectEdge = .minY, allowsOpenPanel: Bool = false,
+        @ViewBuilder content: () -> Content
     ) -> some View {
-        background(CanvasParameterPopoverAnchor(isPresented: isPresented,
+        background(CanvasParameterPopoverAnchor(isPresented: isPresented, preferredEdge: preferredEdge,
+            allowsOpenPanel: allowsOpenPanel,
             content: isPresented.wrappedValue ? AnyView(content().fixedSize()) : AnyView(EmptyView())))
     }
 }
 
 private struct CanvasParameterPopoverAnchor: NSViewRepresentable {
     @Binding var isPresented: Bool
+    let preferredEdge: NSRectEdge
+    let allowsOpenPanel: Bool
     let content: AnyView
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -37,6 +41,8 @@ private struct CanvasParameterPopoverAnchor: NSViewRepresentable {
         owner.presentation = $isPresented
         owner.content = content
         owner.requested = isPresented
+        owner.preferredEdge = preferredEdge
+        owner.allowsOpenPanel = allowsOpenPanel
         owner.scheduleUpdate(anchor: view)
     }
     static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
@@ -54,6 +60,8 @@ private struct CanvasParameterPopoverAnchor: NSViewRepresentable {
         var content = AnyView(EmptyView())
         var requested = false
         var detached = false
+        var preferredEdge: NSRectEdge = .minY
+        var allowsOpenPanel = false
         private var scheduled = false
         private var popover: NSPopover?
         private var host: NSHostingController<AnyView>?
@@ -95,11 +103,12 @@ private struct CanvasParameterPopoverAnchor: NSViewRepresentable {
                 CanvasParameterPopoverSession.popover?.performClose(nil)
                 CanvasParameterPopoverSession.popover = popover
                 CanvasParameterPopoverSession.anchorWindow = window
-                popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+                popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: self.preferredEdge)
                 self.outsideMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
                     [weak self, weak popover] event in
                     guard let self, let popover, self.popover === popover, popover.isShown,
-                          event.window !== popover.contentViewController?.view.window else { return event }
+                          event.window !== popover.contentViewController?.view.window,
+                          !self.allowsOpenPanel || !(event.window is NSOpenPanel) else { return event }
                     DispatchQueue.main.async { [weak popover] in popover?.performClose(nil) }
                     return event
                 }

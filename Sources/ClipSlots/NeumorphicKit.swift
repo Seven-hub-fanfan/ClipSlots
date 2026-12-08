@@ -343,6 +343,7 @@ struct NeuVerticalSwitch: View {
     @State private var isHovering = false
 
     var body: some View {
+        Button { isOn.toggle() } label: {
         VStack(spacing: 6) {
             HStack(spacing: 4) {
                 Circle()
@@ -377,14 +378,16 @@ struct NeuVerticalSwitch: View {
             }
         }
         .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
         .scaleEffect(isHovering ? 1.03 : 1)
         .animation(Anim.interactive, value: isHovering)
         .onHover { isHovering = $0 }
-        .onTapGesture { isOn.toggle() }
         .accessibilityElement()
         .localizedAccessibilityLabel(label)
         .localizedAccessibilityValue(isOn ? "开" : "关")
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction { isOn.toggle() }
         .localizedHelp(help ?? label)
     }
 }
@@ -421,6 +424,7 @@ struct NeuMiniButton: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
+        .localizedAccessibilityLabel(title)
         .neuRaised(radius: 7, hovering: isHovering && enabled)
         .onHover { isHovering = $0 }
     }

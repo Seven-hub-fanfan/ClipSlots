@@ -1,0 +1,1 @@
+function u(){const t=["isFinite"];return u=function(){return t},u()}function c(t,a){return t=t-0,u()[t]}function o(t,a,{max:e=!1}={}){const x=Number[c(0)](+t)?+t:.5,n=Number[c(0)](+a)?+a:.6;let r=e?Math.max(x,n):.5*(x+n);return n<.4&&(r=Math.min(r,1.2*n+.02)),r}export{o as contactMu};

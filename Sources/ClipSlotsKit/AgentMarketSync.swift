@@ -8,6 +8,18 @@ public struct AgentMarketItem: Identifiable, Equatable, Sendable {
     public var name: String { raw["name"]?.stringValue ?? "" }
     public var id: String { kind + ":" + name }
     public var title: String { raw["display_name"]?.stringValue ?? name }
+    /// Name for ClipFlow's catalog UI. Keep upstream titles and keys for
+    /// syncing and keep names chosen by people for their own skills.
+    public func presentationTitle(language: AppInterfaceLanguage = .current()) -> String {
+        switch (id, title.lowercased()) {
+        case ("skill:trending-recast-gallery", "tapnow skrull"):
+            return language == .english ? "Trending Video Templates" : "热门视频模板"
+        case ("skill:ai-influencer-studio", "tapnow forge 1.0"):
+            return language == .english ? "Virtual Creator Studio" : "虚拟创作者工作室"
+        default:
+            return title
+        }
+    }
     public var summary: String { raw["marketing_line"]?.stringValue ?? raw["description"]?.stringValue ?? "" }
     public var activationSkill: String { raw["activation_skill"]?.stringValue ?? name }
     public var iconURL: String? { raw["icon_url"]?.stringValue }
@@ -17,9 +29,10 @@ public struct AgentMarketItem: Identifiable, Equatable, Sendable {
     public var fields: [JSONValue] { form?["fields"]?.arrayValue ?? [] }
     public var starter: String { raw["starter_prompt"]?.stringValue ?? "" }
     public var iconInitials: String {
-        let words = title.split(whereSeparator: \.isWhitespace)
+        let displayedTitle = presentationTitle()
+        let words = displayedTitle.split(whereSeparator: \.isWhitespace)
         if words.count >= 2 { return (String(words[0].prefix(1)) + String(words[1].prefix(1))).uppercased() }
-        return String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(2)).uppercased()
+        return String(displayedTitle.trimmingCharacters(in: .whitespacesAndNewlines).prefix(2)).uppercased()
     }
     public var iconColor: UInt32 {
         let palette: [UInt32] = [0x4385BE, 0x3AA99F, 0x879A39, 0xD0A215, 0xDA702C, 0xD14D41, 0x8B7EC8, 0xCE5D97]
@@ -253,7 +266,7 @@ public actor AgentMarketSyncService {
     public func reference(_ item: AgentMarketItem, snapshot: AgentMarketSnapshot) throws -> AgentSkillReference {
         if snapshot.markdown(for: item) != nil {
             let skill = try materialize(item, snapshot: snapshot)
-            return try AgentSkillReference.load(name: item.title, path: skill.markdownPath)
+            return try AgentSkillReference.load(name: item.presentationTitle(), path: skill.markdownPath)
         }
         guard item.kind == "app" else { throw AgentMarketSyncError.unavailableSkill }
         guard let binding = try installations(scope: snapshot.scope)[item.id]?.connection,
@@ -264,7 +277,7 @@ public actor AgentMarketSyncService {
             .object(["name": .string(binding.toolName($0)), "description": .string($0.description)])
         })]).encodedText(pretty: true)
         guard content.utf8.count <= AgentSkillReference.maximumBytes else { throw CocoaError(.fileReadTooLarge) }
-        return AgentSkillReference(name: item.title,
+        return AgentSkillReference(name: item.presentationTitle(),
             path: "market-app:" + Self.hash(snapshot.scope) + ":" + item.id,
             markdown: content, applicationID: item.id)
     }
@@ -464,7 +477,7 @@ public actor AgentMarketSyncService {
         let directory = skillURL(item, scope: snapshot.scope), file = directory.appendingPathComponent("SKILL.md")
         let parsed = AgentSkillCatalog.parse(markdown: markdown, fallbackName: item.title)
         return (AgentSkill(slug: "market_" + String(Self.hash(snapshot.scope + "|" + item.activationSkill).prefix(24)),
-            name: item.title, description: item.summary, version: snapshot.version, directory: directory.path,
+            name: item.presentationTitle(), description: item.summary, version: snapshot.version, directory: directory.path,
             markdownPath: file.path, source: .market, declaredTools: parsed.tools, scripts: []), Data(markdown.utf8))
     }
     func skillURL(_ item: AgentMarketItem, scope: String) -> URL {
@@ -497,7 +510,7 @@ public actor AgentMarketSyncService {
             guard let bytes = try disk.read(file), let markdown = String(data: bytes, encoding: .utf8),
                   snapshot.markdown(for: item) != nil else { return nil }
             return AgentSkill(slug: "market_" + String(hash(scope + "|" + item.activationSkill).prefix(24)),
-                name: item.title, description: item.summary, version: snapshot.version,
+                name: item.presentationTitle(), description: item.summary, version: snapshot.version,
                 directory: directory.path, markdownPath: file.path, source: .market,
                 declaredTools: AgentSkillCatalog.parse(markdown: markdown).tools, scripts: [])
         }

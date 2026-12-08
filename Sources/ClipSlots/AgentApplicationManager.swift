@@ -190,7 +190,7 @@ struct AgentApplicationManager: View {
                         }
                     }.accessibilityElement(children: .contain).accessibilityIdentifier("market-manager-tabs")
                 } else {
-                    Button { leave("back") } label: { Label("返回", systemImage: "chevron.left") }
+                    Button { leave("back") } label: { Label(localized: "返回", systemImage: "chevron.left") }
                         .buttonStyle(.plain).foregroundStyle(TapSkin.secondaryInk)
                         .accessibilityIdentifier("market-manager-back")
                 }
@@ -209,7 +209,7 @@ struct AgentApplicationManager: View {
                     VStack(spacing: 14) {
                         if let selected { MarketArtwork(item: selected, sync: sync).frame(width: 48, height: 48) }
                         ProgressView()
-                        Text(sourceAdded ? "正在更新…" : "正在安装应用…").font(.system(size: 14))
+                        AppLocalizedText(sourceAdded ? "正在更新…" : "正在安装应用…").font(.system(size: 14))
                     }.accessibilityIdentifier("market-manager-progress")
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -225,15 +225,15 @@ struct AgentApplicationManager: View {
             .task { await sync.refreshManagement() }
             .onExitCommand { leave("close") }
             .alert("放弃未保存的修改？", isPresented: Binding(get: { discardAction != nil }, set: { if !$0 { discardAction = nil } })) {
-                Button("取消", role: .cancel) { discardAction = nil }
-                Button("放弃", role: .destructive) {
+                Button(localized: "取消", role: .cancel) { discardAction = nil }
+                Button(localized: "放弃", role: .destructive) {
                     let action = discardAction ?? "back"; discardAction = nil
                     performLeave(action)
                 }
-            } message: { Text("未保存的修改将被丢弃。") }
+            } message: { AppLocalizedText("未保存的修改将被丢弃。") }
             .alert("卸载\(selected?.kind == "app" ? "应用" : "技能")？", isPresented: $confirmDelete) {
-                Button("取消", role: .cancel) {}
-                Button("卸载", role: .destructive) { if let selected { mutate(selected, action: "remove") } }
+                Button(localized: "取消", role: .cancel) {}
+                Button(localized: "卸载", role: .destructive) { if let selected { mutate(selected, action: "remove") } }
             } message: { Text(selected?.title ?? "") }
             .background(AgentApplicationManagerPresenter(isPresented: $showConnection, model: model,
                 sync: sync, isReadOnly: isReadOnly, initialTab: "连接", onClose: {}))
@@ -249,15 +249,15 @@ struct AgentApplicationManager: View {
             HStack(spacing: 12) {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(TapSkin.secondaryInk)
-                    TextField("搜索", text: $search).textFieldStyle(.plain)
+                    TextField(localized: "搜索", text: $search).textFieldStyle(.plain)
                         .accessibilityIdentifier("market-manager-search")
                 }.padding(.horizontal, 16).frame(height: 44)
                     .background(TapSkin.tone(0xeeeeef, 0x242424), in: RoundedRectangle(cornerRadius: 16))
                 if tab == "技能" {
                     Menu {
-                        Button("创建技能") { beginEdit(nil) }.accessibilityIdentifier("market-manager-create")
-                        Button("上传技能文件") { upload(folder: false) }
-                        Button("上传技能文件夹") { upload(folder: true) }
+                        Button(localized: "创建技能") { beginEdit(nil) }.accessibilityIdentifier("market-manager-create")
+                        Button(localized: "上传技能文件") { upload(folder: false) }
+                        Button(localized: "上传技能文件夹") { upload(folder: true) }
                     } label: { Image(systemName: "plus").frame(width: 36, height: 36) }
                     .menuStyle(.borderlessButton).fixedSize().accessibilityIdentifier("market-manager-skill-add")
                 }
@@ -269,10 +269,10 @@ struct AgentApplicationManager: View {
                             HStack(alignment: .center, spacing: 10) {
                                 MarketArtwork(item: item, sync: sync).frame(width: 40, height: 40)
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.title.replacingOccurrences(of: "TapNow", with: "创作平台", options: .caseInsensitive))
+                                    AppLocalizedText(content: { language in item.presentationTitle(language: language).replacingOccurrences(of: "TapNow", with: AppInterfaceStrings.text("创作平台", language: language), options: .caseInsensitive) })
                                         .font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                                    Text(item.raw["author"]?["name"]?.stringValue
-                                         ?? item.raw["author_name"]?.stringValue ?? "创作平台")
+                                    AppLocalizedText(content: { language in item.raw["author"]?["name"]?.stringValue
+                                         ?? item.raw["author_name"]?.stringValue ?? AppInterfaceStrings.text("创作平台", language: language) })
                                         .font(.system(size: 11)).foregroundStyle(TapSkin.secondaryInk).lineLimit(1)
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                                 if item.kind == "app" {
@@ -295,15 +295,15 @@ struct AgentApplicationManager: View {
                             .accessibilityElement(children: .contain).accessibilityIdentifier("market-card-" + item.name)
                             .accessibilityAction { open(item) }
                             .contextMenu {
-                                Button("查看详情") { open(item) }
-                                Button("图标与封面") { editingIcon = item }
+                                Button(localized: "查看详情") { open(item) }
+                                Button(localized: "图标与封面") { editingIcon = item }
                                 if item.kind == "app", sync.installed[item.id]?.connection != nil {
-                                    Button("管理工具连接") { sync.connectingItem = item }
+                                    Button(localized: "管理工具连接") { sync.connectingItem = item }
                                 }
                             }
                     }
                 }.padding(1)
-                if matches.isEmpty { Text("没有匹配的\(tab)").foregroundStyle(TapSkin.secondaryInk).padding(36) }
+                if matches.isEmpty { AppLocalizedText("没有匹配的%@", localizedArguments: { language in [String(describing: (tab))] }).foregroundStyle(TapSkin.secondaryInk).padding(36) }
             }
         }
     }
@@ -312,8 +312,8 @@ struct AgentApplicationManager: View {
             HStack(spacing: 16) {
                 if item.kind == "app" { MarketArtwork(item: item, sync: sync).frame(width: 40, height: 40) }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.title).font(.system(size: 18, weight: .bold))
-                    Text(item.raw["author"]?["name"]?.stringValue ?? (item.isEditable ? "个人" : "创作平台"))
+                    AppLocalizedText { item.presentationTitle(language: $0) }.font(.system(size: 18, weight: .bold))
+                    AppLocalizedText(content: { language in item.raw["author"]?["name"]?.stringValue ?? (item.isEditable ? AppInterfaceStrings.text("个人", language: language) : AppInterfaceStrings.text("创作平台", language: language)) })
                         .font(.system(size: 14)).foregroundStyle(TapSkin.secondaryInk)
                 }
                 Spacer()
@@ -336,7 +336,7 @@ struct AgentApplicationManager: View {
                                 Text(sync.connectorStatusText(id))
                                     .foregroundStyle(TapSkin.secondaryInk)
                                     .accessibilityIdentifier("market-manager-connector-status-" + id)
-                                Button(sync.connectorStatus(id) == "authenticated" ? "断开连接"
+                                Button(localized: sync.connectorStatus(id) == "authenticated" ? "断开连接"
                                        : sync.connectorStatus(id) == "pending_approval" ? "查看进度" : "连接") {
                                     if sync.connectorStatus(id) == "authenticated" {
                                         work {
@@ -349,7 +349,7 @@ struct AgentApplicationManager: View {
                             }
                         }
                         if let skills = item.raw["skills"]?.arrayValue, !skills.isEmpty {
-                            Text("技能").foregroundStyle(TapSkin.secondaryInk)
+                            AppLocalizedText("技能").foregroundStyle(TapSkin.secondaryInk)
                             ForEach(Array(skills.enumerated()), id: \.offset) { index, raw in
                                 Button {
                                     var fields = raw.objectValue ?? [:]; fields["kind"] = "skill"
@@ -386,9 +386,9 @@ struct AgentApplicationManager: View {
                         Text(item.summary).font(.system(size: 14)).foregroundStyle(TapSkin.secondaryInk)
                         if let body = item.raw["instructions"]?.stringValue ?? item.raw["public_content"]?.stringValue {
                             Text(body).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
-                        } else { Text("尚未取得此 Skill 的完整正文").foregroundStyle(TapSkin.secondaryInk) }
+                        } else { AppLocalizedText("尚未取得此 Skill 的完整正文").foregroundStyle(TapSkin.secondaryInk) }
                         if let files = item.raw["support_files"]?.arrayValue ?? item.raw["files"]?.arrayValue, !files.isEmpty {
-                            Text("支持文件").foregroundStyle(TapSkin.secondaryInk)
+                            AppLocalizedText("支持文件").foregroundStyle(TapSkin.secondaryInk)
                             ForEach(Array(files.enumerated()), id: \.offset) { _, file in
                                 let name = file["path"]?.stringValue ?? file["name"]?.stringValue ?? "文件"
                                 if let address = file["url"]?.stringValue, let url = URL(string: address), url.scheme == "https" {
@@ -406,19 +406,19 @@ struct AgentApplicationManager: View {
                 if nestedSkill == nil {
                     if sync.sourceAdded(item) {
                         if item.kind == "app" ? item.raw["install_mode"] != "system" : item.isEditable {
-                            Button("卸载") { confirmDelete = true }.buttonStyle(.plain)
+                            Button(localized: "卸载") { confirmDelete = true }.buttonStyle(.plain)
                                 .foregroundStyle(.red).accessibilityIdentifier("market-manager-uninstall")
                         }
                         if item.isEditable {
-                            Button("编辑") { beginEdit(item) }.buttonStyle(.plain).accessibilityIdentifier("market-manager-edit")
+                            Button(localized: "编辑") { beginEdit(item) }.buttonStyle(.plain).accessibilityIdentifier("market-manager-edit")
                         }
                         Spacer()
-                        Button("在对话中使用") { use(item) }.buttonStyle(ConnectorButtonStyle(primary: true))
+                        Button(localized: "在对话中使用") { use(item) }.buttonStyle(ConnectorButtonStyle(primary: true))
                             .disabled(!sync.applicationAuthorizationReady(item))
                             .accessibilityIdentifier("market-manager-use")
                     } else {
                         Spacer()
-                        Button(item.kind == "app" ? "安装应用" : "添加技能") { mutate(item, action: "add") }
+                        Button(localized: item.kind == "app" ? "安装应用" : "添加技能") { mutate(item, action: "add") }
                             .buttonStyle(ConnectorButtonStyle(primary: true)).accessibilityIdentifier("market-manager-install")
                     }
                 }
@@ -427,17 +427,17 @@ struct AgentApplicationManager: View {
     }
     private var editor: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack { Text(route == "create" ? "创建技能" : "编辑技能").font(.system(size: 18, weight: .bold)); Text("个人").foregroundStyle(TapSkin.secondaryInk) }
-            Text("名称").font(.system(size: 13))
-            TextField("技能名称", text: $name).textFieldStyle(.roundedBorder).accessibilityIdentifier("market-skill-name")
-            Text("描述").font(.system(size: 13))
+            HStack { AppLocalizedText(route == "create" ? "创建技能" : "编辑技能").font(.system(size: 18, weight: .bold)); AppLocalizedText("个人").foregroundStyle(TapSkin.secondaryInk) }
+            AppLocalizedText("名称").font(.system(size: 13))
+            TextField(localized: "技能名称", text: $name).textFieldStyle(.roundedBorder).accessibilityIdentifier("market-skill-name")
+            AppLocalizedText("描述").font(.system(size: 13))
             TextEditor(text: $description).frame(height: 72).accessibilityIdentifier("market-skill-description")
-            Text("指令").font(.system(size: 13))
+            AppLocalizedText("指令").font(.system(size: 13))
             TextEditor(text: $instructions).frame(maxHeight: .infinity).accessibilityIdentifier("market-skill-instructions")
             HStack {
                 Spacer()
-                Button("取消") { leave("back") }.disabled(!dirty).accessibilityIdentifier("market-skill-cancel")
-                Button(route == "create" ? "创建" : "保存") {
+                Button(localized: "取消") { leave("back") }.disabled(!dirty).accessibilityIdentifier("market-skill-cancel")
+                Button(localized: route == "create" ? "创建" : "保存") {
                     work {
                         let previous = route == "edit" ? selected : nil
                         let oldName = previous?.title
@@ -541,19 +541,19 @@ struct AgentApplicationConnection: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
                 MarketArtwork(item: item, sync: sync).frame(width: 36, height: 36)
-                Text("连接" + item.title).font(.headline)
+                AppLocalizedText("连接 %@", localizedArguments: { [item.presentationTitle(language: $0)] }).font(.headline)
                 Spacer()
                 Button { close() } label: { Image(systemName: "xmark").frame(width: 28, height: 28) }
                     .buttonStyle(.plain).accessibilityIdentifier("market-connect-close")
             }
             if tools.isEmpty {
-                Text("此应用需要工具服务授权。连接后，选择供当前 Agent 使用的工具。")
+                AppLocalizedText("此应用需要工具服务授权。连接后，选择供当前 Agent 使用的工具。")
                     .font(.system(size: 13)).foregroundStyle(TapSkin.secondaryInk)
-                Button("连接并授权") { connect(authorize: true) }
+                Button(localized: "连接并授权") { connect(authorize: true) }
                     .buttonStyle(.borderedProminent).disabled(busy)
                     .accessibilityIdentifier("market-connect-authorize")
             } else {
-                Text("选择绑定到“\(item.title)”的工具").font(.system(size: 13))
+                AppLocalizedText("选择绑定到“%@”的工具", localizedArguments: { [item.presentationTitle(language: $0)] }).font(.system(size: 13))
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         ForEach(tools) { tool in
@@ -567,7 +567,7 @@ struct AgentApplicationConnection: View {
                         }
                     }.padding(2)
                 }.frame(maxHeight: 280)
-                Button("添加到 Agent") {
+                Button(localized: "添加到 Agent") {
                     guard let client else { return }
                     busy = true; error = nil
                     task = Task {

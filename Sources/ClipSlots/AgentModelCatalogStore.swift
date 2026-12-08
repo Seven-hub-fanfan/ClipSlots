@@ -16,8 +16,7 @@ final class AgentModelCatalogStore: ObservableObject {
     private let credentials: @Sendable (URL, Bool) async throws -> String?
 
     init(credentials: @escaping @Sendable (URL, Bool) async throws -> String? = { endpoint, gateway in
-        let store = gateway ? AgentGatewayPreferences.keychain(url: endpoint) : AgentKeychain.shared
-        return try await AgentCredentialAccess.readAPIKey(from: store)
+        throw ModelWorkspaceError.invalid("请在模型中心的服务连接中发现模型。")
     }) {
         self.credentials = credentials
     }

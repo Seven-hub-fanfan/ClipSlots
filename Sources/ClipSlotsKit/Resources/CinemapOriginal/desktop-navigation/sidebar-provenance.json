@@ -1,0 +1,36 @@
+{
+  "sources": [
+    {
+      "source": "/Applications/TapNow.app/Contents/Resources/web/assets/desktop-shell-v2-CXaqjGoX.js",
+      "sha256": "f7fdfad77fbddb2d14698ca43ce0209b45dabd90b890bf74395cdb72ea617950",
+      "bytes": 17988
+    },
+    {
+      "source": "/Applications/TapNow.app/Contents/Resources/web/assets/desktop-history-navigation-jAWqAdkQ.js",
+      "sha256": "355d3e563c864b392b32135e5b2b39385db0d1d5f601d3db828585b8399ae029",
+      "bytes": 74718
+    },
+    {
+      "source": "/Applications/TapNow.app/Contents/Resources/web/assets/sidebar-width-CZJwnPCv.js",
+      "sha256": "2de001b36eac93ac7e255f8109cf16157c4868f09419f93ba20d3bb313808511",
+      "bytes": 2153
+    },
+    {
+      "source": "/Applications/TapNow.app/Contents/Resources/web/assets/desktop-history-navigation-Kxzekyi7.css",
+      "sha256": "02af8b67f31a923b84c471aff229fb3dbe0e72e9c0fa9fc8fd565a545715dc6f",
+      "bytes": 53108
+    }
+  ],
+  "stylesheetModified": false,
+  "localAdapter": "sidebar.html / sidebar.mjs adapt desktop sidebar DOM to local scene API; no remote identity or billing UI",
+  "tokens": {
+    "defaultWidth": 264,
+    "navHeight": 32,
+    "navGap": 4,
+    "fontSize": 14,
+    "lineHeight": 20,
+    "controlRadius": 8
+  },
+  "reaParent": "ev_340140a2581f85eb51842cb51bd766323f8b636a359d07cabd4e7225dc574ccd",
+  "runtimeObserved": "User recording 20261118132222_rec_.mp4: outer sidebar remains while world is open"
+}

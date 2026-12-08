@@ -30,7 +30,7 @@ struct MainWindowDragRegion: NSViewRepresentable {
             guard bounds.contains(local), let window,
                   !window.styleMask.contains(.fullScreen),
                   local.x > max(90, leadingControlsWidth),
-                  abs(local.x - bounds.midX) > WindowLayoutMetrics.workspaceSwitcherWidth / 2 + 8
+                  abs(local.x - bounds.midX) > CanvasWorkspaceModeSwitcher.preferredWidth / 2 + 8
             else { return nil }
             return self
         }

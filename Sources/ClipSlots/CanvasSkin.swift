@@ -21,6 +21,12 @@ enum CanvasSkin {
     static var cardEmptyFill: Color { tone(0xffffff, 0x1f1f1f) }
     static var cardEmptySelectedFill: Color { tone(0xf9f9f9, 0x292929) }
     static var cardEmptyGlyph: Color { faintInk }
+    static var slotPreviewFill: Color { tone(0xf2f2f4, 0x272729) }
+    static var slotPromptFill: Color { tone(0xf8f8f9, 0x242426) }
+    static var slotControlFill: Color { tone(0xf5f5f6, 0x272729) }
+    static var slotSectionBorder: Color { tone(0xe7e7e9, 0x37383b) }
+    static var slotCardBorder: Color { tone(0xdedee2, 0x3a3b3e) }
+    static var slotCardHoverBorder: Color { tone(0xb7b8be, 0x676971) }
     static var tagInk: Color { secondaryInk }
     static var tagInkActive: Color { ink }
     static var edgeInk: Color { tone(0x999999, 0xffffff).opacity(0.376) }

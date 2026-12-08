@@ -128,19 +128,23 @@ extension CanvasCardLayout {
     public static func verticalPlan(nodeHeight: CGFloat,
                                     renderScale: CGFloat,
                                     headerFontSize: CGFloat,
-                                    footerFontSize: CGFloat) -> VerticalPlan {
+                                    footerFontSize: CGFloat,
+                                    reservesHeader: Bool = true,
+                                    reservesPreview: Bool = true) -> VerticalPlan {
         let rs = max(0.01, renderScale)
         let total = max(0, nodeHeight) * rs
 
         // 文字行：固定行高保底。
-        let header = max(headerRowHeight * rs, CanvasScreenText.lineHeight(headerFontSize))
+        let header = reservesHeader
+            ? max(headerRowHeight * rs, CanvasScreenText.lineHeight(headerFontSize)) : 0
         let footer = max(inputFilesRowHeight * rs, CanvasScreenText.lineHeight(footerFontSize))
         // 纯几何留白：内边距 + header↔预览 + 预览↔正文 + 正文↔底行。
-        let chrome = (cardPadding * 2 + rowSpacing + previewToPromptGap + rowSpacing) * rs
+        let chrome = (cardPadding * 2 + (reservesHeader ? rowSpacing : 0)
+                      + (reservesPreview ? previewToPromptGap : 0) + rowSpacing) * rs
 
         let flexible = max(0, total - header - footer - chrome)
         // 预览区想要的高度（1x 比例规则不变），换算到排版单位后被剩余高度截断。
-        let want = previewHeight(nodeHeight: nodeHeight) * rs
+        let want = reservesPreview ? previewHeight(nodeHeight: nodeHeight) * rs : 0
         let preview = min(want, flexible)
 
         return VerticalPlan(headerHeight: header,

@@ -7,12 +7,18 @@ import Combine
 @MainActor final class CanvasWorkspaceOwner: ObservableObject {
     let canvas = CanvasStore()
     @Published private(set) var activeProjectID: String
+    @Published private(set) var projectHomePresented: Bool
     private var projectSubscription: AnyCancellable?
+    private var presentationSubscription: AnyCancellable?
     init() {
         activeProjectID = canvas.activeProjectId
+        projectHomePresented = canvas.projectHomePresented
         projectSubscription = canvas.$activeProjectId.removeDuplicates().sink { [weak self] id in
             guard self?.activeProjectID != id else { return }
             self?.activeProjectID = id
+        }
+        presentationSubscription = canvas.$projectHomePresented.removeDuplicates().dropFirst().sink { [weak self] presented in
+            self?.projectHomePresented = presented
         }
     }
 }
@@ -126,8 +132,24 @@ final class CanvasStore: ObservableObject {
     /// （连线没有移动/改参数/生成，节点没有角色），混在一起会让每个操作入口都得先判类型。
     var selectedEdgeId: String? { didSet { if selectedEdgeId != oldValue { notifyGraphChange() } } }
     @Published var activeTool: CanvasTool = .select
-    /// 左侧槽位库面板是否展开。
-    @Published var isLibraryExpanded: Bool = true
+    /// 资产库由用户主动打开；首次进入画布时保留完整的项目首页。
+    @Published var isLibraryExpanded: Bool = false {
+        didSet { if !isLibraryExpanded && isLibraryMaximized { isLibraryMaximized = false } }
+    }
+    @Published var isLibraryMaximized = false
+    @Published var libraryPreferredWidth: CGFloat = {
+        let saved = UserDefaults.standard.double(forKey: "canvas.library.sidebar.width")
+        return CanvasLibraryLayout.preferredWidth(saved: CGFloat(saved))
+    }() {
+        didSet { UserDefaults.standard.set(Double(libraryPreferredWidth), forKey: "canvas.library.sidebar.width") }
+    }
+    struct ProjectNavigationRequest: Equatable {
+        let ticket = UUID()
+        let action: String
+        let projectID: String
+        let name: String
+    }
+    @Published var projectNavigationRequest: ProjectNavigationRequest?
     /// 撤销栈 + 操作流水。**只活在本次会话内，刻意不落盘**：它是「我刚才干了什么」的记忆辅助，
     /// 不是文档内容；持久化它就得回答「跨天该不该 Cmd+Z」「导出 pack 要不要带」这些没有好答案的问题。
     private(set) var history = CanvasUndoStack() { didSet { notifyGraphChange() } }
@@ -244,12 +266,12 @@ final class CanvasStore: ObservableObject {
                        panX: pan.width, panY: pan.height, zoom: zoom)
     }
 
-    func appendStructure(_ capture: CanvasStructureCapture, slots: [Int], delta: CGSize) throws {
-        guard !documentLoadFailed, flushSave() else { throw AgentCanvasError.writeFailed }
+    func appendStructure(_ capture: CanvasStructureCapture, slots: [Int], delta: CGSize, templateID: UUID? = nil) throws {
+        guard !documentLoadFailed, !connectionPolicy.readOnly, flushSave() else { throw AgentCanvasError.writeFailed }
         let before = gatewayDocument()
         let next = try saveQueue.sync {
             try CanvasStructureCopyTransaction(root: projectStorage.dataRoot).append(
-                capture, to: before, projectID: activeProjectId, slots: slots, delta: delta)
+                capture, to: before, projectID: activeProjectId, slots: slots, delta: delta, templateID: templateID)
         }
         storage.invalidateCache()
         // flushSave already fenced the editor; do not invoke its callback again
@@ -264,6 +286,7 @@ final class CanvasStore: ObservableObject {
         if let root = newGroups.first(where: { $0.parentGroupID == nil }) { selectGroup(root.id) }
         else {
             selectedGroupID = nil
+            selectedEdgeId = nil
             let newPiles = piles.filter { pile in !before.piles.contains { $0.id == pile.id } }
             let piled = Set(newPiles.flatMap(\.memberIDs))
             selectedNodeIds = Set(nodes.filter { node in !before.nodes.contains { $0.id == node.id }
@@ -332,6 +355,7 @@ final class CanvasStore: ObservableObject {
     var selectionGenerationNodes: [CanvasNode] = []
     var adjacentGenerationIDs: [String: UUID] = [:]
     var adjacentGenerationTasks: [String: Task<Void, Never>] = [:]
+    @Published var preparingByteArtistNodes = Set<String>()
     var adjacentLastResultIDs: [String: [String]] = [:]
     var recoverGenerationAction: ((CanvasNode) -> Void)?
     var byteArtistInputPlan: ((CanvasNode) -> CanvasWorkflowResolver.Plan)?
@@ -383,8 +407,23 @@ final class CanvasStore: ObservableObject {
 
     /// 全部项目，按"最近打开"倒序（`CanvasProjectIndex.displayOrder`）。
     @Published private(set) var projects: [CanvasProject] = []
+    func projects(in workspace: String) -> [CanvasProject] {
+        projects.filter { ($0.workspaceID ?? WorkspaceTeamDirectory.personalID) == workspace }
+    }
     /// 当前打开的项目 id。
     @Published private(set) var activeProjectId: String = CanvasProject.defaultId
+    /// Per-window state: first canvas entry opens the chooser; returning from
+    /// another workspace retains the already-opened canvas.
+    @Published var projectHomePresented = true
+    @Published var allProjectsPresented = false
+    var workspaceDataRoot: URL { projectStorage.dataRoot }
+
+    func projectHomeInput() -> (root: URL, documents: [String: CanvasDocument]) {
+        var documents = pendingDocuments
+        documents[activeProjectId] = CanvasDocument(nodes: nodes, edges: edges, groups: groups, piles: piles,
+            appliedAgentMutationIDs: appliedAgentMutationIDs, panX: pan.width, panY: pan.height, zoom: zoom)
+        return (projectStorage.dataRoot, documents)
+    }
 
     /// 当前项目。
     ///
@@ -428,10 +467,10 @@ final class CanvasStore: ObservableObject {
         // 先把当前项目落盘：新项目一旦切过去，`nodes` 就被换掉了，没落盘的改动再也找不回来。
         guard flushSave() else { return activeProject }
         let unique = CanvasProject.uniqueName(base: name, existing: projects.map(\.name))
-        let project = CanvasProject(name: unique)
+        let project = CanvasProject(name: unique, workspaceID: WorkspaceTeamDirectory.shared.activeTeam?.id)
         var index = CanvasProjectIndex(projects: projects + [project], activeProjectId: project.id)
         index = CanvasProjectIndex.normalized(index)
-        projectStorage.save(index)
+        guard projectStorage.save(index) else { return activeProject }
         projects = index.displayOrder
         adoptProject(id: project.id)
         return project
@@ -443,10 +482,11 @@ final class CanvasStore: ObservableObject {
         let expected = CanvasProjectIndex(projects: projects, activeProjectId: origin)
         let unique = CanvasProject.uniqueName(base: name, existing: projects.map(\.name))
         let transaction = WorkflowProjectTransaction(root: projectStorage.dataRoot)
+        let workspaceID = WorkspaceTeamDirectory.shared.activeTeam?.id
         let prepared = try await Task.detached(priority: .userInitiated) {
-            try transaction.prepare(name: unique, instance: instance)
+            try transaction.prepare(name: unique, instance: instance, workspaceID: workspaceID)
         }.value
-        guard activeProjectId == origin, !Task.isCancelled else {
+        guard activeProjectId == origin, WorkspaceTeamDirectory.shared.activeTeam?.id == workspaceID, !Task.isCancelled else {
             transaction.discard(prepared); throw AgentCanvasError.staleTarget
         }
         do {
@@ -475,6 +515,45 @@ final class CanvasStore: ObservableObject {
         }
     }
 
+    func insertWorkflowTemplate(name: String, templateID: UUID, instance: WorkflowSkill.Instance, near centre: CGPoint,
+                                placementViewport: CGRect? = nil, zoom: CGFloat = 1) async throws {
+        guard !projectHomePresented, !connectionPolicy.readOnly, !documentLoadFailed else { throw AgentCanvasError.unavailable }
+        let origin = activeProjectId
+        let transaction = WorkflowProjectTransaction(root: workspaceDataRoot)
+        let capture = try await Task.detached(priority: .userInitiated) {
+            try transaction.captureTemplate(name: name, instance: instance)
+        }.value
+        guard activeProjectId == origin, !projectHomePresented, !connectionPolicy.readOnly, !Task.isCancelled
+        else { throw AgentCanvasError.staleTarget }
+        let storage = workflowPrivateStorage
+        _ = try storage.ensureReservedGroup(id: privateGroupId, name: activeProject.privateGroupName)
+        let directory = storage.storageRoot.appendingPathComponent(privateGroupId)
+        let occupied = privateSlotsReferencedByNodes().union(storage.stashedCanvasUndoSlots(in: privateGroupId))
+        let slots = (1...SpecialSlotStorage.unfiledCapacity).filter {
+            !occupied.contains($0) && !FileManager.default.fileExists(atPath: directory.appendingPathComponent(String($0)).path)
+        }.prefix(capture.graph.nodes.count)
+        guard slots.count == capture.graph.nodes.count else { throw AgentOperationError("画布空槽不足，未添加工作流。") }
+        let bounds = capture.bounds
+        let delta = if let placementViewport {
+            CanvasStructurePlacement.translation(bounds: bounds,
+                desiredOrigin: CGPoint(x: centre.x - bounds.width / 2, y: centre.y - bounds.height / 2),
+                viewport: placementViewport, occupied: structurePlacementFrames(), zoom: zoom)
+        } else {
+            CGSize(width: centre.x - bounds.midX, height: centre.y - bounds.midY)
+        }
+        try appendStructure(capture, slots: Array(slots), delta: delta, templateID: templateID)
+        storage.invalidateContentCaches()
+        noteSlotDataChanged()
+    }
+
+    func structurePlacementFrames() -> [CGRect] {
+        let grouped = Set(groups.flatMap(\.nodeIDs))
+        let piled = piledMemberIDs
+        return nodes.filter { !grouped.contains($0.id) && !piled.contains($0.id) }.map(\.frame)
+            + groups.filter { $0.parentGroupID == nil }.compactMap { CanvasGroupGeometry.frame($0, nodes: nodes) }
+            + piles.filter { $0.groupID == nil }.map { CanvasPileGeometry.frame($0, nodes: nodes) }
+    }
+
     /// 切到另一个项目。返回是否真的切了（id 不存在 / 已经是它 → false）。
     @discardableResult
     func switchProject(to id: String) -> Bool {
@@ -498,41 +577,103 @@ final class CanvasStore: ObservableObject {
         return true
     }
 
-    /// 删除项目。
-    ///
-    /// 只负责**索引与画布文档**（文档目录进 `canvas/.trash`）。它的**私有槽位组**由调用方删
-    /// （`SlotStoreObservable.deleteCanvasPrivateGroup`）—— 这个 store 刻意不认识槽位存储层，
-    /// 见类型注释。所以这里把被删的项目返回出去，让调用方拿到 `privateGroupId`。
-    ///
-    /// 返回 nil = 没删（最后一个项目不能删，见 `CanvasProjectIndex.canDelete`）。
-    @discardableResult
-    func deleteProject(id: String) -> CanvasProject? {
-        let index = CanvasProjectIndex(projects: projects, activeProjectId: activeProjectId)
-        guard index.canDelete(id), let victim = projects.first(where: { $0.id == id }) else { return nil }
-        // 删的是当前项目 → 先把最新状态同步落进即将被 trash 的项目文档。
-        // v2.16.2：这里不能只 cancel 防抖任务。用户最后一次拖动/缩放/连线可能还停在 400ms
-        // 防抖窗口里；直接 cancel 会让 .trash 里的备份少掉最后一步，等价于把“删除前最后状态”丢了。
-        // 先 flush 到当前 projectId，再 trash 该项目目录；activeProjectId 尚未切走，不会串写到下一项目。
-        if id == activeProjectId, !flushSave() { return nil }
+    enum ProjectDeletionOutcome {
+        case deleted(CanvasProjectStorage.DeletionReceipt)
+        case notFound, lastProject
+        case failed(CanvasProjectStorage.DeletionFailure)
+    }
 
-        var next = CanvasProjectIndex(projects: projects.filter { $0.id != id },
-                                     activeProjectId: id == activeProjectId ? "" : activeProjectId)
-        next = CanvasProjectIndex.normalized(next)
-        projectStorage.save(next)
-        saveQueue.sync {}
-        // v2.16.5：文档移入 .trash 失败时盘上还留着该项目文档；若继续按「已删」推进，索引里
-        // 再无它的记录，文档将成为永久孤儿。回滚索引（内存状态此刻尚未改变），放弃删除。
-        guard projectStorage.trashProjectDocs(projectId: id) else {
-            projectStorage.save(index)
-            NSLog("[ClipSlots] deleteProject: 项目文档移入 .trash 失败，已回滚项目索引 \(id)")
-            return nil
+    func loadProjectTrash() throws -> [CanvasProjectStorage.TrashEntry] {
+        try projectStorage.trashEntries()
+    }
+
+    func restoreProjectFromTrash(_ id: String) throws {
+        let privateStorage = workflowPrivateStorage
+        let index = try saveQueue.sync {
+            try projectStorage.restoreTrashEntry(id: id, privateStorage: privateStorage)
         }
-        generationTickets = generationTickets.filter { $0.value.projectId != id }
-        projects = next.displayOrder
+        storage.invalidateCache()
+        projects = index.displayOrder
+    }
+
+    func permanentlyDeleteProjectsFromTrash(_ ids: [String]) async -> [String] {
+        let repository = projectStorage
+        return await withCheckedContinuation { result in
+            DispatchQueue.global(qos: .userInitiated).async {
+                result.resume(returning: ids.compactMap { id in
+                    do { try repository.purgeTrashEntry(id: id); return nil }
+                    catch { return error.localizedDescription }
+                })
+            }
+        }
+    }
+
+    /// Documents, index and private contents commit together. The caller only
+    /// refreshes UI after .deleted; it must not delete the private group again.
+    @discardableResult
+    func deleteProject(id: String) -> ProjectDeletionOutcome {
+        let index = CanvasProjectIndex(projects: projects, activeProjectId: activeProjectId)
+        guard projects.contains(where: { $0.id == id }) else { return .notFound }
+        guard index.canDelete(id) else { return .lastProject }
         if id == activeProjectId {
-            adoptProject(id: next.activeProjectId)
+            guard flushTextDocuments?() != false else {
+                saveStatus = .failed("文本尚未保存，请在输入框中重试保存")
+                return .failed(.init(stage: .save, message: "文本尚未保存，项目未删除"))
+            }
+            _ = retainPending(gatewayDocument(), projectId: id)
+        } else if let pending = pendingDocuments[id] {
+            // Supersede any completion already enqueued on the main actor. Keep
+            // this snapshot until deletion commits, even when the flush succeeds.
+            _ = retainPending(pending, projectId: id)
         }
-        return victim
+        if let pending = pendingDocuments[id], let version = saveVersions[id] {
+            let saved = saveQueue.sync { storage.save(pending, projectId: id) }
+            guard saved else {
+                completeSave(projectId: id, version: version, success: false)
+                return .failed(.init(stage: .save, message: storage.lastSaveError(projectId: id) ?? "画布保存失败，项目未删除"))
+            }
+        } else {
+            saveQueue.sync {}
+        }
+        let privateStorage = workflowPrivateStorage
+        do {
+            let receipt = try saveQueue.sync {
+                try projectStorage.deleteProject(id: id, expected: index, privateStorage: privateStorage)
+            }
+            pendingDocuments.removeValue(forKey: id)
+            saveVersions.removeValue(forKey: id)
+            saveFailures.removeValue(forKey: id)
+            let tokens = generationTickets.values.filter { $0.projectId == id }.map(\.token)
+            // Remove identities before cancellation can resume a result writer.
+            for token in tokens {
+                generationTickets.removeValue(forKey: token)
+                generationTasks.removeValue(forKey: token)?.cancel()
+                stoppedGenerations.remove(token)
+            }
+            projects = receipt.index.displayOrder
+            storage.invalidateCache()
+            if id == activeProjectId {
+                saveTask?.cancel()
+                saveTask = nil
+                for task in adjacentGenerationTasks.values { task.cancel() }
+                adjacentGenerationTasks.removeAll()
+                adjacentGenerationIDs.removeAll()
+                adjacentLastResultIDs.removeAll()
+                adoptProject(id: receipt.index.activeProjectId)
+            }
+            updateSaveStatus()
+            return .deleted(receipt)
+        } catch CanvasProjectStorage.DeletionError.notFound {
+            return .notFound
+        } catch CanvasProjectStorage.DeletionError.lastProject {
+            return .lastProject
+        } catch CanvasProjectStorage.DeletionError.staleIndex {
+            return .failed(.init(stage: .validation, message: "项目列表已变化，未删除项目，请重新选择"))
+        } catch CanvasProjectStorage.DeletionError.failed(let failure) {
+            return .failed(failure)
+        } catch {
+            return .failed(.init(stage: .validation, message: error.localizedDescription))
+        }
     }
 
     /// 把某个项目的文档读进来当作当前状态。
@@ -620,7 +761,9 @@ final class CanvasStore: ObservableObject {
                    kind: CanvasNodeKind = .slot,
                    parentNodeId: String? = nil,
                    parentNodeIds: [String] = [],
-                   avoidOverlap: Bool = false) -> CanvasSlotPlacement {
+                   avoidOverlap: Bool = false,
+                   mediaRole: CanvasMediaRole? = nil,
+                   initialTools: CanvasToolConfiguration? = nil) -> CanvasSlotPlacement {
         let id = CanvasNode.makeId(groupId: groupId, slot: slot)
         if let existing = nodes.first(where: { $0.id == id }) {
             selectedEdgeId = nil
@@ -640,11 +783,11 @@ final class CanvasStore: ObservableObject {
         let snapped = CanvasGeometry.snap(origin, step: CanvasStore.snapStep)
         // 出图参数按 kind 取默认（v2.11.19）：视频节点拿到 `seedream45` 会在第一次点生成时
         // 直接被 CLI 拒收，而用户什么都没改过。
-        let node = CanvasNode(pageId: pageId,
+        var node = CanvasNode(pageId: pageId,
                               groupId: groupId,
                               slot: slot,
                               kind: kind,
-                              mediaRole: parentNodeId == nil && parentNodeIds.isEmpty ? .source : .generation,
+                              mediaRole: mediaRole ?? (parentNodeId == nil && parentNodeIds.isEmpty ? .source : .generation),
                               x: snapped.x,
                               y: snapped.y,
                               width: size.width,
@@ -652,6 +795,7 @@ final class CanvasStore: ObservableObject {
                               model: CanvasNode.defaultModel(for: kind),
                               ratio: CanvasNode.defaultRatio(for: kind),
                               parentNodeId: parentNodeId)
+        node.tools = initialTools ?? node.tools
         commit(.addNode, detail: name) {
             nodes.append(node)
             selectedEdgeId = nil
@@ -1077,11 +1221,13 @@ final class CanvasStore: ObservableObject {
         let ids = Set(slots.map { CanvasNode.makeId(groupId: groupID, slot: $0) })
         let previousGroup = groups.first { Set($0.nodeIDs) == ids }
         var group = previousGroup ?? CanvasNodeGroup(name: name, nodeIDs: slots.map { CanvasNode.makeId(groupId: groupID, slot: $0) }, createdBy: .client)
+        let size = CanvasNodeSizing.initialSize(for: .slot)
         commit(.addNode, detail: "\(name) · \(slots.count) 个槽位") {
             var nextNodes = nodes
             let existingIDs = Set(nextNodes.map(\.id))
             for slot in slots where !existingIDs.contains(CanvasNode.makeId(groupId: groupID, slot: slot)) {
-                nextNodes.append(CanvasNode(pageId: pageID, groupId: groupID, slot: slot, x: point.x, y: point.y))
+                nextNodes.append(CanvasNode(pageId: pageID, groupId: groupID, slot: slot,
+                    x: point.x, y: point.y, width: size.width, height: size.height))
             }
             let allowedEdges = imported.filter { ids.contains($0.fromNodeId) && ids.contains($0.toNodeId) }
             let nextEdges = CanvasEdgeGraph.normalized(edges + allowedEdges, nodeIds: Set(nextNodes.map(\.id)),
@@ -1099,6 +1245,35 @@ final class CanvasStore: ObservableObject {
             selectGroup(group.id)
         }
         return group
+    }
+
+    @discardableResult
+    func placeLibraryReferences(_ references: [CanvasLibraryReference], at point: CGPoint) -> Int {
+        var seen = Set<String>()
+        let references = references.filter {
+            $0.slot > 0 && seen.insert(CanvasNode.makeId(groupId: $0.groupID, slot: $0.slot)).inserted
+        }
+        guard !references.isEmpty, !connectionPolicy.readOnly, flushTextDocuments?() != false else { return 0 }
+        let existing = Set(nodes.map(\.id))
+        let fresh = references.filter { !existing.contains(CanvasNode.makeId(groupId: $0.groupID, slot: $0.slot)) }
+        let selected = Set(references.map { CanvasNode.makeId(groupId: $0.groupID, slot: $0.slot) })
+        guard !fresh.isEmpty else {
+            selectedGroupID = nil; selectedEdgeId = nil; selectedNodeIds = selected
+            return 0
+        }
+        let size = CanvasNodeSizing.initialSize(for: .slot)
+        commit(.addNode, detail: "引用 \(fresh.count) 个槽位") {
+            var next = nodes
+            for (index, reference) in fresh.enumerated() {
+                let center = CGPoint(x: point.x, y: point.y + CGFloat(index) * (size.height + 32))
+                let origin = CanvasGeometry.snap(CanvasSpawnGeometry.origin(forCenter: center, size: size), step: Self.snapStep)
+                next.append(CanvasNode(pageId: reference.pageID, groupId: reference.groupID, slot: reference.slot,
+                                       x: origin.x, y: origin.y, width: size.width, height: size.height))
+            }
+            nodes = next
+            selectedGroupID = nil; selectedEdgeId = nil; selectedNodeIds = selected
+        }
+        return fresh.count
     }
 
     func autoArrange(_ ids: Set<String>) {
@@ -1424,7 +1599,7 @@ final class CanvasStore: ObservableObject {
     }
 
     func editTool(id: String, configuration: CanvasToolConfiguration, detail: String) {
-        guard !connectionPolicy.readOnly, let node = node(id: id), node.kind.cardForm == .tool,
+        guard !connectionPolicy.readOnly, let node = node(id: id), node.kind.isEditableTool,
               configuration.validationError(for: node.kind) == nil, node.tools != configuration else { return }
         commit(.editNode, detail: detail) {
             updateNode(id: id) { $0.tools = configuration }
@@ -1437,7 +1612,7 @@ final class CanvasStore: ObservableObject {
 
     func recordToolImport(id: String, configuration: CanvasToolConfiguration,
                           edit: CanvasHistoryEntry.SlotAttachmentEdit) {
-        guard node(id: id) != nil else { return }
+        guard node(id: id)?.kind.isEditableTool == true else { return }
         commit(.editAttachments, detail: "导入工具素材", attachmentEdit: edit) {
             updateNode(id: id) { $0.tools = configuration }
         }
@@ -1447,7 +1622,7 @@ final class CanvasStore: ObservableObject {
     @discardableResult
     func recordToolOutput(sourceID: String, output: CanvasNode,
                           edit: CanvasHistoryEntry.SlotAttachmentEdit) -> Bool {
-        guard prepareToolMutation(), let source = node(id: sourceID), source.kind.cardForm == .tool,
+        guard let source = node(id: sourceID), source.kind.isEditableTool, prepareToolMutation(),
               node(id: output.id) == nil else { return false }
         commit(.addNode, detail: "工具导出回画布", attachmentEdit: edit) {
             nodes.append(output)
@@ -1461,7 +1636,8 @@ final class CanvasStore: ObservableObject {
         generationTickets.values.contains { $0.matches(node, projectId: activeProjectId) }
     }
 
-    func beginGeneration(_ node: CanvasNode, recovering: Bool = false, restarting: Bool = false) -> CanvasGenerationTicket? {
+    func beginGeneration(_ node: CanvasNode, recovering: Bool = false, restarting: Bool = false,
+                         preservingSubmission: Bool = false) -> CanvasGenerationTicket? {
         guard let current = self.node(id: node.id), current.createdAt == node.createdAt,
               current.canGenerate || current.kind == .text,
               recovering || restarting || !current.needsGenerationRecovery,
@@ -1469,9 +1645,10 @@ final class CanvasStore: ObservableObject {
         else { return nil }
         let ticket = CanvasGenerationTicket(projectId: activeProjectId, node: current)
         generationTickets[ticket.token] = ticket
+        if preservingSubmission { preservedSubmissionStates[ticket.token] = current.state }
         updateNode(id: node.id) {
             $0.state = .running(startedAt: Date())
-            if !recovering {
+            if !recovering && !preservingSubmission {
                 $0.taskId = nil
                 $0.generationTask = nil
                 $0.generationRawOutput = nil
@@ -1520,19 +1697,25 @@ final class CanvasStore: ObservableObject {
         generationTickets.values.contains { $0.matches(node, projectId: activeProjectId) && stoppedGenerations.contains($0.token) }
     }
 
+    private var preservedSubmissionStates: [UUID: CanvasNodeState] = [:]
+
     func stopGeneration(_ node: CanvasNode) {
         guard let ticket = generationTickets.values.first(where: { $0.matches(node, projectId: activeProjectId) }) else { return }
         stoppedGenerations.insert(ticket.token)
         // submit 尚未返回时让它交还 taskId；取消这个过程会丢失远端身份。
-        if node.kind == .text || generationNode(ticket.token)?.taskId != nil {
+        let current = generationNode(ticket.token)
+        let prior = preservedSubmissionStates[ticket.token]
+        if node.kind == .text || prior != nil || current?.generationDiagnostic?.stage == "local-queued" ||
+            current?.generationDiagnostic?.stage == "preparing" || current?.taskId != nil {
             generationTasks[ticket.token]?.cancel()
-            updateGeneration(ticket.token) { $0.state = .idle }
+            updateGeneration(ticket.token) { $0.state = prior ?? .idle }
             flushSave()
         }
     }
 
     func endGeneration(_ token: UUID) {
-        if stoppedGenerations.contains(token) { updateGeneration(token) { $0.state = .idle } }
+        let prior = preservedSubmissionStates.removeValue(forKey: token)
+        if stoppedGenerations.contains(token) { updateGeneration(token) { $0.state = prior ?? .idle } }
         generationTickets.removeValue(forKey: token)
         generationTasks.removeValue(forKey: token)
         stoppedGenerations.remove(token)
@@ -1695,15 +1878,61 @@ final class CanvasStore: ObservableObject {
     ///
     /// 约定：外层 nil = 不动；内层 nil = 显式清空。
     func updateNodeProvider(id: String, provider: GenerationProviderID? = nil,
-                            configuration: ByteArtistCanvasConfiguration? = nil) {
+                            configuration: ByteArtistCanvasConfiguration? = nil,
+                            presentationRatio: String? = nil) {
         guard let index = nodes.firstIndex(where: { $0.id == id }) else { return }
-        guard nodes[index].modelProfileID != nil || provider.map({ $0 != nodes[index].generationProvider }) ?? false
-                || configuration.map({ $0 != nodes[index].byteArtist }) ?? false else { return }
+        let frame = generationFrame(for: nodes[index], ratio: presentationRatio)
+        guard nodes[index].modelProfileID != nil || (provider.map { $0 != nodes[index].generationProvider } ?? false)
+                || (configuration.map { $0 != nodes[index].byteArtist } ?? false)
+                || frame != nodes[index].frame else { return }
         commit(.paramNode, detail: "生成来源与工作流") {
             if let provider { nodes[index].generationProvider = provider; nodes[index].modelProfileID = nil }
             if let configuration { nodes[index].byteArtist = configuration }
+            if frame != nodes[index].frame { applyGenerationFrame(frame, at: index) }
             nodes[index].updatedAt = Date()
         }
+    }
+
+    func selectGenerationSource(id: String, source: CanvasGenerationSourceLane) {
+        guard let index = nodes.firstIndex(where: { $0.id == id }), nodes[index].generationSourceLane != source else { return }
+        commit(.paramNode, detail: "切换生成来源") {
+            nodes[index].selectGenerationSource(source)
+            nodes[index].updatedAt = Date()
+        }
+    }
+
+    func updateCinemaOptics(id: String, createdAt: Date, settings: CanvasCinemaOptics) {
+        let next: CanvasCinemaOptics? = settings.isAutomatic ? nil : settings
+        guard !connectionPolicy.readOnly, let index = nodes.firstIndex(where: { $0.id == id }),
+              nodes[index].createdAt == createdAt, nodes[index].supportsCinemaGuidance,
+              nodes[index].cinemaOptics != next || nodes[index].libTVCamera != nil else { return }
+        commit(.paramNode, detail: "镜头设置") {
+            nodes[index].cinemaOptics = next
+            nodes[index].libTVCamera = nil
+            nodes[index].updatedAt = Date()
+        }
+    }
+
+    @discardableResult
+    func setFilmPreset(id: String, createdAt: Date, tool: CanvasFilmTool, preset: CanvasFilmPreset?) -> Bool {
+        guard !connectionPolicy.readOnly, tool != .camera,
+              let index = nodes.firstIndex(where: { $0.id == id && $0.createdAt == createdAt }),
+              nodes[index].cinemaTools().contains(tool),
+              preset.map({ $0.tool == tool && $0.isValid }) ?? true else { return false }
+        var settings = nodes[index].filmDirection ?? .init()
+        guard settings[tool] != preset else { return true }
+        settings[tool] = preset
+        commit(.paramNode, detail: tool.title) {
+            nodes[index].filmDirection = settings.isEmpty ? nil : settings
+            nodes[index].updatedAt = Date()
+        }
+        return true
+    }
+
+    func setFilmGuideCollapsed(id: String, createdAt: Date, collapsed: Bool) {
+        guard !connectionPolicy.readOnly, let node = node(id: id), node.createdAt == createdAt,
+              node.supportsCinemaGuidance else { return }
+        updateNode(id: id) { $0.filmGuideCollapsed = collapsed ? true : nil }
     }
 
     func updateNodeGeneration(id: String,
@@ -1722,30 +1951,21 @@ final class CanvasStore: ObservableObject {
         let newResolution = resolution?.trimmingCharacters(in: .whitespacesAndNewlines) ?? nodes[idx].resolution
         let newDuration = duration ?? nodes[idx].duration
         let newAudio = generateAudio ?? nodes[idx].generateAudio
-        let newSize = nodes[idx].kind.producesAsset && ratio != nil
-            ? CanvasNodeSizing.size(ratio: newRatio, shortSide: min(nodes[idx].width, nodes[idx].height)) : nil
+        let frame = generationFrame(for: nodes[idx], ratio: ratio == nil ? nil : newRatio)
         guard newModel != nodes[idx].model
                 || newRatio != nodes[idx].ratio
                 || newCount != nodes[idx].count
                 || newResolution != nodes[idx].resolution
                 || newDuration != nodes[idx].duration
                 || newAudio != nodes[idx].generateAudio
-                || (newSize != nil && newSize != nodes[idx].frame.size) else { return }
+                || frame != nodes[idx].frame else { return }
 
         // 撤销栈里的描述只取「模型 · 尺寸/分辨率」两项：时长与音频改动频繁，全塞进来会让撤销
         // 菜单变成一行读不完的长句，而用户认这条记录靠的就是前两项。
         let sizeHint = newResolution.isEmpty ? newRatio : newResolution
         let detail = sizeHint.isEmpty ? newModel : "\(newModel) · \(sizeHint)"
         commit(.paramNode, detail: detail) {
-            // The card, ports and composer share the persisted frame. Keep the short side
-            // and center stable when changing portrait/landscape; one undo restores both.
-            if let size = newSize {
-                let center = CGPoint(x: nodes[idx].frame.midX, y: nodes[idx].frame.midY)
-                nodes[idx].width = size.width
-                nodes[idx].height = size.height
-                nodes[idx].x = center.x - size.width / 2
-                nodes[idx].y = center.y - size.height / 2
-            }
+            if frame != nodes[idx].frame { applyGenerationFrame(frame, at: idx) }
             nodes[idx].model = newModel
             nodes[idx].ratio = newRatio
             nodes[idx].count = newCount
@@ -1754,6 +1974,24 @@ final class CanvasStore: ObservableObject {
             nodes[idx].generateAudio = newAudio
             nodes[idx].updatedAt = Date()
         }
+    }
+
+    /// Keep the short side and center stable for the card, ports and composer.
+    /// The caller records the frame and its source-specific parameters in one undo entry.
+    private func generationFrame(for node: CanvasNode, ratio: String?) -> CGRect {
+        let frame = node.frame
+        guard node.kind.producesAsset, let ratio,
+              let size = CanvasNodeSizing.size(ratio: ratio, shortSide: min(node.width, node.height)),
+              size != frame.size else { return frame }
+        return CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2,
+                      width: size.width, height: size.height)
+    }
+
+    private func applyGenerationFrame(_ frame: CGRect, at index: Int) {
+        nodes[index].width = frame.width
+        nodes[index].height = frame.height
+        nodes[index].x = frame.minX
+        nodes[index].y = frame.minY
     }
 
     /// Configuration/results have separate slots; a single undo removes the
@@ -1924,6 +2162,63 @@ final class CanvasStore: ObservableObject {
     }
 
     // MARK: - 节点正文（= 槽位正文）
+
+    /// Consolidate an archived source into an existing node, retaining graph
+    /// references and attaching the byte transaction to the same undo entry.
+    @discardableResult
+    func mergeArchivedNode(id: String, targetID: String,
+                           exchange: (undo: () throws -> Void, redo: () throws -> Void)) -> Bool {
+        guard id != targetID, node(id: id) != nil, node(id: targetID) != nil,
+              !connectionPolicy.readOnly else { return false }
+        commit(.moveNode, detail: "合并到资产库") {
+            nodes.removeAll { $0.id == id }
+            for index in nodes.indices {
+                if nodes[index].parentNodeId == id { nodes[index].parentNodeId = targetID }
+                if nodes[index].generationSourceID == id { nodes[index].generationSourceID = targetID }
+            }
+            edges = CanvasEdgeGraph.remapping(nodeId: id, to: targetID, edges: edges)
+                .filter { $0.fromNodeId != $0.toNodeId }
+            nodes = CanvasEdgeGraph.reconcilingDraftReferences(nodes: nodes, edges: edges)
+            for index in groups.indices {
+                var seen = Set<String>()
+                groups[index].nodeIDs = groups[index].nodeIDs.map { $0 == id ? targetID : $0 }.filter { seen.insert($0).inserted }
+            }
+            for index in piles.indices {
+                var seen = Set<String>()
+                piles[index].memberIDs = piles[index].memberIDs.map { $0 == id ? targetID : $0 }.filter { seen.insert($0).inserted }
+            }
+            piles.removeAll { $0.memberIDs.count < 2 }
+            selectedNodeIds.remove(id); selectedNodeIds.insert(targetID)
+        }
+        guard let entry = history.entries.last else { return false }
+        agentBodyEdits[entry.id] = exchange
+        return true
+    }
+
+    func recordLibraryAttachmentCopy(exchange: (undo: () throws -> Void, redo: () throws -> Void)) {
+        commit(.editAttachments, detail: "批量存储附件", forceHistory: true) {}
+        if let entry = history.entries.last { agentBodyEdits[entry.id] = exchange }
+    }
+
+    @discardableResult
+    func placeLibraryAttachmentBatch(pageID: String, groupID: String, slot: Int, name: String,
+                                     at point: CGPoint,
+                                     exchange: (undo: () throws -> Void, redo: () throws -> Void)) -> Bool {
+        let id = CanvasNode.makeId(groupId: groupID, slot: slot)
+        guard !connectionPolicy.readOnly, node(id: id) == nil else { return false }
+        let size = CanvasNodeSizing.initialSize(for: .slot)
+        let origin = CanvasSpawnGeometry.origin(forCenter: point, size: size)
+        let output = CanvasNode(pageId: pageID, groupId: groupID, slot: slot, kind: .slot,
+            mediaRole: .source, x: origin.x, y: origin.y, width: size.width, height: size.height)
+        let previous = history.entries.last?.id
+        commit(.addNode, detail: name) {
+            nodes.append(output)
+            selectedNodeIds = [id]; selectedEdgeId = nil
+        }
+        guard let entry = history.entries.last, entry.id != previous else { return false }
+        agentBodyEdits[entry.id] = exchange
+        return true
+    }
 
     /// 记一步「在画布里改了正文」的可撤销历史。
     ///
@@ -2307,6 +2602,7 @@ final class CanvasStore: ObservableObject {
                         detail: String,
                         slotEdit: CanvasHistoryEntry.SlotTextEdit? = nil,
                         attachmentEdit: CanvasHistoryEntry.SlotAttachmentEdit? = nil,
+                        forceHistory: Bool = false,
                         _ mutate: () -> Void) {
         // A later canvas action must follow the text burst in undo history.
         // Persist callbacks themselves record a slotEdit and must not recurse.
@@ -2327,7 +2623,7 @@ final class CanvasStore: ObservableObject {
         reconcileGroupSelection()
         if selectedGroupID == nil { selectedNodeIds = selectedNodeIds.intersection(visibleEntityIDs) }
         guard nodes != before || edges != beforeEdges
-                || groups != beforeGroups || piles != beforePiles || slotEdit != nil || attachmentEdit != nil else { return }
+                || groups != beforeGroups || piles != beforePiles || slotEdit != nil || attachmentEdit != nil || forceHistory else { return }
         if isComposingAgentEdit { scheduleSave(); return }
         let tokensBefore = Set(history.entries.compactMap { $0.attachmentEdit?.stashToken })
         history.push(CanvasHistoryEntry(kind: kind,
@@ -2486,10 +2782,15 @@ final class CanvasStore: ObservableObject {
         guard saveVersions[projectId] == version else { return }
         if success {
             pendingDocuments.removeValue(forKey: projectId)
+            saveVersions.removeValue(forKey: projectId)
             saveFailures.removeValue(forKey: projectId)
         } else {
             saveFailures[projectId] = storage.lastSaveError(projectId: projectId) ?? "无法写入画布文件"
         }
+        updateSaveStatus()
+    }
+
+    private func updateSaveStatus() {
         let next: SaveStatus = saveFailures.values.first.map { .failed($0) }
             ?? (pendingDocuments.isEmpty ? .saved : .saving)
         if saveStatus != next { saveStatus = next }

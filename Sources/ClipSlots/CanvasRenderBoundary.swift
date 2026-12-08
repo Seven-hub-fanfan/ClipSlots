@@ -19,6 +19,8 @@ struct CanvasRenderBoundary: View, Equatable {
         var referenceNodes: [CanvasNode] = []
         var referenceEdges: [CanvasEdge] = []
         var referenceContentRevisions: [Int] = []
+        var cinemaGuideSize: CGSize? = nil
+        var cinemaGuideExpanded = false
     }
     let key: Key
     private let content: () -> AnyView

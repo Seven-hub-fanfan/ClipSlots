@@ -5,6 +5,10 @@ import ClipSlotsKit
 
 extension CanvasWorkspaceView {
     @MainActor func runPileProbe(directory: URL) async {
+        if ProcessInfo.processInfo.environment["CLIPSLOTS_PILE_REENTRY_ONLY"] == "1" {
+            await runPileReentryProbe(directory: directory)
+            return
+        }
         var live: CanvasWorkspaceView { CanvasAgentGroupsProbeBridge.current ?? self }
         var passed = 0, failures: [String] = []
         func check(_ value: Bool, _ label: String) {
@@ -353,6 +357,112 @@ extension CanvasWorkspaceView {
         check(motion.opacity(at: 11) == 1 && motion.offset(at: 11) == .zero, "magnet entry does not restart completed reveal")
         motion.setVisible(false, now: 12)
         check(motion.opacity(at: 12.3) == 0, "hidden port finishes fading and cannot remain visible")
+        complete = true
+    }
+
+    @MainActor private func runPileReentryProbe(directory: URL) async {
+        var live: CanvasWorkspaceView { CanvasAgentGroupsProbeBridge.current ?? self }
+        var passed = 0, failures: [String] = []
+        var complete = false
+        defer {
+            let result: [String: Any] = ["passed": passed, "failures": failures, "complete": complete,
+                "expectedCrateSubmissions": 0, "scope": "native four-image pile expansion and viewport culling"]
+            try? JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
+                .write(to: directory.appendingPathComponent("report.json"), options: .atomic)
+            NSApp.terminate(nil)
+        }
+        func check(_ value: Bool, _ message: String) {
+            if value { passed += 1 } else { failures.append(message) }
+            NSLog("[PileReentry] %@ %@", value ? "PASS" : "FAIL", message)
+        }
+        func settle(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func frame(_ name: String) {
+            guard let content = live.inputRouter.anchorView?.window?.contentView,
+                  let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return }
+            content.cacheDisplay(in: content.bounds, to: bitmap)
+            try? bitmap.representation(using: .png, properties: [:])?
+                .write(to: directory.appendingPathComponent("\(name).png"))
+        }
+        func viewport(zoom: CGFloat, focus: CGPoint, on point: CGPoint) {
+            withTransaction(Transaction(animation: nil)) {
+                live.zoom = zoom
+                live.pan = CGSize(width: point.x - focus.x * zoom, height: point.y - focus.y * zoom)
+            }
+        }
+        guard let path = ProcessInfo.processInfo.environment["CLIPSLOTS_PILE_REENTRY_MEDIA"],
+              live.inputRouter.anchorView?.window != nil else {
+            check(false, "fixture media and native canvas window are available"); return
+        }
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        canvas.isLibraryExpanded = false
+        canvas.projectHomePresented = false
+        live.agentVisible = false
+        await settle(450)
+        let colorFixture = URL(fileURLWithPath: path)
+        let points: [CGPoint] = [(0, 280), (370, 280), (0, 530), (370, 530), (190, -160)]
+            .map { CGPoint(x: $0.0, y: $0.1) }
+        let nodes = points.enumerated().compactMap { index, point -> CanvasNode? in
+            guard let node = live.createNode(kind: .image, at: point, parentNodeId: nil,
+                                             beginEditing: false, quiet: true) else { return nil }
+            let file = colorFixture.appendingPathComponent("card-\(index).png")
+            var attachment = SlotContent.SlotAttachment(name: file.lastPathComponent, type: .image)
+            attachment.storagePath = file.path
+            guard let saved = store.appendCanvasGeneratedAttachment(attachment, groupId: node.groupId, slot: node.slot)
+            else { return nil }
+            canvas.updateNode(id: node.id) {
+                $0.width = 320; $0.height = 180; $0.outputAttachmentIds = [saved.id.uuidString]
+            }
+            return canvas.node(id: node.id)
+        }
+        guard nodes.count == 5 else { check(false, "four pictures and an independent control were loaded"); return }
+        live.synchronizeMediaLayouts()
+        await settle(1750)
+        let ids = Set(nodes.prefix(4).map(\.id))
+        canvas.selectedNodeIds = ids
+        live.createSelectionPile()
+        await settle(640)
+        guard let pile = canvas.piles.first else { check(false, "four images formed a stack"); return }
+        check(Set(pile.memberIDs) == ids, "only the four image cards are stacked")
+        let folded = CanvasPileGeometry.frame(pile, nodes: canvas.nodes)
+        let focus = CGPoint(x: folded.midX, y: folded.midY - 150)
+        let area = live.canvasContentViewport
+        let center = CGPoint(x: area.midX, y: area.midY - 5)
+        let scale = min(0.73, (area.width - 60) / 710, (area.height - 70) / 750)
+        viewport(zoom: scale, focus: focus, on: center)
+        await settle(240)
+        frame("stacked")
+        let history = canvas.history.count
+        live.unstackPile(pile)
+        check(live.pileLanding?.starts.count == 4, "expand starts a single workspace transition for four cards")
+        await settle(110)
+        frame("expanding")
+        await settle(610)
+        let expanded = canvas.nodes
+        let selection = canvas.selectedNodeIds
+        check(live.pileLanding == nil, "completed expansion discarded every old position")
+        check(selection == ids && canvas.piles.isEmpty && canvas.history.count == history + 1,
+              "expand retains four nodes in one undo step")
+        frame("before-zoom")
+        for cycle in 1...2 {
+            let offscreen = CGPoint(x: focus.x + (cycle == 1 ? -1500 : 1500), y: focus.y + 1300)
+            viewport(zoom: cycle == 1 ? 1.8 : 0.9, focus: offscreen, on: center)
+            await settle(170)
+            check(live.visibleNodes.allSatisfy { !ids.contains($0.id) }, "cycle \(cycle) actually unmounts all four cards")
+            viewport(zoom: scale, focus: focus, on: center)
+            await settle(85)
+            check(ids.isSubset(of: Set(live.visibleNodes.map(\.id))) && live.pileLanding == nil,
+                  "cycle \(cycle) remounts all four cards without restarting the transition")
+            frame("return-\(cycle)-early")
+            await settle(105)
+            frame("return-\(cycle)-middle")
+            await settle(390)
+        }
+        check(canvas.nodes == expanded && canvas.selectedNodeIds == selection && canvas.history.count == history + 1,
+              "leaving and re-entering the view does not write node positions")
+        check(canvas.undo() != nil && canvas.piles == [pile], "undo restores the original stack")
+        await settle(110)
+        check(canvas.redo() != nil && canvas.piles.isEmpty && canvas.nodes == expanded && live.pileLanding == nil,
+              "redo restores the same expanded positions without a stale animation")
         complete = true
     }
 }

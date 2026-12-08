@@ -1,0 +1,1 @@
+import{i as t}from"./c-bnmqau4e.js";import{c as a,g as o,a as r,o as s}from"./c-bnmqau4e.js";import"./c-k1w3qj04.js";import"./c-lecj1yhq.js";import"./c-e687b0by.js";import"./c-d8ju92e7.js";import"./c-gu6yfben.js";t();export{a as createOtb,o as getOtb,r as install,s as otb};

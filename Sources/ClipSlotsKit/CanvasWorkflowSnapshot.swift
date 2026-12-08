@@ -80,7 +80,7 @@ public enum CanvasWorkflowResolver {
 
     public static func resolve(_ fact: CanvasWorkflowFacts, all: [String: CanvasWorkflowFacts],
                                edges: [CanvasEdge], model: CrateModelCatalog.ModelInfo? = nil,
-                               reusingSeed: Bool = false) -> Plan {
+                               reusingSeed: Bool = false, polishingText: Bool = false) -> Plan {
         let node = fact.node
         let incoming = CanvasEdgeGraph.incoming(of: node.id, edges: edges)
             .filter { $0.purpose.isGenerationDependency && $0.fromNodeId != node.generationSourceID }
@@ -107,7 +107,7 @@ public enum CanvasWorkflowResolver {
             reasons.append("部分上游节点不可读取，请检查来源")
         }
         var fragments = resolved.bindings.filter { $0.text != nil }
-        if node.kind == .text {
+        if node.kind == .text || polishingText {
             // Text optimization consumes all upstream text, regardless of an edge's media role.
             fragments = incoming.compactMap { edge in
                 guard let text = all[edge.fromNodeId]?.body, !text.isEmpty else { return nil }
@@ -127,13 +127,14 @@ public enum CanvasWorkflowResolver {
         }
         if let reason = resolved.blockingReason { reasons.append(reason) }
         if fact.inputImagePaths.count < fact.expectedInputImages { reasons.append("本节点有参考图片不可用") }
-        let prompt = CanvasEdgeInputs.mergedPrompt(own: fact.body, upstream: resolved.promptFragments)
+        let scenePrompt = CanvasEdgeInputs.mergedPrompt(own: fact.body, upstream: resolved.promptFragments)
+        let prompt = node.guidedGenerationPrompt(scenePrompt)
         if node.generationProvider == .byteartist {
             return Plan(edgeInputs: resolved, prompt: prompt, fragments: fragments,
                         imageRequest: nil, videoRequest: nil, blockingReasons: reasons,
                         providerImages: CanvasEdgeInputs.imageReferences(edgeInputs: resolved, slotImages: fact.inputImagePaths))
         }
-        if prompt.isEmpty { reasons.append(CrateRequestError.emptyPrompt.userMessage) }
+        if scenePrompt.isEmpty { reasons.append(CrateRequestError.emptyPrompt.userMessage) }
         // Node count is a batch setting. Each task owns one node and submits once.
         var image: CrateImageRequest?
         var video: CrateVideoRequest?
@@ -236,9 +237,23 @@ public struct CanvasWorkflowSnapshot: Codable, Equatable {
             var config = fact.node
             config.generationRawOutput = nil
             config.generationDiagnostic = nil
+            func portableValue(_ value: String) -> String {
+                paths[value] ?? ((value.hasPrefix("/") || value.hasPrefix("file:")) ? "local-file-required" : value)
+            }
             for workflow in config.byteArtist.drafts.keys {
-                let fields = config.byteArtist.drafts[workflow]?.fields.mapValues {
-                    paths[$0] ?? (($0.hasPrefix("/") || $0.hasPrefix("file:")) ? "local-file-required" : $0)
+                let isModel = workflow.hasPrefix("native|model:")
+                let fields = config.byteArtist.drafts[workflow]?.fields.mapValues { value -> String in
+                    guard isModel, let items = (try? JSONValue.decode(jsonText: value))?.arrayValue else {
+                        return portableValue(value)
+                    }
+                    let safe = items.map { item -> JSONValue in
+                        if let value = item.stringValue { return .string(portableValue(value)) }
+                        if var object = item.objectValue, let value = object["id"]?.stringValue {
+                            object["id"] = .string(portableValue(value)); return .object(object)
+                        }
+                        return item
+                    }
+                    return (try? JSONValue.array(safe).encodedText()) ?? "[]"
                 } ?? [:]
                 config.byteArtist.drafts[workflow]?.fields = fields
             }

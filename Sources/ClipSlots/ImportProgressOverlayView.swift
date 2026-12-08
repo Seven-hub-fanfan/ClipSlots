@@ -35,7 +35,7 @@ struct ImportProgressOverlayView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "square.and.arrow.down.fill")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.accentColor)
+                        .foregroundColor(AppTheme.minimalControlInk)
                     Text(progress.title)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(.primary)

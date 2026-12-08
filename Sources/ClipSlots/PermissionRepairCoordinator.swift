@@ -13,7 +13,7 @@ enum PermissionRepairCoordinator {
 
     static func arguments(for permission: AppPermission, bundleID: String) throws -> [String] {
         guard bundleID == bundleIdentifier else {
-            throw Failure(message: "此副本不是正式安装的 ClipSlots，未清除任何授权。")
+            throw Failure(message: "此副本不是正式安装的 ClipFlow，未清除任何授权。")
         }
         return ["reset", permission == .accessibility ? "Accessibility" : "ScreenCapture", bundleID]
     }
@@ -21,9 +21,9 @@ enum PermissionRepairCoordinator {
     static func reset(_ permission: AppPermission) async throws {
         let bundle = Bundle.main
         let arguments = try arguments(for: permission, bundleID: bundle.bundleIdentifier ?? "")
-        guard PermissionApplicationFile.currentURL?.resolvingSymlinksInPath().path
-                == "/Applications/ClipSlots.app" else {
-            throw Failure(message: "请先将 ClipSlots 安装到「应用程序」，再修复此项授权。")
+        guard let path = PermissionApplicationFile.currentURL?.resolvingSymlinksInPath().path,
+              ["/Applications/ClipFlow.app", "/Applications/ClipSlots.app"].contains(path) else {
+            throw Failure(message: "请先将 ClipFlow 安装到「应用程序」，再修复此项授权。")
         }
         do {
             let output = try await ToolProcess.run("/usr/bin/tccutil", arguments,

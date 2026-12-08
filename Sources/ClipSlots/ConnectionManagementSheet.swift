@@ -23,6 +23,10 @@ struct ConnectionManagementSheet: View {
         }
         // v2.9.18: 外层内边距统一到 AppTheme.sheetPadding（取代 18）。
         .padding(AppTheme.sheetPadding)
+        .background(AppTheme.windowBackground)
+        .tint(AppTheme.minimalControlInk)
+        .accentColor(AppTheme.minimalControlInk)
+        .buttonStyle(AppControlButtonStyle())
         .sheet(isPresented: $showingExportScopeSheet) {
             ConnectionExportScopeSheet(
                 suppressNextTime: $suppressExportConnectionsPanel,
@@ -57,7 +61,7 @@ struct ConnectionManagementSheet: View {
             }
             Spacer()
             Button("完成") { dismiss() }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(AppControlButtonStyle(role: .primary))
         }
     }
 
@@ -116,7 +120,7 @@ struct ConnectionManagementSheet: View {
                 } label: {
                     Label("添加连接", systemImage: "plus")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(AppControlButtonStyle(role: .primary))
                 .disabled(fromSlot == toSlot)
             }
         }

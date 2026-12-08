@@ -1,5 +1,6 @@
 import Foundation
 import ClipSlotsKit
+import CryptoKit
 
 let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let environment = ProcessInfo.processInfo.environment
@@ -28,6 +29,54 @@ func contents(_ group: String) -> Bool {
         content.attachments[0].resolveData() == Data("附件完整性".utf8) &&
         content.attachments[1].resolveData() == Data()
 }
+func importTempDirectories() throws -> Set<String> {
+    Set(try fm.contentsOfDirectory(atPath: fm.temporaryDirectory.path)
+        .filter { $0.hasPrefix("clipslotspack_in_") })
+}
+
+#if !BASELINE
+func sha256(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+if let samples = environment["CLIPSLOTS_COMPRESSION_SAMPLES"] {
+    let specs = try JSONDecoder().decode([[String: String]].self, from: Data(contentsOf: URL(fileURLWithPath: samples)))
+    var results: [[String: Any]] = []
+    let page = try storage.createPage(name: "Compression benchmark", withDefaultGroup: false).page
+    let group = try storage.createSpecialSlot(name: "Real samples", pageId: page.id)
+    let exporter = PackExporter(maxChildSlots: 1, appVersion: "2.17.192")
+    for spec in specs {
+        let path = URL(fileURLWithPath: spec["path"]!)
+        let bytes = try Data(contentsOf: path)
+        let originalHash = sha256(bytes)
+        var content = SlotContent()
+        content.attachments = [.init(name: spec["name"]!, type: .file, path: path.path)]
+        precondition(storage.set(1, content: content, in: group.id))
+        for level in PackCompressionLevel.allCases {
+            let selection = PackExportSelection(pages: [.init(page: page, groups: [group])], compression: level)
+            let destination = root.appendingPathComponent("\(spec["id"]!)-\(level.rawValue).clipslotspack")
+            let start = Date()
+            let result = try exporter.export(selection, to: destination)
+            let elapsed = Date().timeIntervalSince(start)
+            precondition(result.failedAttachments.isEmpty)
+            let imported = try importFile(destination, limit: 1)
+            storage.invalidateContentCaches()
+            let restored = storage.get(1, in: group.id).attachments.first
+            precondition(imported.errors.isEmpty && restored?.name == spec["name"]!)
+            precondition(restored?.resolveData().map(sha256) == originalHash)
+            let unchangedSourceHash = sha256(try Data(contentsOf: path))
+            precondition(unchangedSourceHash == originalHash)
+            results.append(["sample": spec["id"]!, "name": spec["name"]!, "mode": level.rawValue,
+                "rawBytes": bytes.count, "archiveBytes": result.archiveBytes, "seconds": elapsed,
+                "sourceSHA256": originalHash, "restoredSHA256": originalHash,
+                "archive": destination.path, "lossless": true])
+        }
+    }
+    let remaining = try importTempDirectories()
+    precondition(remaining.isEmpty)
+    try JSONSerialization.data(withJSONObject: results, options: [.prettyPrinted, .sortedKeys])
+        .write(to: root.appendingPathComponent("benchmark.json"))
+    print("Real-file compression benchmark: \(results.count) lossless round trips passed")
+    exit(0)
+}
+#endif
 
 let page = try storage.createPage(name: "Transfer", withDefaultGroup: false).page
 let group = try storage.createSpecialSlot(name: "Media", pageId: page.id)
@@ -118,14 +167,18 @@ record("smaller slot configuration rejects instead of truncating") {
 }
 record("larger slot configuration compatible") { try importFile(source, limit: 20).importedSlots == 2 }
 record("page skip preserves data") {
+    let before = try importTempDirectories()
     let result = try PackImporter(maxChildSlots: 10).importPack(from: source,
         resolvePageConflict: { _ in .skip }, resolveGroupConflict: { _, _ in .skip })
-    return result.importedSlots == 0 && contents(group.id)
+    let after = try importTempDirectories()
+    return result.importedSlots == 0 && contents(group.id) && after == before
 }
 record("group skip preserves data") {
+    let before = try importTempDirectories()
     let result = try PackImporter(maxChildSlots: 10).importPack(from: source,
         resolvePageConflict: { _ in .overwrite }, resolveGroupConflict: { _, _ in .skip })
-    return result.skippedGroups == 1 && result.importedSlots == 0 && contents(group.id)
+    let after = try importTempDirectories()
+    return result.skippedGroups == 1 && result.importedSlots == 0 && contents(group.id) && after == before
 }
 record("long unicode attachment filename roundtrip") {
     var value = SlotContent()
@@ -139,6 +192,81 @@ record("long unicode attachment filename roundtrip") {
     return attachment?.name == name && attachment?.resolveData() == Data("long filename".utf8)
 }
 #if !BASELINE
+record("a clean library has no persistent extraction directory after importing") {
+    !fm.fileExists(atPath: ClipSlotsPaths.dataRoot.appendingPathComponent("imported_attachments").path)
+}
+record("repeated imports remove extraction and leave the old import pool alone") {
+    let pool = ClipSlotsPaths.dataRoot.appendingPathComponent("imported_attachments")
+    try fm.createDirectory(at: pool, withIntermediateDirectories: true)
+    let existing = pool.appendingPathComponent("existing-legacy-file.txt")
+    let legacyBytes = Data("keep historical file".utf8)
+    try legacyBytes.write(to: existing)
+    let poolBefore = try fm.contentsOfDirectory(atPath: pool.path).sorted()
+    let tempBefore = try importTempDirectories()
+    let packBytes = try Data(contentsOf: source)
+    // The originally exported empty file is no longer empty. Imported bytes
+    // and paste must still come from the pack, not from this local path.
+    try Data("changed after export".utf8).write(to: empty)
+    defer { try? Data().write(to: empty) }
+    for _ in 0..<3 {
+        guard try importFile(source).importedSlots == 2, contents(group.id) else { return false }
+        storage.invalidateContentCaches()
+        let attachments = storage.get(1, in: group.id).attachments
+        let managed = ClipSlotsPaths.specialSlots.appendingPathComponent(group.id)
+            .appendingPathComponent("1/attachments").path
+        guard attachments.count == 2, attachments.allSatisfy({
+            $0.path == nil && $0.originalPath == nil &&
+            $0.storageFileURL?.deletingLastPathComponent().path == managed
+        }), let pasted = attachments[1].materializedFileURL(),
+            pasted.lastPathComponent == "empty.txt", try Data(contentsOf: pasted).isEmpty else { return false }
+    }
+    return try fm.contentsOfDirectory(atPath: pool.path).sorted() == poolBefore &&
+        Data(contentsOf: existing) == legacyBytes && Data(contentsOf: source) == packBytes &&
+        importTempDirectories() == tempBefore
+}
+record("larger attachment and text bytes survive extraction cleanup and re-export") {
+    let payload = root.appendingPathComponent("large-sample.bin")
+    try Data("pack-media".utf8).write(to: payload)
+    let handle = try FileHandle(forWritingTo: payload)
+    try handle.truncate(atOffset: 24 * 1024 * 1024)
+    try handle.close()
+    var media = SlotContent()
+    media.attachments = [
+        .init(name: "large-sample.bin", type: .file, path: payload.path),
+        .init(name: "notes.txt", type: .text, data: Data("内嵌文本".utf8))
+    ]
+    guard storage.set(4, content: media, in: group.id) else { return false }
+    let largePack = root.appendingPathComponent("with-media.clipslotspack")
+    let secondPack = root.appendingPathComponent("with-media-reexported.clipslotspack")
+    let before = try importTempDirectories()
+    try exporter.export(selection, to: largePack)
+    _ = try importFile(largePack)
+    try fm.removeItem(at: payload)
+    let exportedAgain = try exporter.export(selection, to: secondPack)
+    _ = try importFile(secondPack)
+    storage.invalidateContentCaches()
+    let stored = storage.get(4, in: group.id).attachments
+    guard stored.count == 2, let bytes = stored[0].storageFileURL else { return false }
+    let reopened = try FileHandle(forReadingFrom: bytes)
+    defer { try? reopened.close() }
+    let fileSize = try bytes.resourceValues(forKeys: [.fileSizeKey]).fileSize
+    let header = try reopened.read(upToCount: 10)
+    return try exportedAgain.failedAttachments.isEmpty && fileSize == 24 * 1024 * 1024 &&
+        header == Data("pack-media".utf8) && stored[1].resolveTextString() == "内嵌文本" &&
+        importTempDirectories() == before
+}
+record("missing required attachment source cannot replace existing slot data") {
+    let before = storage.get(1, in: group.id)
+    var replacement = SlotContent()
+    let attachment = SlotContent.SlotAttachment(name: "missing.data", type: .file)
+    replacement.attachments = [attachment]
+    let missing = root.appendingPathComponent("absent.dat")
+    guard !storage.set(1, content: replacement, in: group.id, attachmentSources: [attachment.id: missing]) else {
+        return false
+    }
+    storage.invalidateContentCaches()
+    return storage.get(1, in: group.id).contentId == before.contentId && contents(group.id)
+}
 record("multi-selection recognizes every renamed pack") {
     PackImportSelection.classify(renamed, maxChildSlots: 10).allSatisfy {
         if case .pack = $0 { return true }; return false
@@ -164,6 +292,57 @@ record("expansion budget rejects before writing") {
 record("entry budget rejects before writing") {
     rejects { try PackArchive.read(source, limits: .init(entries: 2)) }
 }
+record("default export chooses maximum compression") { selection.compression == .maximum }
+let textBytes = Data((0..<7000).map { "槽位记录 \($0 % 127)：标题、正文与无损原文件，分组编号 \($0 % 19)。\n" }.joined().utf8)
+var generator: UInt64 = 0x1234567890abcdef
+let randomBytes = Data((0..<131072).map { _ -> UInt8 in
+    generator ^= generator << 13; generator ^= generator >> 7; generator ^= generator << 17
+    return UInt8(truncatingIfNeeded: generator)
+})
+var compressionContent = SlotContent()
+compressionContent.attachments = [
+    .init(name: "可压缩内容.zip", type: .file, data: textBytes),
+    .init(name: "随机内容.bin", type: .file, data: randomBytes)
+]
+precondition(storage.set(5, content: compressionContent, in: group.id))
+var compressionSizes: [PackCompressionLevel: Int64] = [:]
+for level in PackCompressionLevel.allCases {
+    record("\(level.rawValue) compression restores every attachment SHA-256") {
+        let pack = root.appendingPathComponent("compression-\(level.rawValue).clipslotspack")
+        let before = try importTempDirectories()
+        var progress: [(Int, Int, String)] = []
+        // Inherited CLI options must not silently change the selected compression.
+        setenv("ZIPOPT", "-0", 1)
+        defer { unsetenv("ZIPOPT") }
+        let result = try exporter.export(.init(pages: selection.pages, compression: level), to: pack) {
+            progress.append(($0, $1, $2))
+        }
+        compressionSizes[level] = result.archiveBytes
+        let packageHash = sha256(try Data(contentsOf: pack))
+        _ = try importFile(pack)
+        storage.invalidateContentCaches()
+        let attachments = storage.get(5, in: group.id).attachments
+        let unpacked = attachments.compactMap { $0.resolveData().map(sha256) }
+        let expected = [textBytes, randomBytes].map(sha256)
+        let metadata = try PackImporter(maxChildSlots: 10).readManifest(from: pack)
+        let size = try pack.resourceValues(forKeys: [.fileSizeKey]).fileSize
+        return try unpacked == expected && attachments.map(\.name) == compressionContent.attachments.map(\.name) &&
+            result.failedAttachments.isEmpty && result.archiveBytes == Int64(size ?? 0) &&
+            metadata.version == "1.0" && importTempDirectories() == before &&
+            sha256(Data(contentsOf: pack)) == packageHash &&
+            progress.contains { $0.0 == 0 && $0.1 == 0 && $0.2.contains("压缩") }
+    }
+}
+record("maximum compresses the text fixture more than fast") {
+    guard let fast = compressionSizes[.fast], let maximum = compressionSizes[.maximum] else { return false }
+    return maximum < fast
+}
+record("export staging is removed after success and destination failure") {
+    let temporary = try fm.contentsOfDirectory(atPath: fm.temporaryDirectory.path)
+    let output = try fm.contentsOfDirectory(atPath: root.path)
+    return !temporary.contains { $0.hasPrefix("clipslotspack_") } &&
+        !output.contains { $0.hasPrefix(".clipslotspack_out_") }
+}
 #endif
 // Force a late failure after overwriting the first group, then ensure the old
 // bytes and label are restored and independent imported attachments are removed.
@@ -180,10 +359,13 @@ precondition(storage.setLabel(1, label: "original label", in: group.id))
 let attachmentRoot = ClipSlotsPaths.dataRoot.appendingPathComponent("imported_attachments")
 let filesBefore = Set((try? fm.contentsOfDirectory(atPath: attachmentRoot.path)) ?? [])
 record("late overwrite failure rolls back content and attachments") {
+    let tempBefore = try importTempDirectories()
     let failed = rejects { _ = try importFile(two) }
+    let tempAfter = try importTempDirectories()
     return failed && storage.get(1, in: group.id).items.first?.first?.data == Data("original".utf8) &&
         storage.getLabel(1, in: group.id) == "original label" &&
-        filesBefore == Set((try? fm.contentsOfDirectory(atPath: attachmentRoot.path)) ?? [])
+        filesBefore == Set((try? fm.contentsOfDirectory(atPath: attachmentRoot.path)) ?? []) &&
+        tempAfter == tempBefore
 }
 record("interrupted import preserves original backup") {
     let backup = ClipSlotsPaths.specialSlots.appendingPathComponent(".import_backup_\(group.id)_\(UUID().uuidString)")

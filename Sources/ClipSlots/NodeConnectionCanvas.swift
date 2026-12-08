@@ -52,17 +52,18 @@ struct NodeConnectionCanvas: View {
         // v2.7.3: avoid drawing a long line from the canvas edge when frames are not ready.
         guard start.x.isFinite, start.y.isFinite, end.x.isFinite, end.y.isFinite else { return }
         let path = nodeConnectionPath(start: start, startPort: drag.fromPort, end: end, endPort: endPort)
+        let color = SlotConnectionColor.color(for: map.colorId(for: drag.fromSlot) ?? map.nextAvailableColorId())
         // v2.16.3：拖线预览与成品线保持同一套轻量语言。命中目标时提亮，
         // 悬空时用短疏虚线表达“还没落地”，避免旧版粗蓝箭头的工程图感。
         if snapped {
             context.stroke(path,
-                           with: .color(.white.opacity(0.86)),
+                           with: .color(color.opacity(0.86)),
                            style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
             context.fill(Path(ellipseIn: CGRect(x: end.x - 3.5, y: end.y - 3.5, width: 7, height: 7)),
-                         with: .color(.white.opacity(0.86)))
+                         with: .color(color.opacity(0.86)))
         } else {
             context.stroke(path,
-                           with: .color(.white.opacity(0.46)),
+                           with: .color(color.opacity(0.46)),
                            style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round, dash: [3, 6]))
         }
     }

@@ -26,9 +26,7 @@ struct CanvasAddNodeMenu: View {
         case video
         case slot
         case audio
-        case threeD
         case timeline
-        case stage
         case upload
 
         var id: String { rawValue }
@@ -40,9 +38,7 @@ struct CanvasAddNodeMenu: View {
             case .video: return "视频"
             case .slot: return "槽位节点"
             case .audio: return "音频"
-            case .threeD: return "3D"
             case .timeline: return "剪辑时间线"
-            case .stage: return "3D 片场"
             case .upload: return "上传"
             }
         }
@@ -53,17 +49,6 @@ struct CanvasAddNodeMenu: View {
 
         var isAvailable: Bool { true }
 
-        var subtitle: String {
-            switch self {
-            case .text: return "将画面想法优化为生图 Prompt"
-            case .audio: return "音乐、配音与音效"
-            case .threeD: return "3D 对象与高斯世界"
-            case .timeline: return "串联片段，剪辑与合并导出"
-            case .stage: return "布置场景，规划相机镜头"
-            default: return ""
-            }
-        }
-
         var symbol: String {
             switch self {
             case .text: return "text.alignleft"
@@ -71,9 +56,7 @@ struct CanvasAddNodeMenu: View {
             case .video: return "film"
             case .slot: return "square.grid.2x2"
             case .audio: return "waveform"
-            case .threeD: return "cube"
             case .timeline: return "film"
-            case .stage: return "globe"
             case .upload: return "square.and.arrow.up"
             }
         }
@@ -87,20 +70,21 @@ struct CanvasAddNodeMenu: View {
 
     @State private var hovered: Choice? = nil
 
-    /// 菜单宽度。够放两行文字（标题 + 说明）而不换行，再宽就会盖住半张画布。
+    /// Keep the same menu and hit areas for all entries.
     static let width: CGFloat = 260
-    static func height(parentCount: Int, upstream: Bool = false) -> CGFloat { upstream ? 160 : parentCount > 0 ? 304 : 596 }
+    static func height(parentCount: Int, upstream: Bool = false) -> CGFloat {
+        upstream ? 160 : parentCount > 1 ? 304 : parentCount > 0 ? 250 : 488
+    }
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 2) {
                 sectionTitle(upstream ? "添加上下文" : parentCount > 1 ? "引用所有选中的节点生成" : (parentCount == 1 ? "引用该节点生成" : "添加节点"))
-                ForEach(upstream ? [Choice.text, .image] : [Choice.text, .image, .video, .audio, .threeD]) { row($0) }
+                ForEach(upstream ? [Choice.text, .image] : [Choice.text, .image, .video, .audio]) { row($0) }
                 if parentCount > 1 && !upstream { row(.timeline) }
                 if parentCount == 0 && !upstream {
                     sectionTitle("辅助工具")
                     row(.timeline)
-                    row(.stage)
                     row(.slot)
                     sectionTitle("添加资源")
                     row(.upload)
@@ -157,7 +141,7 @@ struct CanvasAddNodeMenu: View {
                     AppLocalizedText(upstream ? (choice == .text ? "文本生成" : "图片处理") : choice.title(referencing: parentCount > 0))
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(TapSkin.ink)
-                    if upstream || !choice.subtitle.isEmpty { AppLocalizedText(upstream ? (choice == .text ? "生成或编辑文本" : "生成或上传图片") : choice.subtitle)
+                    if upstream { AppLocalizedText(choice == .text ? "生成或编辑文本" : "生成或上传图片")
                         .font(.system(size: 11))
                         .foregroundColor(TapSkin.secondaryInk)
                         .lineLimit(2)
@@ -184,6 +168,7 @@ struct CanvasAddNodeMenu: View {
         .disabled(!choice.isAvailable)
         .opacity(choice.isAvailable ? 1 : 0.4)
         .localizedHelp(choice.isAvailable ? choice.title(referencing: parentCount > 0) : "\(choice.title)暂未接入")
+        .accessibilityIdentifier("canvas-add-node-\(choice.rawValue)")
         .canvasControlRegion("add-menu-row-\(choice.rawValue)")
         .onHover { hovered = $0 ? choice : (hovered == choice ? nil : hovered) }
     }

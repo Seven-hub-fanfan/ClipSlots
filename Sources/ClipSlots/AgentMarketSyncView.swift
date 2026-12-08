@@ -399,7 +399,7 @@ struct AgentSyncedAppMarketView: View {
             if !category.isEmpty && item.raw["business_scenario"]?.stringValue != category { return false }
             let terms = item.raw["search_terms"]?.arrayValue ?? []
             let keywords = terms.compactMap { $0.stringValue }.joined(separator: " ")
-            let searchable = [item.title, item.summary, item.name, keywords].joined(separator: " ")
+            let searchable = [item.presentationTitle(), item.summary, item.name, keywords].joined(separator: " ")
             return search.isEmpty || searchable.localizedCaseInsensitiveContains(search)
         }
     }
@@ -447,15 +447,15 @@ struct AgentSyncedAppMarketView: View {
                 if selection == nil { onClose() } else { selection = nil; notice = nil }
             } label: { Image(systemName: "chevron.left").frame(width: 26, height: 28) }
                 .buttonStyle(.plain).accessibilityIdentifier(selection == nil ? "agent-market-close" : "market-sync-back")
-            Text("应用市场").font(.system(size: 16, weight: .semibold))
+            AppLocalizedText("应用市场").font(.system(size: 16, weight: .semibold))
             Spacer(minLength: 0)
             if sync.isRefreshing { ProgressView().controlSize(.small) }
             Button { Task { await sync.refresh(force: true) } } label: { Image(systemName: "arrow.clockwise") }
-                .buttonStyle(.plain).disabled(sync.isRefreshing).help("同步目录、配置和技能")
+                .buttonStyle(.plain).disabled(sync.isRefreshing).localizedHelp("同步目录、配置和技能")
                 .accessibilityIdentifier("market-sync-refresh")
             Menu {
-                Button("本地技能与画布 MCP") { local = true }
-                if selected != nil { Button("图标与封面") { configure = true }.disabled(isReadOnly) }
+                Button(localized: "本地技能与画布 MCP") { local = true }
+                if selected != nil { Button(localized: "图标与封面") { configure = true }.disabled(isReadOnly) }
             } label: { Image(systemName: "ellipsis").frame(width: 24, height: 28) }
                 .menuStyle(.borderlessButton).fixedSize()
         }.padding(.horizontal, 12).frame(height: 48)
@@ -464,7 +464,7 @@ struct AgentSyncedAppMarketView: View {
         VStack(spacing: 0) {
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(TapSkin.secondaryInk)
-                TextField("搜索应用和技能", text: $search).textFieldStyle(.plain)
+                TextField(localized: "搜索应用和技能", text: $search).textFieldStyle(.plain)
                     .accessibilityIdentifier("market-sync-search")
                 if !search.isEmpty { Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain) }
             }.font(.system(size: 12)).padding(10).background(fill, in: RoundedRectangle(cornerRadius: 10)).padding(16)
@@ -491,9 +491,9 @@ struct AgentSyncedAppMarketView: View {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if let error = sync.error { Text(error).font(.system(size: 11)).foregroundStyle(.orange).accessibilityIdentifier("market-sync-error") }
                     HStack {
-                        Text(sync.snapshot?.accountStatus ?? "正在读取配置…").font(.system(size: 10))
+                        AppLocalizedText(content: { language in sync.snapshot?.accountStatus ?? AppInterfaceStrings.text("正在读取配置…", language: language) }).font(.system(size: 10))
                         Spacer()
-                        Text("\(items.count) 项").font(.system(size: 10))
+                        AppLocalizedText("%@ 项", localizedArguments: { language in [String(describing: (items.count))] }).font(.system(size: 10))
                     }.foregroundStyle(TapSkin.secondaryInk).accessibilityIdentifier("market-sync-status")
                     if tab == "全部", category.isEmpty, search.isEmpty, !featured.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -505,7 +505,7 @@ struct AgentSyncedAppMarketView: View {
                                         }.buttonStyle(.plain).accessibilityIdentifier("market-sync-featured-" + item.name)
                                         HStack {
                                             Button { open(item) } label: {
-                                                Text(clean(item.title)).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                                                AppLocalizedText { clean(item.presentationTitle(language: $0)) }.font(.system(size: 12, weight: .semibold)).lineLimit(1)
                                             }.buttonStyle(.plain)
                                             Spacer(minLength: 0)
                                             MarketAddButton(item: item, sync: sync, model: model, isReadOnly: isReadOnly, onUse: onUse)
@@ -525,10 +525,10 @@ struct AgentSyncedAppMarketView: View {
                         }
                     }
                     if filtered.isEmpty && !sync.isRefreshing {
-                        Text("没有匹配的应用或技能").font(.system(size: 12)).foregroundStyle(TapSkin.secondaryInk)
+                        AppLocalizedText("没有匹配的应用或技能").font(.system(size: 12)).foregroundStyle(TapSkin.secondaryInk)
                             .padding(.vertical, 40).accessibilityIdentifier("market-sync-empty")
                     }
-                    Button { local = true } label: { Label("本地技能与画布 MCP", systemImage: "point.3.connected.trianglepath.dotted") }
+                    Button { local = true } label: { Label(localized: "本地技能与画布 MCP", systemImage: "point.3.connected.trianglepath.dotted") }
                         .buttonStyle(.plain).font(.system(size: 12)).padding(.vertical, 12)
                 }.padding(.horizontal, 16).padding(.bottom, 16)
             }
@@ -546,7 +546,7 @@ struct AgentSyncedAppMarketView: View {
                 HStack(alignment: .top, spacing: 11) {
                     MarketArtwork(item: item, sync: sync).frame(width: 38, height: 38)
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(clean(item.title)).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        AppLocalizedText { clean(item.presentationTitle(language: $0)) }.font(.system(size: 12, weight: .semibold)).lineLimit(1)
                         Text(clean(item.summary)).font(.system(size: 10)).foregroundStyle(TapSkin.secondaryInk).lineLimit(2)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.contentShape(Rectangle())
@@ -567,28 +567,28 @@ struct AgentSyncedAppMarketView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     MarketArtwork(item: item, sync: sync, isCover: true).frame(height: 148)
                     HStack(alignment: .top) {
-                        Text(clean(item.title)).font(.system(size: 22, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
+                        AppLocalizedText { clean(item.presentationTitle(language: $0)) }.font(.system(size: 22, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
                         Button { configure = true } label: { Image(systemName: "slider.horizontal.3") }.buttonStyle(.plain)
-                            .disabled(isReadOnly).help("图标与封面配置").accessibilityIdentifier("market-sync-presentation")
+                            .disabled(isReadOnly).localizedHelp("图标与封面配置").accessibilityIdentifier("market-sync-presentation")
                     }
                     Text(clean(item.summary)).font(.system(size: 12)).foregroundStyle(TapSkin.secondaryInk)
                     if let markdown = sync.snapshot?.markdown(for: item) {
-                        DisclosureGroup("Skill 正文") {
+                        DisclosureGroup(localizedContent: { language in AppInterfaceStrings.text("Skill 正文", language: language) }) {
                             ScrollView { Text(markdown).font(.system(size: 11)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
                                 .frame(maxHeight: 220)
                         }.font(.system(size: 12)).accessibilityIdentifier("market-sync-markdown")
                     } else {
-                        Text(item.kind == "app" ? "应用的远端连接器需在来源应用中配置；此处可使用已同步的创作入口。"
+                        AppLocalizedText(item.kind == "app" ? "应用的远端连接器需在来源应用中配置；此处可使用已同步的创作入口。"
                              : "目录已同步，尚未取得此 Skill 正文。").font(.system(size: 11)).foregroundStyle(TapSkin.secondaryInk)
                             .accessibilityIdentifier("market-sync-unavailable-skill")
                     }
-                    DisclosureGroup("使用指南") { guide(item) }.font(.system(size: 12))
+                    DisclosureGroup(localizedContent: { language in AppInterfaceStrings.text("使用指南", language: language) }) { guide(item) }.font(.system(size: 12))
                     VStack(alignment: .leading, spacing: 0) {
                       Button { showForm.toggle() } label: {
                           HStack(spacing: 6) {
                               Image(systemName: showForm ? "chevron.down" : "chevron.right")
                                   .font(.system(size: 10)).foregroundStyle(TapSkin.secondaryInk)
-                              Text("填写创作需求")
+                              AppLocalizedText("填写创作需求")
                               Spacer()
                           }.contentShape(Rectangle())
                       }.buttonStyle(.plain).accessibilityIdentifier("market-sync-form")
@@ -601,7 +601,7 @@ struct AgentSyncedAppMarketView: View {
                                 .font(.system(size: 12, weight: .medium))
                             if let options = field["options"]?.arrayValue, !options.isEmpty {
                                 Picker("", selection: Binding(get: { values[id] ?? "" }, set: { values[id] = $0 })) {
-                                    Text("请选择").tag("")
+                                    AppLocalizedText("请选择").tag("")
                                     ForEach(Array(options.enumerated()), id: \.offset) { _, option in
                                         Text(option["label"]?.stringValue ?? option.stringValue ?? "")
                                             .tag(option["value"]?.stringValue ?? option.stringValue ?? "")
@@ -614,28 +614,28 @@ struct AgentSyncedAppMarketView: View {
                             }
                         }
                     }
-                    TextField(item.starter.isEmpty ? "你的创作需求" : "补充要求（选填）", text: $text, axis: .vertical)
+                    TextField(localized: item.starter.isEmpty ? "你的创作需求" : "补充要求（选填）", text: $text, axis: .vertical)
                         .textFieldStyle(.roundedBorder).lineLimit(3...8).accessibilityIdentifier("market-sync-prompt")
                     HStack {
-                        Button { model.chooseAttachments() } label: { Label("添加资料", systemImage: "paperclip") }
+                        Button { model.chooseAttachments() } label: { Label(localized: "添加资料", systemImage: "paperclip") }
                             .disabled(isReadOnly || model.isImportingAttachments)
                         Spacer()
-                        Text("\(model.draftAttachments.count + model.draftReferences.count) 个参考").foregroundStyle(TapSkin.secondaryInk)
+                        AppLocalizedText("%@ 个参考", localizedArguments: { language in [String(describing: (model.draftAttachments.count + model.draftReferences.count))] }).foregroundStyle(TapSkin.secondaryInk)
                     }.font(.system(size: 11))
-                      Button("引用并带入需求") { use(item, includeForm: true) }
+                      Button(localized: "引用并带入需求") { use(item, includeForm: true) }
                         .disabled(isReadOnly || working || model.isAddingSkill)
                         .accessibilityIdentifier("market-sync-use-form")
                       }.padding(.top, 10)
                       }
                     }.font(.system(size: 12))
-                    DisclosureGroup("应用配置") {
+                    DisclosureGroup(localizedContent: { language in AppInterfaceStrings.text("应用配置", language: language) }) {
                         VStack(alignment: .leading, spacing: 8) {
                             if let recommended = item.raw["recommended_model"] {
-                                Text("推荐模型：" + clean(recommended["display_name"]?.stringValue ?? recommended["id"]?.stringValue ?? ""))
+                                AppLocalizedText("推荐模型：%@", clean(recommended["display_name"]?.stringValue ?? recommended["id"]?.stringValue ?? ""))
                             }
-                            Text("图标：" + (item.iconURL == nil ? "来源默认样式" : "来源图片"))
-                            if let style = item.iconStyle { Text("图标样式：" + style) }
-                            Text("目录版本：" + (sync.snapshot?.version ?? ""))
+                            AppLocalizedText("图标：%@", localizedArguments: { language in [AppInterfaceStrings.text(item.iconURL == nil ? "来源默认样式" : "来源图片", language: language)] })
+                            if let style = item.iconStyle { AppLocalizedText("图标样式：%@", style) }
+                            AppLocalizedText("目录版本：%@", sync.snapshot?.version ?? "")
                             ForEach(["capabilities", "connectors", "library", "collection", "preset_gallery", "influencer_studio"], id: \.self) { key in
                                 if let value = item.raw[key], value != .array([]) {
                                     DisclosureGroup(configLabel(key)) {
@@ -653,7 +653,7 @@ struct AgentSyncedAppMarketView: View {
             Rectangle().fill(edge).frame(height: 1)
             HStack(spacing: 12) {
                 MarketAddButton(item: item, sync: sync, model: model, isReadOnly: isReadOnly, onUse: onUse)
-                Button(working ? "正在读取…" : "引用到当前对话") { use(item) }
+                Button(localized: working ? "正在读取…" : "引用到当前对话") { use(item) }
                     .font(.system(size: 12, weight: .semibold)).buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("market-sync-use")
             }
@@ -793,8 +793,8 @@ struct MarketAddButton: View {
                 .background(TapSkin.tone(0xeeeeF1, 0x323235), in: RoundedRectangle(cornerRadius: 9))
         }.buttonStyle(.plain).fixedSize()
             .disabled(isReadOnly || busy || (sync.isInstalled(item) && model.isAddingSkill))
-            .help(sync.isInstalled(item) ? (referencesInstalled ? "已添加 · 引用到当前对话" : "已添加") : "添加到 Agent")
-            .accessibilityLabel((sync.isInstalled(item) ? (referencesInstalled ? "引用 " : "已添加 ") : "添加 ") + item.title)
+            .localizedHelp(content: { language in sync.isInstalled(item) ? (referencesInstalled ? AppInterfaceStrings.text("已添加 · 引用到当前对话", language: language) : AppInterfaceStrings.text("已添加", language: language)) : AppInterfaceStrings.text("添加到 Agent", language: language) })
+            .localizedAccessibilityLabel(content: { language in (sync.isInstalled(item) ? (referencesInstalled ? AppInterfaceStrings.text("引用 ", language: language) : AppInterfaceStrings.text("已添加 ", language: language)) : AppInterfaceStrings.text("添加 ", language: language)) + item.presentationTitle(language: language) })
             .accessibilityIdentifier("market-add-" + item.name)
             .onDisappear { task?.cancel() }
     }
@@ -837,11 +837,11 @@ struct AgentApplicationPicker: View {
                     }
                 }.padding(3).background(TapSkin.tone(0xefeff1,0x2b2b2d),in:RoundedRectangle(cornerRadius:10))
                 Button { onMarket() } label: { Image(systemName: "arrow.up.right.square") }
-                    .buttonStyle(.plain).help("打开应用市场").accessibilityIdentifier("market-picker-open-market")
+                    .buttonStyle(.plain).localizedHelp("打开应用市场").accessibilityIdentifier("market-picker-open-market")
             }
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(TapSkin.secondaryInk)
-                TextField("搜索应用和技能", text: $search).textFieldStyle(.plain)
+                TextField(localized: "搜索应用和技能", text: $search).textFieldStyle(.plain)
                     .accessibilityIdentifier("market-picker-search")
             }.padding(10).background(TapSkin.tone(0xf2f2f4, 0x29292c), in: RoundedRectangle(cornerRadius: 9))
             ScrollView {
@@ -861,7 +861,7 @@ struct AgentApplicationPicker: View {
                                 } label: {
                                     HStack(spacing: 7) {
                                         MarketArtwork(item: item, sync: sync).frame(width: 28, height: 28)
-                                        Text(item.title.replacingOccurrences(of: "TapNow", with: "创作平台", options: .caseInsensitive))
+                                        AppLocalizedText(content: { language in item.presentationTitle(language: language).replacingOccurrences(of: "TapNow", with: AppInterfaceStrings.text("创作平台", language: language), options: .caseInsensitive) })
                                             .font(.system(size: 11, weight: .medium))
                                             .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                                     }.contentShape(Rectangle())
@@ -892,7 +892,7 @@ struct AgentApplicationPicker: View {
                     }
                 }
                 if matches.isEmpty && (tab == "应用" || localMatches.isEmpty) {
-                    Text(sync.isRefreshing ? "正在读取…" : "没有匹配的应用或技能")
+                    AppLocalizedText(sync.isRefreshing ? "正在读取…" : "没有匹配的应用或技能")
                         .font(.system(size: 12)).foregroundStyle(TapSkin.secondaryInk).padding(24)
                 }
             }.frame(height: 280)
@@ -914,11 +914,11 @@ struct AgentMarketPresentationEditor: View {
     @State private var error: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack { Text("图标与封面").font(.headline); Spacer(); Button("完成") { onClose() } }
-            Toggle("跟随来源配置", isOn: $value.followsSource).accessibilityIdentifier("market-sync-follow-icon")
+            HStack { AppLocalizedText("图标与封面").font(.headline); Spacer(); Button(localized: "完成") { onClose() } }
+            Toggle(localized: "跟随来源配置", isOn: $value.followsSource).accessibilityIdentifier("market-sync-follow-icon")
             VStack(alignment: .leading, spacing: 10) {
-                TextField("图标图片 URL", text: $value.icon).textFieldStyle(.roundedBorder).accessibilityIdentifier("market-sync-icon-url")
-                Button("选择本地图标…") {
+                TextField(localized: "图标图片 URL", text: $value.icon).textFieldStyle(.roundedBorder).accessibilityIdentifier("market-sync-icon-url")
+                Button(localized: "选择本地图标…") {
                     let panel = NSOpenPanel(); panel.allowedContentTypes = [.png, .jpeg, .tiff, .heic]; panel.allowsMultipleSelection = false
                     panel.begin { response in
                         if response == .OK, let url = panel.url {
@@ -926,12 +926,12 @@ struct AgentMarketPresentationEditor: View {
                         }
                     }
                 }
-                TextField("封面图片 URL", text: $value.cover).textFieldStyle(.roundedBorder)
-                Picker("图标显示", selection: $value.fit) { Text("完整").tag("contain"); Text("填充").tag("cover") }.pickerStyle(.segmented)
-                Toggle("圆角图标", isOn: $value.rounded)
+                TextField(localized: "封面图片 URL", text: $value.cover).textFieldStyle(.roundedBorder)
+                Picker(localized: "图标显示", selection: $value.fit) { AppLocalizedText("完整").tag("contain"); AppLocalizedText("填充").tag("cover") }.pickerStyle(.segmented)
+                Toggle(localized: "圆角图标", isOn: $value.rounded)
             }.disabled(value.followsSource)
             if let error { Text(error).font(.caption).foregroundStyle(.orange) }
-            Button("保存配置") {
+            Button(localized: "保存配置") {
                 Task {
                     do {
                         for source in [value.icon, value.cover] where !source.isEmpty && !source.hasPrefix("local:") {

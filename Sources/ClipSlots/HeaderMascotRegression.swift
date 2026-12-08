@@ -285,10 +285,16 @@ func runHeaderMascotProbe(root:NSView,directory:URL,check:(Bool,String)->Void) a
         }
         mascot.mouseDown(with:event(.leftMouseDown,start))
         mascot.mouseDragged(with:event(.leftMouseDragged,end))
-        mascot.mouseUp(with:event(.leftMouseUp,end))
         let floating=(window.childWindows ?? []).first { !before.contains($0.windowNumber) }
+        let follow=NSPoint(x:end.x+18,y:end.y-12)
+        let firstOrigin=floating?.frame.origin
+        mascot.mouseDragged(with:event(.leftMouseDragged,follow))
+        mascot.mouseUp(with:event(.leftMouseUp,follow))
         check(cursor==NSEvent.mouseLocation,"Mascot posted drag does not need global cursor movement")
         check(floating != nil && toggles==1,"Mascot window drag creates floating panel without Agent toggle")
+        check(floating?.frame.origin == firstOrigin.map { NSPoint(x:$0.x+18,y:$0.y-12) }
+              && (window.childWindows ?? []).filter({ !before.contains($0.windowNumber) }).count==1,
+              "Subsequent drag moves the same panel immediately")
         let retained=floating?.frame
         try? await Task.sleep(for:.milliseconds(180))
         check(floating?.frame==retained && floating?.isVisible==true,
@@ -296,6 +302,29 @@ func runHeaderMascotProbe(root:NSView,directory:URL,check:(Bool,String)->Void) a
         _=mascot.perform(NSSelectorFromString("returnHome"))
         check(Set((window.childWindows ?? []).map(\.windowNumber))==before,
               "Mascot return home removes only its floating panel")
+        mascot.mouseDown(with:event(.leftMouseDown,start))
+        mascot.mouseDragged(with:event(.leftMouseDragged,end))
+        mascot.mouseUp(with:event(.leftMouseUp,end))
+        let beforeMinimize=(window.childWindows ?? []).first { !before.contains($0.windowNumber) }
+        check(beforeMinimize?.isVisible==true, "Mascot is detached before minimizing the main window")
+        window.miniaturize(nil)
+        try? await Task.sleep(for:.milliseconds(300))
+        check(window.isMiniaturized && beforeMinimize?.isVisible==false
+              && Set((window.childWindows ?? []).map(\.windowNumber))==before,
+              "Minimizing removes the child panel and keeps the window minimized")
+        window.deminiaturize(nil)
+        window.makeKeyAndOrderFront(nil)
+        try? await Task.sleep(for:.milliseconds(300))
+        let headerPoint=mascot.superview?.convert(start,from:nil)
+        check(!window.isMiniaturized && headerPoint.map { mascot.hitTest($0) === mascot } == true && toggles==1,
+              "Restoring returns the interactive mascot to the header without toggling Agent")
+        mascot.mouseDown(with:event(.leftMouseDown,start))
+        mascot.mouseDragged(with:event(.leftMouseDragged,end))
+        mascot.mouseUp(with:event(.leftMouseUp,end))
+        let afterRestore=(window.childWindows ?? []).first { !before.contains($0.windowNumber) }
+        check(afterRestore?.isVisible==true && afterRestore !== beforeMinimize,
+              "Mascot creates a fresh floating panel on the next drag")
+        _=mascot.perform(NSSelectorFromString("returnHome"))
     } else {
         check(false,"Mascot event drag has a hosting window")
     }

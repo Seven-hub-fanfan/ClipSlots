@@ -1,0 +1,393 @@
+{
+ "title": {
+  "zh": "手绘动画 · 海边夏日",
+  "en": "Hand-drawn · Seaside summer"
+ },
+ "about": "Ghibli-like summer afternoon: cobalt sky with big cumulus, leaf-mass greens, cream walls under brick / teal / slate roofs, warm wood, grey stone.",
+ "palette": {
+  "about": "锁定色卡（风格规范 §0）：方案/手绘动画风格-新手图-20261012/palette/palette.json（18 色，ShotDeck《魔女宅急便》26 张剧照，每色带用途和出处）。配方里所有颜色写成 \"@色名\" 或 \"@色名*k\"（同色相、同饱和度，明度 × k），加载时换成色卡色。屏幕对色（10-13 晚，scripts/style-houses/fit-film.mjs）：同一个剧照色要经过不同的着色器（物体、地面、叶簇树、水），所以 palette.fit.json 每色存一份「输入色」：hex 给物体，fam.ground / fam.foliage / fam.water 给地面、叶簇树、水；做法是在新手图 5 个固定机位里把这个色换成品红找出它占的像素，量这些像素在屏幕上的中位色，反复调输入色直到屏幕上 ≈ 剧照色块（看到的颜色）。\"@名字.seen / .lit / .shadow\" = 剧照里看到的色、同色族最亮 / 最暗的色块（只给光色调、草的受光 / 背光色调用，不参与对色）。整张画面的电影调色（grade.film）由同一个脚本按剧照色板拟合；grade.vivid 是鲜艳度旋钮（0 = 照电影）。已知不贴合：沙是山坡暖浅色顶替（影片无沙滩）、天比目标图偏青。",
+  "source": "ShotDeck · Kiki's Delivery Service (1989) 剧照色板（palette/sources.md）",
+  "leaf": [
+   "@leaf_dark",
+   "@grass_mid*0.72",
+   "@grass_mid",
+   "@grass_light"
+  ],
+  "trunk": "@trunk",
+  "bands": [
+   0.3,
+   0.55,
+   0.78
+  ],
+  "file": "handdrawn-seaside.palette.fit.json"
+ },
+ "materials": {
+  "neutral": [
+   "@wall_a*0.95",
+   "@wall_b*1.1",
+   "@wall_a"
+  ],
+  "plaster": {
+   "colors": [
+    "@wall_a",
+    "@wall_a*1.04",
+    "@wall_a*0.97",
+    "@wall_b*1.15",
+    "@wall_a*1.02",
+    "@wall_b*1.1"
+   ],
+   "shade": "plaster"
+  },
+  "roof": {
+   "colors": [
+    "@roof_red",
+    "@roof_teal",
+    "@roof_blue",
+    "@roof_red*0.9",
+    "@roof_blue*0.9",
+    "@roof_teal*0.9"
+   ],
+   "shade": "tile"
+  },
+  "trim": {
+   "colors": [
+    "@wood*0.75"
+   ],
+   "shade": "wood"
+  },
+  "wood": {
+   "colors": [
+    "@wood",
+    "@wood*1.08",
+    "@wood*0.92"
+   ],
+   "shade": "wood"
+  },
+  "stone": {
+   "colors": [
+    "@stone",
+    "@stone*0.96",
+    "@stone*1.04"
+   ],
+   "shade": "stone"
+  },
+  "metal": [
+   "@stone*1.05",
+   "@stone"
+  ],
+  "glass": "@roof_blue*0.75",
+  "cloth": [
+   "@wall_a*1.08",
+   "@roof_red",
+   "@roof_blue",
+   "@sand"
+  ],
+  "foliage": {
+   "colors": [
+    "@leaf_mid",
+    "@leaf_mid*1.08",
+    "@leaf_dark*1.2",
+    "@grass_mid*0.8",
+    "@leaf_dark",
+    "@leaf_mid*0.95"
+   ],
+   "shade": "clump"
+  },
+  "bark": "@trunk",
+  "rock": [
+   "@stone*0.95",
+   "@stone*0.9"
+  ],
+  "paving": [
+   "@stone*1.08",
+   "@stone*1.12"
+  ],
+  "line": "@wall_a*1.1",
+  "accent": [
+   "@roof_red",
+   "@sand",
+   "@roof_blue"
+  ],
+  "paint": [
+   "@wall_a*1.08",
+   "@roof_red",
+   "@roof_blue",
+   "@sand*0.95",
+   "@roof_teal",
+   "@wall_a*1.08"
+  ],
+  "hull": [
+   "@wall_a*1.1",
+   "@roof_blue*0.8",
+   "@roof_red",
+   "@wall_a*1.1"
+  ],
+  "straw": "@sand*0.9",
+  "fur": [
+   "@wood",
+   "@wall_b*1.1",
+   "@trunk*0.7",
+   "@wood*1.15"
+  ],
+  "earth": "@wall_b",
+  "dark_timber": {
+   "colors": [
+    "@wood*0.7",
+    "@wood*0.62"
+   ],
+   "shade": "wood"
+  },
+  "vermilion": [
+   "@roof_red*0.95",
+   "@roof_red*0.88"
+  ],
+  "tile_grey": {
+   "colors": [
+    "@roof_blue*0.75",
+    "@roof_blue*0.8"
+   ],
+   "shade": "tile"
+  },
+  "flower": [
+   "@roof_red*1.3",
+   "@sand",
+   "@wall_a*1.15",
+   "@roof_red*1.2"
+  ]
+ },
+ "parts": {
+  "*": {},
+  "sacred": {
+   "wall": "dark_timber",
+   "body": "dark_timber",
+   "roof": "tile_grey",
+   "trim": "vermilion",
+   "door": "dark_timber",
+   "wood": "dark_timber",
+   "under": "dark_timber",
+   "base": "stone"
+  },
+  "building": {
+   "under": "wood",
+   "door": "wood"
+  },
+  "vehicle": {
+   "paint": "paint",
+   "body": "paint",
+   "trim": "metal",
+   "base": "metal",
+   "wood": "wood"
+  },
+  "boat": {
+   "body": "hull",
+   "wall": "hull",
+   "roof": "paint",
+   "trim": "wood"
+  },
+  "infra": {
+   "wall": "stone",
+   "body": "stone",
+   "trim": "stone",
+   "roof": "stone",
+   "base": "stone"
+  },
+  "rock": {
+   "body": "rock",
+   "rock": "rock"
+  },
+  "plant": {
+   "body": "foliage"
+  },
+  "animal": {
+   "cloth": "@wall_a*1.12"
+  },
+  "decor": {
+   "accent": "flower"
+  }
+ },
+ "foliage": {
+  "clump": 1.25,
+  "bump": 0.55,
+  "crevice": 0.35,
+  "ramp": 1,
+  "shade": "@shadow",
+  "lit": "@grass_light.seen",
+  "litK": 0.2,
+  "inflate": 1.9,
+  "highlight": "@grass_light.seen*1.1"
+ },
+ "jitter": 0.12,
+ "texture": 1,
+ "aerial": {
+  "from": 70,
+  "to": 380,
+  "amount": 0.75,
+  "tint": "@sea_far*1.3"
+ },
+ "ground": {
+  "classes": {
+   "grass": "@grass_light",
+   "wild": "@grass_light*0.95",
+   "sand": "@sand",
+   "soil": "@wall_b*0.95",
+   "field": "@grass_light*0.93",
+   "hard": "@stone*1.1",
+   "rock": "@stone",
+   "path": "@wall_b*1.05",
+   "wet": "@grass_mid*0.85",
+   "snow": "@wall_a*1.15",
+   "ice": "@sea_far*1.3",
+   "tech": "@stone*1.05"
+  },
+  "biomes": {
+   "forest_floor": "@grass_mid*0.7",
+   "pine_needle": "@grass_light*0.8",
+   "beach": "@sand",
+   "concrete": "@stone*1.08",
+   "rail_ballast": "@stone*0.88",
+   "jp_lane": "@wall_b*1.1",
+   "jp_yard": "@grass_light*1.05",
+   "pebble": "@stone*1.02",
+   "scree": "@stone*0.97"
+  },
+  "reach": 5,
+  "cliff": {
+   "color": "@stone",
+   "from": 0.33,
+   "to": 0.58,
+   "blocks": 1
+  },
+  "mottle": 0.14,
+  "greens": {
+   "sunlit": 0.42,
+   "shaded": 0.3,
+   "patches": 0.24,
+   "sun": "@sand.seen*1.05",
+   "shade": "@leaf_mid.seen*1.15"
+  },
+  "moss": {
+   "color": "@grass_mid.seen*0.8",
+   "amount": 0.75
+  },
+  "strokes": 0.12
+ },
+ "water": {
+  "shallow": "@sea_far",
+  "deep": "@sea_near",
+  "far": "@sea_near*0.9",
+  "depth": 2.4,
+  "farDist": 260,
+  "glints": 1,
+  "clear": 0.78
+ },
+ "sky": {
+  "zenith": "@sky",
+  "horizon": "@sea_far*1.25",
+  "haze": "@sea_far*1.35",
+  "hazeK": 0.5,
+  "clouds": {
+   "cover": 0.66,
+   "scale": 0.5,
+   "lit": "@wall_a*1.2",
+   "shade": "@shadow*1.6",
+   "strength": 1,
+   "soft": 0.28
+  },
+  "panorama": "handdrawn-seaside.sky.webp",
+  "panoramaYaw": 0,
+  "panoramaDrift": 0.12
+ },
+ "light": {
+  "exposure": 1.3,
+  "shadowSoft": 1.6,
+  "sunGain": [
+   1.012,
+   1.023,
+   0.741
+  ],
+  "skyGain": [
+   0.927,
+   0.936,
+   1.7
+  ]
+ },
+ "grade": {
+  "saturation": 1,
+  "contrast": 1,
+  "lift": 0,
+  "bloom": 0.22,
+  "bloomFrom": 0.74,
+  "vivid": 0.5
+ },
+ "surface": {
+  "paper": 0.05,
+  "strokes": 0.065,
+  "wash": 0.055,
+  "scale": 1,
+  "vignette": 0.06
+ },
+ "models": "handdrawn-seaside",
+ "figures": "handdrawn-seaside.figures.json",
+ "textures": {
+  "set": "handdrawn-seaside",
+  "strength": 1,
+  "normal": 1,
+  "classes": {
+   "plaster": "plaster",
+   "wood": "wood",
+   "trim": "wood",
+   "dark_timber": "wood",
+   "roof": "roof",
+   "tile_grey": "roof",
+   "stone": "stonewall",
+   "rock": "rock",
+   "paving": "paving",
+   "foliage": "foliage",
+   "bark": "bark",
+   "neutral": "painted",
+   "metal": "painted",
+   "paint": "painted",
+   "hull": "wood",
+   "cloth": "painted",
+   "straw": "earth",
+   "fur": "painted",
+   "vermilion": "painted",
+   "earth": "earth",
+   "accent": "painted",
+   "line": "painted",
+   "glass": null,
+   "flower": null
+  },
+  "amount": {
+   "plaster": 0.9,
+   "wood": 1,
+   "roof": 1,
+   "stonewall": 1,
+   "rock": 1,
+   "paving": 0.8,
+   "earth": 0.85,
+   "grass": 0.85,
+   "sand": 0.8,
+   "foliage": 0.7,
+   "bark": 1,
+   "painted": 0.6
+  },
+  "ground": {
+   "grass": "grass",
+   "wild": "grass",
+   "field": "grass",
+   "sand": "sand",
+   "hard": "paving",
+   "path": "earth",
+   "soil": "earth",
+   "rock": "rock",
+   "biomes": {
+    "forest_floor": "grass",
+    "jp_lane": "earth",
+    "jp_yard": "earth",
+    "pebble": "sand"
+   }
+  },
+  "cliff": "stonewall"
+ }
+}

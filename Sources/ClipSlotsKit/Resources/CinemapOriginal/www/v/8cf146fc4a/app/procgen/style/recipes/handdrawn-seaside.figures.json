@@ -1,0 +1,437 @@
+{
+ "about": "手绘海边小镇（昭和三十年代）的群演小人：还是同一个抽象胶囊小人（没有手脚、没有脸），衣服按色卡上色，每人一件时代小物。写法和单位见 workshop/style/figures.js 开头；方案 C 见 方案/吉卜力模板-20261015/figures/nb-close-C.jpg。谁戴什么只看体型 / 年龄段 / 性别 / 状态分类，规则从上往下第一条对上的算。颜色全用色卡（和配方别处同一份输入色）；普通材质过整张画面的光和调色会比画风材质更艳更粉：@sun、@shadow、提亮的 @roof_red 在小人上发粉，没用作衣服色；蓝、黄两类按 sat 压了饱和度（看图调的，见 方案/吉卜力模板-20261015/figures/engine/）。",
+ "nose": false,
+ "jitter": 0.05,
+ "colors": [
+  {
+   "c": "@wall_a*0.88",
+   "sat": 0.55
+  },
+  "@wall_b",
+  "@wood*1.15",
+  "@roof_red",
+  "@roof_teal",
+  {
+   "c": "@roof_blue*1.25",
+   "sat": 0.6
+  },
+  "@sand*0.9",
+  "@stone*1.08",
+  "@wood*1.45",
+  "@wall_b*0.82"
+ ],
+ "props": {
+  "straw_hat": {
+   "at": "head",
+   "colors": [
+    "@sand*0.88",
+    "@wall_b*1.12",
+    "@sand*0.8"
+   ],
+   "parts": [
+    {
+     "shape": "cylinder",
+     "r": 2.05,
+     "h": 0.07,
+     "y": 0.42,
+     "seg": 24
+    },
+    {
+     "shape": "sphere",
+     "r": 1.02,
+     "sy": 0.8,
+     "y": 0.42,
+     "dome": true
+    },
+    {
+     "shape": "cylinder",
+     "r": 1.03,
+     "h": 0.17,
+     "y": 0.52,
+     "open": true,
+     "color": "@wood*0.55"
+    }
+   ]
+  },
+  "school_cap": {
+   "at": "head",
+   "colors": [
+    "@shadow*0.55",
+    "@trunk*0.5",
+    "@shadow*0.7"
+   ],
+   "parts": [
+    {
+     "shape": "cylinder",
+     "r": 1.0,
+     "r2": 1.1,
+     "h": 0.66,
+     "y": 0.73
+    },
+    {
+     "shape": "cylinder",
+     "r": 1.38,
+     "h": 0.05,
+     "y": 0.42,
+     "arc": 160,
+     "rx": 6,
+     "color": "@trunk*0.42"
+    },
+    {
+     "shape": "sphere",
+     "r": 0.14,
+     "y": 0.7,
+     "z": 1.04,
+     "seg": 10,
+     "color": "@sand*0.8"
+    }
+   ]
+  },
+  "flat_cap": {
+   "at": "head",
+   "colors": [
+    "@wood*1.05",
+    "@stone*0.72",
+    "@wall_b*0.78",
+    {
+     "c": "@roof_blue*0.72",
+     "sat": 0.6
+    }
+   ],
+   "parts": [
+    {
+     "shape": "sphere",
+     "r": 1.09,
+     "sy": 0.58,
+     "y": 0.45,
+     "z": 0.06,
+     "dome": true
+    },
+    {
+     "shape": "cylinder",
+     "r": 1.42,
+     "h": 0.05,
+     "y": 0.45,
+     "z": 0.04,
+     "arc": 110,
+     "rx": 8
+    }
+   ]
+  },
+  "headband": {
+   "at": "head",
+   "colors": [
+    "@wall_a*1.15",
+    "@wall_a*1.15",
+    "@roof_blue*0.8"
+   ],
+   "parts": [
+    {
+     "shape": "torus",
+     "r": 1.0,
+     "tube": 0.15,
+     "y": 0.32
+    },
+    {
+     "shape": "sphere",
+     "r": 0.23,
+     "x": 0.6,
+     "y": 0.38,
+     "z": 0.8,
+     "seg": 10
+    },
+    {
+     "shape": "sphere",
+     "r": 0.16,
+     "x": 0.86,
+     "y": 0.3,
+     "z": 0.6,
+     "seg": 10
+    }
+   ]
+  },
+  "kerchief": {
+   "at": "head",
+   "colors": [
+    "@wall_a*1.12",
+    {
+     "c": "@roof_blue*1.15",
+     "sat": 0.6
+    },
+    {
+     "c": "@sea_far*0.9",
+     "sat": 0.55
+    },
+    "@roof_red*1.15"
+   ],
+   "parts": [
+    {
+     "shape": "sphere",
+     "r": 1.07,
+     "y": 0.04,
+     "dome": true
+    },
+    {
+     "shape": "torus",
+     "r": 1.05,
+     "tube": 0.09,
+     "y": 0.08
+    }
+   ]
+  },
+  "apron": {
+   "at": "torso",
+   "shadow": false,
+   "colors": [
+    "@wall_a*1.16",
+    "@wall_a*1.16",
+    "@roof_blue*0.75"
+   ],
+   "parts": [
+    {
+     "shape": "cylinder",
+     "r": 1.07,
+     "h": 0.8,
+     "y": 0.48,
+     "arc": 150,
+     "open": true,
+     "two": true
+    },
+    {
+     "shape": "cylinder",
+     "r": 1.2,
+     "r2": 1.07,
+     "h": 0.95,
+     "y": -0.4,
+     "arc": 160,
+     "open": true,
+     "two": true
+    }
+   ]
+  },
+  "basket": {
+   "at": "torso",
+   "colors": [
+    "@sand*0.82",
+    "@wall_b*0.95",
+    "@wood*1.35"
+   ],
+   "parts": [
+    {
+     "shape": "cylinder",
+     "r": 0.72,
+     "r2": 0.92,
+     "h": 0.85,
+     "y": 0.55,
+     "z": -1.75,
+     "seg": 14
+    },
+    {
+     "shape": "torus",
+     "r": 0.92,
+     "tube": 0.08,
+     "y": 0.97,
+     "z": -1.75
+    }
+   ]
+  },
+  "randoseru": {
+   "at": "torso",
+   "colors": [
+    "@roof_red*0.85",
+    "@trunk*0.5",
+    "@roof_red*0.7"
+   ],
+   "parts": [
+    {
+     "shape": "box",
+     "w": 1.7,
+     "h": 0.78,
+     "d": 0.8,
+     "y": 0.5,
+     "z": -1.42
+    },
+    {
+     "shape": "box",
+     "w": 1.74,
+     "h": 0.14,
+     "d": 0.86,
+     "y": 0.86,
+     "z": -1.42,
+     "color": "@trunk*0.45"
+    }
+   ]
+  },
+  "parasol": {
+   "at": "torso",
+   "colors": [
+    "@wall_a*1.08",
+    "@roof_red*1.15",
+    "@roof_teal*1.2",
+    "@sand"
+   ],
+   "parts": [
+    {
+     "shape": "cylinder",
+     "r": 3.2,
+     "r2": 0.12,
+     "h": 0.5,
+     "x": 1.25,
+     "y": 2.55,
+     "z": 0.55,
+     "seg": 12,
+     "open": true,
+     "two": true
+    },
+    {
+     "shape": "cylinder",
+     "r": 0.07,
+     "h": 2.4,
+     "x": 1.25,
+     "y": 1.3,
+     "z": 0.55,
+     "seg": 6,
+     "color": "@wood*0.8"
+    },
+    {
+     "shape": "sphere",
+     "r": 0.12,
+     "x": 1.25,
+     "y": 2.82,
+     "z": 0.55,
+     "seg": 8,
+     "color": "@wood*0.8"
+    }
+   ]
+  }
+ },
+ "rules": [
+  {
+   "when": {
+    "age": "kid"
+   },
+   "props": {
+    "school_cap": 3,
+    "randoseru": 3,
+    "straw_hat": 1
+   },
+   "colors": [
+    "@sand*0.95",
+    "@roof_red*1.05",
+    {
+     "c": "@sea_far*0.95",
+     "sat": 0.55
+    },
+    "@wall_b*1.1",
+    "@roof_teal*1.15",
+    {
+     "c": "@wall_a*0.9",
+     "sat": 0.55
+    }
+   ]
+  },
+  {
+   "when": {
+    "age": "teen"
+   },
+   "props": {
+    "school_cap": 4,
+    "flat_cap": 1
+   },
+   "colors": [
+    "@shadow*0.72",
+    "@trunk*0.85",
+    "@wall_a*0.9",
+    {
+     "c": "@roof_blue*0.8",
+     "sat": 0.6
+    }
+   ]
+  },
+  {
+   "when": {
+    "cat": "work",
+    "sex": "f"
+   },
+   "props": {
+    "apron": 4,
+    "kerchief": 2
+   }
+  },
+  {
+   "when": {
+    "cat": "work"
+   },
+   "props": {
+    "headband": 5,
+    "straw_hat": 1,
+    "apron": 1
+   }
+  },
+  {
+   "when": {
+    "age": "elder",
+    "sex": "f"
+   },
+   "props": {
+    "kerchief": 2,
+    "apron": 2,
+    "basket": 2,
+    "parasol": 1
+   }
+  },
+  {
+   "when": {
+    "age": "elder"
+   },
+   "props": {
+    "straw_hat": 4,
+    "flat_cap": 1,
+    "basket": 1
+   }
+  },
+  {
+   "when": {
+    "sex": "f",
+    "cat": [
+     "social",
+     "daily",
+     "watch"
+    ]
+   },
+   "props": {
+    "apron": 4,
+    "kerchief": 1,
+    "basket": 1,
+    "parasol": 1
+   }
+  },
+  {
+   "when": {
+    "sex": "f"
+   },
+   "props": {
+    "parasol": 2,
+    "apron": 2,
+    "basket": 1,
+    "kerchief": 1
+   }
+  },
+  {
+   "when": {
+    "cat": "leisure"
+   },
+   "props": {
+    "straw_hat": 3,
+    "flat_cap": 1
+   }
+  },
+  {
+   "props": {
+    "flat_cap": 3,
+    "straw_hat": 2,
+    "headband": 1
+   }
+  }
+ ]
+}

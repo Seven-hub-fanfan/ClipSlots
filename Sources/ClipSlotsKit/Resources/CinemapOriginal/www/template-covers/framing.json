@@ -1,0 +1,164 @@
+{
+  "_note": "Hand-tuned cover framing (2026-09-26 QA pass). frac = tile half-size / world half-size; center = [x, z] in world metres. Templates not listed use the defaults in render-template-covers.mjs (real cities 0.6 at the origin, story places auto-fit to their buildings, landscapes the whole map).",
+  "city_seoul_han_river": {
+    "frac": 0.8,
+    "center": [
+      0,
+      -20
+    ]
+  },
+  "city_jiangnan": {
+    "frac": 0.5,
+    "center": [
+      0,
+      0
+    ]
+  },
+  "city_grid": {
+    "frac": 0.985,
+    "center": [
+      0,
+      0
+    ]
+  },
+  "city_london": {
+    "frac": 0.55,
+    "center": [
+      -60,
+      -90
+    ]
+  },
+  "city_xian": {
+    "frac": 0.985,
+    "center": [
+      0,
+      0
+    ]
+  },
+  "city_paris": {
+    "frac": 0.72,
+    "center": [
+      -30,
+      -20
+    ]
+  },
+  "city_taoyuan_village": {
+    "frac": 0.36,
+    "center": [
+      -40,
+      50
+    ]
+  },
+  "city_steppe_camp": {
+    "frac": 0.4,
+    "center": [
+      20,
+      -10
+    ]
+  },
+  "city_highland_loch_castle": {
+    "frac": 0.32,
+    "center": [
+      20,
+      5
+    ]
+  },
+  "city_viking_fjord": {
+    "frac": 0.4,
+    "center": [
+      -10,
+      -10
+    ]
+  },
+  "city_jp_mountain_shrine": {
+    "frac": 0.36,
+    "center": [
+      -50,
+      -80
+    ]
+  },
+  "cliff_town": {
+    "frac": 0.38,
+    "center": [
+      10,
+      40
+    ]
+  },
+  "geothermal_valley": {
+    "frac": 0.45,
+    "center": [
+      40,
+      20
+    ]
+  },
+  "fa_elven_forest": {
+    "frac": 0.4,
+    "center": [
+      -10,
+      20
+    ]
+  },
+  "scifi_moon_base": {
+    "frac": 0.4,
+    "center": [
+      -50,
+      -20
+    ]
+  },
+  "scifi_wasteland": {
+    "frac": 0.45,
+    "center": [
+      -40,
+      -60
+    ]
+  },
+  "oasis_caravan": {
+    "frac": 0.42,
+    "center": [
+      -40,
+      -40
+    ]
+  },
+  "fa_battlefield_ruins": {
+    "frac": 0.5,
+    "center": [
+      0,
+      -10
+    ]
+  },
+  "rural_great_plains": {
+    "frac": 0.5,
+    "center": [
+      0,
+      0
+    ]
+  },
+  "scifi_mars_canyon": {
+    "frac": 0.45,
+    "center": [
+      -10,
+      40
+    ]
+  },
+  "water_wetland": {
+    "frac": 0.5,
+    "center": [
+      60,
+      50
+    ]
+  },
+  "polar_snowfield": {
+    "frac": 0.55,
+    "center": [
+      -40,
+      60
+    ]
+  },
+  "shiomi_town": {
+    "frac": 0.42,
+    "center": [
+      -45,
+      25
+    ]
+  }
+}

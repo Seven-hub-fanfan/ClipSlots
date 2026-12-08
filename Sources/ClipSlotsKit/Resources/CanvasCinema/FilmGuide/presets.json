@@ -1,0 +1,561 @@
+[
+  {
+    "id": "style-xianxia",
+    "tool": "style",
+    "name": "古偶仙侠风",
+    "direction": "古装仙侠影视风格，青灰色暗部，暖烛光，雾气与柔焦，东方服饰和古典空间",
+    "englishDirection": "Chinese xianxia period romance; blue-gray shadows, warm candlelight, atmosphere, soft focus and traditional costume",
+    "cover": "style-xianxia.jpg"
+  },
+  {
+    "id": "style-wuxia",
+    "tool": "style",
+    "name": "武侠江湖风",
+    "direction": "传统武侠电影，山水大景，风雨水雾，人物身形与环境形成强烈对比",
+    "englishDirection": "Chinese wuxia cinema; epic natural landscapes, rain and mist, lone figures contrasted with their surroundings",
+    "cover": "style-wuxia.jpg"
+  },
+  {
+    "id": "style-chinese",
+    "tool": "style",
+    "name": "新中式美学风",
+    "direction": "新中式美学，青绿山水与现代装置，沉静的留白和镜面倒影",
+    "englishDirection": "contemporary Chinese aesthetics, blue-green landscape, minimal modern forms, still water and negative space",
+    "cover": "style-chinese.jpg"
+  },
+  {
+    "id": "style-espionage",
+    "tool": "style",
+    "name": "民国谍战风",
+    "direction": "民国谍战年代感，木质室内，暖台灯和暗色光影，压低饱和度",
+    "englishDirection": "Republican-era Chinese spy drama, wood interiors, warm practical lamps and restrained noir contrast",
+    "cover": "style-espionage.jpg"
+  },
+  {
+    "id": "style-hongkong",
+    "tool": "style",
+    "name": "港风复古风",
+    "direction": "复古港片质感，暖橙实景光和青色暗部，怀旧都市色彩与胶片颗粒",
+    "englishDirection": "retro Hong Kong cinema, amber practical lights, teal shadows and period film grain",
+    "cover": "style-hongkong.jpg"
+  },
+  {
+    "id": "style-nostalgia",
+    "tool": "style",
+    "name": "年代怀旧风",
+    "direction": "复古年代片，暖木色与日常布景，低反差胶片光，温柔的怀旧感",
+    "englishDirection": "nostalgic period film, warm wood tones, everyday spaces and gentle low-contrast light",
+    "cover": "style-nostalgia.jpg"
+  },
+  {
+    "id": "style-urban",
+    "tool": "style",
+    "name": "都市精英风",
+    "direction": "现代都市剧，冷灰中性色与克制硬光，简洁利落的构图和服装",
+    "englishDirection": "modern urban drama, cool neutral gray, crisp controlled lighting and precise compositions",
+    "cover": "style-urban.jpg"
+  },
+  {
+    "id": "style-folklore",
+    "tool": "style",
+    "name": "中式民俗怪谈风",
+    "direction": "中式民俗悬疑，幽深树林与孤灯，冷青低照度，保留黑暗空间",
+    "englishDirection": "Chinese folklore suspense, dark forest, isolated lanterns, dim cyan tonal palette and negative space",
+    "cover": "style-folklore.jpg"
+  },
+  {
+    "id": "style-beauty",
+    "tool": "style",
+    "name": "高美感风",
+    "direction": "精致唯美的影视摄影，柔和侧逆光，暖色高光散景，细节自然",
+    "englishDirection": "romantic high-polish cinema, soft backlight, warm luminous bokeh and natural detail",
+    "cover": "style-beauty.jpg"
+  },
+  {
+    "id": "style-wasteland",
+    "tool": "style",
+    "name": "末日废土风",
+    "direction": "末日废土，破败城市，雾灰低饱和，冷色环境与孤独尺度",
+    "englishDirection": "post-apocalyptic ruins, low-saturation mist and cool desolate city scale",
+    "cover": "style-wasteland.jpg"
+  },
+  {
+    "id": "style-cganimation",
+    "tool": "style",
+    "name": "3D国漫风",
+    "direction": "国风三维动画，雕刻感造型、电影级场景光、传统建筑和厚重体积",
+    "englishDirection": "Chinese 3D animation, sculpted design, cinematic volumetric light and traditional architecture",
+    "cover": "style-cganimation.jpg"
+  },
+  {
+    "id": "style-drawn",
+    "tool": "style",
+    "name": "2D国风动画风",
+    "direction": "国风手绘二维动画，线条清晰，蓝青夜景和层叠景深，保留笔触",
+    "englishDirection": "hand-drawn Chinese 2D animation, clear contours, blue-green atmosphere and layered painted depth",
+    "cover": "style-drawn.jpg"
+  },
+  {
+    "id": "style-classic",
+    "tool": "style",
+    "name": "国风经典美术片风",
+    "direction": "经典国风美术片，传统手绘和装饰性色块，纸本纹理，横向自然构图",
+    "englishDirection": "classic Chinese art animation with hand-painted ornament, paper texture and lateral staging",
+    "cover": "style-classic.jpg"
+  },
+  {
+    "id": "style-clay",
+    "tool": "style",
+    "name": "粘土动画风",
+    "direction": "手工粘土与定格动画质感，小比例布景，保留捏塑肌理和暖色实景光",
+    "englishDirection": "handcrafted clay stop-motion aesthetic, miniature sets, tactile clay and warm practical lighting",
+    "cover": "style-clay.jpg"
+  },
+  {
+    "id": "palette-deepgreen",
+    "tool": "palette",
+    "name": "暗黑绿色调",
+    "direction": "",
+    "englishDirection": "",
+    "colors": [
+      "#09160E",
+      "#153726",
+      "#2C5B3A",
+      "#598153",
+      "#88A470"
+    ],
+    "cover": "palette-deepgreen.jpg"
+  },
+  {
+    "id": "palette-icyblue",
+    "tool": "palette",
+    "name": "清冷蓝色调",
+    "direction": "",
+    "englishDirection": "",
+    "colors": [
+      "#061624",
+      "#153049",
+      "#355670",
+      "#638799",
+      "#B6D6DF"
+    ],
+    "cover": "palette-icyblue.jpg"
+  },
+  {
+    "id": "palette-moonblue",
+    "tool": "palette",
+    "name": "月光蓝色调",
+    "direction": "",
+    "englishDirection": "",
+    "colors": [
+      "#061436",
+      "#152F73",
+      "#2655A5",
+      "#4992C9",
+      "#BDE3FA"
+    ],
+    "cover": "palette-moonblue.jpg"
+  },
+  {
+    "id": "palette-sunwarm",
+    "tool": "palette",
+    "name": "暖阳金色调",
+    "direction": "",
+    "englishDirection": "",
+    "colors": [
+      "#332414",
+      "#76502B",
+      "#BE8245",
+      "#ECB769",
+      "#FFE4AC"
+    ],
+    "cover": "palette-sunwarm.jpg"
+  },
+  {
+    "id": "palette-desert",
+    "tool": "palette",
+    "name": "荒漠燃橙色调",
+    "direction": "",
+    "englishDirection": "",
+    "colors": [
+      "#2A130C",
+      "#5B2712",
+      "#A24217",
+      "#D46124",
+      "#F59946"
+    ],
+    "cover": "palette-desert.jpg"
+  },
+  {
+    "id": "palette-darkred",
+    "tool": "palette",
+    "name": "暗红夜幕色调",
+    "direction": "",
+    "englishDirection": "",
+    "colors": [
+      "#1B0A0D",
+      "#3B1419",
+      "#661D24",
+      "#932A35",
+      "#C76666"
+    ],
+    "cover": "palette-darkred.jpg"
+  },
+  {
+    "id": "palette-duskmauve",
+    "tool": "palette",
+    "name": "粉紫暮色色调",
+    "direction": "",
+    "englishDirection": "",
+    "colors": [
+      "#292436",
+      "#54445F",
+      "#855D7A",
+      "#BC809E",
+      "#E8B3C5"
+    ],
+    "cover": "palette-duskmauve.jpg"
+  },
+  {
+    "id": "palette-sand",
+    "tool": "palette",
+    "name": "暖沙褐调色调",
+    "direction": "",
+    "englishDirection": "",
+    "colors": [
+      "#342316",
+      "#62462D",
+      "#997250",
+      "#C19C79",
+      "#E5C9A7"
+    ],
+    "cover": "palette-sand.jpg"
+  },
+  {
+    "id": "palette-noir",
+    "tool": "palette",
+    "name": "黑白光影色调",
+    "direction": "",
+    "englishDirection": "",
+    "colors": [
+      "#141414",
+      "#353535",
+      "#666666",
+      "#A1A1A1",
+      "#E5E5E5"
+    ],
+    "cover": "palette-noir.jpg"
+  },
+  {
+    "id": "palette-redgold",
+    "tool": "palette",
+    "name": "红金迷醉色调",
+    "direction": "",
+    "englishDirection": "",
+    "colors": [
+      "#2F1010",
+      "#6B201E",
+      "#A33424",
+      "#C96337",
+      "#EFAA5D"
+    ],
+    "cover": "palette-redgold.jpg"
+  },
+  {
+    "id": "palette-retro",
+    "tool": "palette",
+    "name": "复古红绿色调",
+    "direction": "",
+    "englishDirection": "",
+    "colors": [
+      "#132822",
+      "#325448",
+      "#68836A",
+      "#6B2B2A",
+      "#B95F4F"
+    ],
+    "cover": "palette-retro.jpg"
+  },
+  {
+    "id": "palette-neon",
+    "tool": "palette",
+    "name": "朦胧霓虹色调",
+    "direction": "",
+    "englishDirection": "",
+    "colors": [
+      "#171437",
+      "#352878",
+      "#5D4EC2",
+      "#8F7ED9",
+      "#F3B458"
+    ],
+    "cover": "palette-neon.jpg"
+  },
+  {
+    "id": "palette-pastel",
+    "tool": "palette",
+    "name": "马卡龙色色调",
+    "direction": "",
+    "englishDirection": "",
+    "colors": [
+      "#729FBB",
+      "#A2C7DE",
+      "#E8A9BE",
+      "#F4C6D2",
+      "#F4E3E5"
+    ],
+    "cover": "palette-pastel.jpg"
+  },
+  {
+    "id": "palette-redblue",
+    "tool": "palette",
+    "name": "红蓝幻境色调",
+    "direction": "",
+    "englishDirection": "",
+    "colors": [
+      "#191129",
+      "#283962",
+      "#416AB7",
+      "#781C35",
+      "#C63649"
+    ],
+    "cover": "palette-redblue.jpg"
+  },
+  {
+    "id": "palette-bluegold",
+    "tool": "palette",
+    "name": "蓝紫流金色调",
+    "direction": "",
+    "englishDirection": "",
+    "colors": [
+      "#122239",
+      "#303C62",
+      "#6A548A",
+      "#B99BA7",
+      "#EDB786"
+    ],
+    "cover": "palette-bluegold.jpg"
+  },
+  {
+    "id": "palette-candy",
+    "tool": "palette",
+    "name": "缤纷糖果色调",
+    "direction": "",
+    "englishDirection": "",
+    "colors": [
+      "#3E6D67",
+      "#83B19B",
+      "#DA6E65",
+      "#EB987D",
+      "#F5CE94"
+    ],
+    "cover": "palette-candy.jpg"
+  },
+  {
+    "id": "palette-orangeteal",
+    "tool": "palette",
+    "name": "橙青迷境色调",
+    "direction": "",
+    "englishDirection": "",
+    "colors": [
+      "#123236",
+      "#2C6269",
+      "#6A9D8E",
+      "#AB714E",
+      "#E7A273"
+    ],
+    "cover": "palette-orangeteal.jpg"
+  },
+  {
+    "id": "palette-midnight",
+    "tool": "palette",
+    "name": "午夜青调色调",
+    "direction": "",
+    "englishDirection": "",
+    "colors": [
+      "#081923",
+      "#143B46",
+      "#256372",
+      "#4B899B",
+      "#98C7CB"
+    ],
+    "cover": "palette-midnight.jpg"
+  },
+  {
+    "id": "composition-thirds",
+    "tool": "composition",
+    "name": "三分法构图",
+    "direction": "将主体放在三分线或交点，水平线位于上或下三分线",
+    "englishDirection": "place the subject and horizon along rule-of-thirds lines and intersections",
+    "cover": "composition-thirds.jpg"
+  },
+  {
+    "id": "composition-symmetry",
+    "tool": "composition",
+    "name": "中心对称构图",
+    "direction": "以中心轴组织主体，左右或上下形成可见对称",
+    "englishDirection": "center the main subject on a strong axis with balanced bilateral symmetry",
+    "cover": "composition-symmetry.jpg"
+  },
+  {
+    "id": "composition-diagonal",
+    "tool": "composition",
+    "name": "对角线构图",
+    "direction": "用画面两角间的斜线串连主体、视线和运动方向",
+    "englishDirection": "use a strong diagonal to organize the subject and eye movement",
+    "cover": "composition-diagonal.jpg"
+  },
+  {
+    "id": "composition-cross",
+    "tool": "composition",
+    "name": "十字形构图",
+    "direction": "用横轴和纵轴建立十字形视觉秩序",
+    "englishDirection": "build the frame around intersecting horizontal and vertical axes",
+    "cover": "composition-cross.jpg"
+  },
+  {
+    "id": "composition-lshape",
+    "tool": "composition",
+    "name": "L 形构图",
+    "direction": "主体沿一条竖边与底边展开，另一侧留出空间",
+    "englishDirection": "arrange the subject along one vertical edge and the bottom with one open quadrant",
+    "cover": "composition-lshape.jpg"
+  },
+  {
+    "id": "composition-sshape",
+    "tool": "composition",
+    "name": "S 形构图",
+    "direction": "以连续的 S 形曲线引导视线进入纵深",
+    "englishDirection": "lead the eye through depth along an S-shaped curve",
+    "cover": "composition-sshape.jpg"
+  },
+  {
+    "id": "composition-circle",
+    "tool": "composition",
+    "name": "圆形构图",
+    "direction": "以圆形或环绕结构将注意力集中在主体",
+    "englishDirection": "use circular paths or enclosing forms to focus attention on the main subject",
+    "cover": "composition-circle.jpg"
+  },
+  {
+    "id": "composition-pyramid",
+    "tool": "composition",
+    "name": "金字塔构图",
+    "direction": "将视觉支点组织成稳定的三角形，焦点置于顶部",
+    "englishDirection": "arrange the visual mass into a stable triangular hierarchy with the point of focus above",
+    "cover": "composition-pyramid.jpg"
+  },
+  {
+    "id": "composition-radial",
+    "tool": "composition",
+    "name": "放射线构图",
+    "direction": "线条从一个中心向边缘放射，强化透视纵深",
+    "englishDirection": "converge strong perspective lines on one central vanishing point",
+    "cover": "composition-radial.jpg"
+  },
+  {
+    "id": "composition-spiral",
+    "tool": "composition",
+    "name": "黄金螺旋构图",
+    "direction": "沿黄金螺旋安排主体与层次，让视线收束在焦点",
+    "englishDirection": "position the focus at the inner end of a golden spiral",
+    "cover": "composition-spiral.jpg"
+  },
+  {
+    "id": "composition-frame",
+    "tool": "composition",
+    "name": "框架构图构图",
+    "direction": "利用门、窗或前景结构框住主体，让内外层次分离",
+    "englishDirection": "use a doorway, window, or foreground shape to create a frame within the frame",
+    "cover": "composition-frame.jpg"
+  },
+  {
+    "id": "composition-horizon",
+    "tool": "composition",
+    "name": "水平线构图构图",
+    "direction": "以贯穿画面的水平线稳定画幅，强调横向空间",
+    "englishDirection": "stabilize the image using a dominant horizon and stress horizontal space",
+    "cover": "composition-horizon.jpg"
+  },
+  {
+    "id": "rhythm-oner",
+    "tool": "rhythm",
+    "name": "一镜到底",
+    "direction": "一条未中断的连续镜头，机位和主体动作连贯，不切镜",
+    "englishDirection": "a single uninterrupted take, continuous camera and subject motion, no cuts",
+    "cover": "rhythm-oner.jpg",
+    "preview": "rhythm-oner.mp4"
+  },
+  {
+    "id": "rhythm-steady",
+    "tool": "rhythm",
+    "name": "舒缓平稳",
+    "direction": "稳定低频剪辑，拉长镜头停留和动作呼吸，缓慢过渡",
+    "englishDirection": "low cut frequency, held shots, slow transitions and relaxed movement",
+    "cover": "rhythm-steady.jpg",
+    "preview": "rhythm-steady.mp4"
+  },
+  {
+    "id": "rhythm-scale",
+    "tool": "rhythm",
+    "name": "多景别交替",
+    "direction": "在全景、中景和近景之间依次切换，维持视线与动作连续",
+    "englishDirection": "alternate establishing, medium and close shots with continuity",
+    "cover": "rhythm-scale.jpg",
+    "preview": "rhythm-scale.mp4"
+  },
+  {
+    "id": "rhythm-montage",
+    "tool": "rhythm",
+    "name": "蒙太奇快切",
+    "direction": "高频短镜头剪辑，用动作、色彩或节拍匹配的蒙太奇推进",
+    "englishDirection": "rapid montage, short shots matched by action, color or beat",
+    "cover": "rhythm-montage.jpg",
+    "preview": "rhythm-montage.mp4"
+  },
+  {
+    "id": "rhythm-ramp",
+    "tool": "rhythm",
+    "name": "升格变速",
+    "direction": "动作重点使用升格慢动作，在正常速度与慢动作间平滑变速",
+    "englishDirection": "emphasize action with overcranked slow motion and smooth speed ramps",
+    "cover": "rhythm-ramp.jpg",
+    "preview": "rhythm-ramp.mp4"
+  },
+  {
+    "id": "rhythm-strobe",
+    "tool": "rhythm",
+    "name": "抽帧拖影",
+    "direction": "抽帧、运动拖影和分段动作，保留可读的主体轮廓",
+    "englishDirection": "step-printed motion, frame skipping and motion trails while the subject remains recognizable",
+    "cover": "rhythm-strobe.jpg",
+    "preview": "rhythm-strobe.mp4"
+  },
+  {
+    "id": "rhythm-reverse",
+    "tool": "rhythm",
+    "name": "正反交替",
+    "direction": "以正拍与反拍两方向交替剪接，保持视线和空间关系",
+    "englishDirection": "alternate shot and reverse shot with matched eye lines and spatial continuity",
+    "cover": "rhythm-reverse.jpg",
+    "preview": "rhythm-reverse.mp4"
+  },
+  {
+    "id": "rhythm-accelerate",
+    "tool": "rhythm",
+    "name": "渐进加速",
+    "direction": "镜头持续时间逐渐缩短，动作与节拍密度从慢到快",
+    "englishDirection": "gradually accelerate from longer takes into increasingly short, dense beats",
+    "cover": "rhythm-accelerate.jpg",
+    "preview": "rhythm-accelerate.mp4"
+  },
+  {
+    "id": "rhythm-crosscut",
+    "tool": "rhythm",
+    "name": "交叉剪辑",
+    "direction": "在两条同步发生的动作线之间交替切换，最终汇合",
+    "englishDirection": "crosscut between two simultaneous lines of action until they converge",
+    "cover": "rhythm-crosscut.jpg",
+    "preview": "rhythm-crosscut.mp4"
+  }
+]
